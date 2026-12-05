@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {
+  copySubjectOfferingsSchema,
   createSectionsSchema,
   createSubjectOfferingsSchema,
   updateClassOfferingSchema,
@@ -76,9 +77,9 @@ classOfferingRouter.post(
 classOfferingRouter.post(
   '/:classOfferingId/subjects/copy-from/:otherClassOfferingId',
   requirePermission('academic:manage'),
-  validate({ params: copyParams }),
+  validate({ params: copyParams, body: copySubjectOfferingsSchema }),
   async (req, res) => {
-    created(res, await offerings.copySubjectOfferings(contextOf(req), req.params.classOfferingId as string, req.params.otherClassOfferingId as string));
+    created(res, await offerings.copySubjectOfferings(contextOf(req), req.params.classOfferingId as string, req.params.otherClassOfferingId as string, req.body));
   },
 );
 

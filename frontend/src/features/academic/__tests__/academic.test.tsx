@@ -2,13 +2,14 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { AcademicSessionDTO, ClassOfferingDTO, ValidationResultDTO } from '@shared';
-import { API, mockApi, renderWithApp } from '@/test/utils';
+import { API, mockApi, pickOption, renderWithApp } from '@/test/utils';
 import { AcademicStructurePage } from '../academic-structure-page';
 import { LifecycleButtons } from '../lifecycle-buttons';
 import { SubjectsPage } from '../subjects-page';
 import { ClassesTab } from '../tabs/classes-tab';
 import { OverviewTab } from '../tabs/overview-tab';
 import { RulesTab } from '../tabs/rules-tab';
+import { CopySubjectsDialog } from '../copy-subjects-dialog';
 
 const SID = '55555555-5555-4555-8555-555555555555';
 const LOC = '22222222-2222-4222-8222-222222222222';
@@ -244,5 +245,42 @@ describe('lifecycle dialogs', () => {
     const dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByText(/another active session has to be closed first/i)).toBeInTheDocument();
     expect(await within(dialog).findByRole('link', { name: 'Academic Year 2025-26' })).toHaveAttribute('href', '/academics/sessions/77777777-7777-4777-8777-777777777777');
+  });
+});
+
+describe('copy subjects from another class', () => {
+  const SRC = '77777777-7777-4777-8777-777777777777';
+  const offering = (id: string, name: string, subjectId: string, offeringType = 'MANDATORY') => ({ subjectOfferingId: id, classOfferingId: SRC, subjectId, subjectName: name, subjectCode: name.slice(0, 3).toUpperCase(), offeringType, status: 'ACTIVE', boardSubjectDefinitionId: null, boardSubjectCode: null });
+
+  it('shows the other class’s subjects, lets some be removed, and saves only the rest', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const mock = mockApi('SCHOOL_ADMIN', {
+      [`GET ${API}/academic-sessions/${SID}/class-offerings`]: { data: [schoolClass, { ...schoolClass, classOfferingId: SRC, displayName: 'Class VII' }] },
+      [`GET ${API}/class-offerings/${GO}/subjects`]: { data: [] },
+      [`GET ${API}/class-offerings/${SRC}/subjects`]: { data: [offering('o1', 'Maths', 'sub1'), offering('o2', 'Science', 'sub2'), offering('o3', 'Hindi', 'sub3', 'LANGUAGE')] },
+      [`POST ${API}/class-offerings/${GO}/subjects/copy-from/${SRC}`]: { status: 201, data: { created: [{}, {}], skipped: 0 } },
+    });
+    renderWithApp(<CopySubjectsDialog classOfferingId={GO} sessionId={SID} locationId={LOC} onClose={onClose} />);
+
+    await pickOption(user, await screen.findByRole('combobox', { name: /copy from/i }), /class vii/i);
+    expect(await screen.findByText('Maths')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /remove hindi/i }));
+    await user.click(screen.getByRole('button', { name: /save 2 subjects/i }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(mock.callsTo(`/class-offerings/${GO}/subjects/copy-from/${SRC}`, 'POST')[0]?.body).toEqual({ subjectOfferingIds: ['o1', 'o2'] });
+  });
+
+  it('cancel closes without copying', async () => {
+    const onClose = vi.fn();
+    const mock = mockApi('SCHOOL_ADMIN', {
+      [`GET ${API}/academic-sessions/${SID}/class-offerings`]: { data: [schoolClass] },
+      [`GET ${API}/class-offerings/${GO}/subjects`]: { data: [] },
+    });
+    renderWithApp(<CopySubjectsDialog classOfferingId={GO} sessionId={SID} locationId={LOC} onClose={onClose} />);
+    await userEvent.click(await screen.findByRole('button', { name: /^cancel$/i }));
+    expect(onClose).toHaveBeenCalled();
+    expect(mock.callsTo(`/class-offerings/${GO}/subjects/copy-from/x`, 'POST')).toHaveLength(0);
   });
 });

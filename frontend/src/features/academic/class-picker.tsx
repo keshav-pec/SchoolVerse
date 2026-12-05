@@ -11,12 +11,15 @@ export function ClassPicker({
   locationId,
   value,
   onChange,
+  actions,
   children,
 }: {
   sessionId: string;
   locationId: string;
   value: string;
   onChange: (id: string) => void;
+  /** Buttons shown to the right of the class dropdown. */
+  actions?: (classOfferingId: string) => React.ReactNode;
   children: (classOfferingId: string) => React.ReactNode;
 }) {
   const classes = useClassOfferings(sessionId, locationId);
@@ -27,8 +30,9 @@ export function ClassPicker({
   const current = list.some((g) => g.classOfferingId === value) ? value : list[0]!.classOfferingId;
   return (
     <div className="space-y-5">
-      <div className="max-w-xs">
+      <div className="flex flex-wrap items-end gap-3">
         <ComboboxField
+          containerClassName="w-full max-w-xs"
           label="Class"
           labelAside={<InfoTip label="Why pick a class?">Each class is set up on its own. Pick the class you want to work on; the list below changes to match it.</InfoTip>}
           value={current}
@@ -36,6 +40,7 @@ export function ClassPicker({
           options={list.map((g) => ({ value: g.classOfferingId, label: g.displayName, hint: g.status === 'INACTIVE' ? 'Inactive' : undefined }))}
           searchPlaceholder="Search classes…"
         />
+        {actions && <div className="sm:ml-auto">{actions(current)}</div>}
       </div>
       {children(current)}
     </div>

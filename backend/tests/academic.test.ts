@@ -468,6 +468,14 @@ describe('subject offerings (AS-07)', () => {
     const [otherG] = await addClasses(t.agent, other.academicSessionId, t.moh.locationId, [t.ref.classId.G06!]);
     expect(expectError(await t.agent.post(copyUrl(g7!.classOfferingId, otherG!.classOfferingId)), 400, 'VALIDATION_FAILED').details.fields).toHaveProperty('sourceClassOfferingId');
     expect((await t.agent.post(copyUrl(chd8!.classOfferingId, g6!.classOfferingId)).expect(201)).body.data.created).toHaveLength(3); // other location, same session: fine
+
+    // Copying only some: the admin removed a subject from the preview.
+    const [g8] = await addClasses(t.agent, t.id, t.moh.locationId, [t.ref.classId.G08!]);
+    const source = (await t.agent.get(`${API}/class-offerings/${g6!.classOfferingId}/subjects`).expect(200)).body.data as SubjectOfferingDTO[];
+    const keep = source.filter((o) => o.subjectCode !== 'HIN').map((o) => o.subjectOfferingId);
+    const partial = (await t.agent.post(copyUrl(g8!.classOfferingId, g6!.classOfferingId)).send({ subjectOfferingIds: keep }).expect(201)).body.data;
+    expect(partial.created.map((o: SubjectOfferingDTO) => o.subjectCode).sort()).toEqual(['MATH', 'SCI']);
+    expect(expectError(await t.agent.post(copyUrl(g8!.classOfferingId, g6!.classOfferingId)).send({ subjectOfferingIds: [g6!.classOfferingId] }), 400, 'VALIDATION_FAILED').details.fields).toHaveProperty('subjectOfferingIds');
   });
 });
 

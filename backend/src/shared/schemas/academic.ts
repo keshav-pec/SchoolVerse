@@ -232,6 +232,12 @@ export const createSubjectOfferingsSchema = z.object({
 });
 export type CreateSubjectOfferingsData = z.output<typeof createSubjectOfferingsSchema>;
 
+/** Copy a subject list from another class. `subjectOfferingIds` (of the source class) limits the copy; leave it out to copy all. */
+export const copySubjectOfferingsSchema = z.object({
+  subjectOfferingIds: uuidList('Subjects', 50).optional(),
+});
+export type CopySubjectOfferingsData = z.output<typeof copySubjectOfferingsSchema>;
+
 export const SUBJECT_OFFERING_EDITABLE_FIELDS = ['offeringType', 'boardSubjectDefinitionId', 'status'] as const;
 
 export const updateSubjectOfferingSchema = z

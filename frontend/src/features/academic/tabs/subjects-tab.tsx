@@ -13,8 +13,9 @@ import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
 import { api } from '@/lib/api';
 import { messageFor } from '@/lib/errors';
-import { useAcademicMutation, useClassOfferings, useSession, useSubjectOfferings, useSubjects } from '../api';
+import { useAcademicMutation, useSession, useSubjectOfferings, useSubjects } from '../api';
 import { ClassPicker } from '../class-picker';
+import { CopySubjectsDialog } from '../copy-subjects-dialog';
 import type { TabProps } from '../session-page';
 import { HelpHeading, TabIntro } from '@/components/sv/help';
 import { StatusToggle } from '../status-toggle';
@@ -42,19 +43,14 @@ function Offerings({ classOfferingId, sessionId, locationId, readOnly, draft }: 
   const offerings = useSubjectOfferings(classOfferingId);
   const subjects = useSubjects({ status: 'ACTIVE' }, 200);
   const session = useSession(sessionId);
-  const classes = useClassOfferings(sessionId, locationId);
   const pinned = session.data?.locations.find((l) => l.locationId === locationId)?.boardRuleVersionId;
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [type, setType] = useState<SubjectOfferingType>('MANDATORY');
-  const [copyFrom, setCopyFrom] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const add = useAcademicMutation((_: void) => api.post(`/class-offerings/${classOfferingId}/subjects`, { subjectIds: [...picked], offeringType: type }), { quiet: true, success: 'Subjects added.' });
   const patch = useAcademicMutation(({ id, body }: { id: string; body: Record<string, unknown> }) => api.patch(`/subject-offerings/${id}`, body));
   const remove = useAcademicMutation((id: string) => api.delete<void>(`/subject-offerings/${id}`), { success: 'Subject removed.' });
-  const copy = useAcademicMutation((from: string) => api.post<{ created: unknown[]; skipped: number }>(`/class-offerings/${classOfferingId}/subjects/copy-from/${from}`), {
-    success: (r) => `Copied ${r.created.length} subject${r.created.length === 1 ? '' : 's'}${r.skipped ? `, skipped ${r.skipped} already there` : ''}.`,
-  });
 
   if (offerings.isLoading) return <Skeleton className="h-48 rounded-card" role="status" aria-label="Loading subjects" />;
   if (offerings.isError) return <ErrorState error={offerings.error} onRetry={() => void offerings.refetch()} retrying={offerings.isFetching} />;
@@ -180,24 +176,6 @@ function Offerings({ classOfferingId, sessionId, locationId, readOnly, draft }: 
               <Plus /> Add {picked.size || ''} Subject{picked.size === 1 ? '' : 's'}
             </Button>
           </div>
-
-          <div className="mt-6 border-t border-line pt-4">
-            <div className="flex items-end gap-3">
-              <ComboboxField
-                containerClassName="w-64"
-                label="Copy from another class"
-                value={copyFrom}
-                onChange={setCopyFrom}
-                placeholder="Choose a class…"
-                options={(classes.data ?? []).filter((g) => g.classOfferingId !== classOfferingId).map((g) => ({ value: g.classOfferingId, label: g.displayName }))}
-                searchPlaceholder="Search classes…"
-              />
-              <Button variant="outline" size="icon" aria-label="Copy subjects" title="Copy subjects" disabled={!copyFrom} loading={copy.isPending} onClick={() => copy.mutate(copyFrom)}>
-                <Copy />
-              </Button>
-            </div>
-            <p className="mt-2 text-sm text-muted">Only when you ask. Nothing is copied automatically.</p>
-          </div>
         </Card>
       )}
     </div>
@@ -206,6 +184,7 @@ function Offerings({ classOfferingId, sessionId, locationId, readOnly, draft }: 
 
 export function SubjectsTab({ sessionId, locationId, readOnly, status }: TabProps) {
   const [classOfferingId, setClassOfferingId] = useState('');
+  const [copyOpen, setCopyOpen] = useState(false);
   const masterSubjects = useSubjects({ status: 'ACTIVE' }, 200);
   const masterEmpty = !readOnly && masterSubjects.isSuccess && masterSubjects.data.items.length === 0;
   return (
@@ -230,7 +209,18 @@ export function SubjectsTab({ sessionId, locationId, readOnly, status }: TabProp
           />
         </Card>
       ) : (
-        <ClassPicker sessionId={sessionId} locationId={locationId} value={classOfferingId} onChange={setClassOfferingId}>
+        <ClassPicker sessionId={sessionId} locationId={locationId} value={classOfferingId} onChange={setClassOfferingId}
+          actions={(id) =>
+            readOnly ? null : (
+              <>
+                <Button variant="outline" onClick={() => setCopyOpen(true)}>
+                  <Copy /> Copy From Another Class
+                </Button>
+                {copyOpen && <CopySubjectsDialog classOfferingId={id} sessionId={sessionId} locationId={locationId} onClose={() => setCopyOpen(false)} />}
+              </>
+            )
+          }
+        >
           {(id) => <Offerings key={id} classOfferingId={id} sessionId={sessionId} locationId={locationId} readOnly={readOnly} draft={status === 'DRAFT'} />}
         </ClassPicker>
       )}

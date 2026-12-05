@@ -7,6 +7,7 @@ import {
   type ApplySectionsResult,
   type ApplySectionsToAllData,
   type CreateSectionsData,
+  type CopySubjectOfferingsData,
   type CreateSubjectOfferingsData,
   type ClassOfferingDTO,
   type SectionOfferingDTO,
@@ -519,6 +520,7 @@ export async function copySubjectOfferings(
   ctx: ServiceContext,
   classOfferingId: string,
   sourceClassOfferingId: string,
+  options: CopySubjectOfferingsData = {},
 ): Promise<{ created: SubjectOfferingDTO[]; skipped: number }> {
   if (classOfferingId === sourceClassOfferingId) throw AppError.validation({ sourceClassOfferingId: 'Choose a different class to copy from.' });
   return withTransaction(async (db) => {
@@ -535,10 +537,14 @@ export async function copySubjectOfferings(
       (await Subject.find({ tenantId: ctx.tenantId, _id: { $in: sourceOfferings.map((o) => o.subjectId) }, status: 'ACTIVE' }).select('_id').session(db).lean<{ _id: string }[]>()).map((s) => s._id),
     );
     const have = new Set(present.map((p) => p.subjectId));
-    const items = sourceOfferings.filter((o) => activeSubjects.has(o.subjectId) && !have.has(o.subjectId)).map((o) => ({ subjectId: o.subjectId, offeringType: o.offeringType }));
+    const wanted = options.subjectOfferingIds ? new Set(options.subjectOfferingIds) : null;
+    if (wanted && ![...wanted].every((id) => sourceOfferings.some((o) => o._id === id))) {
+      throw AppError.validation({ subjectOfferingIds: 'Choose subjects that the other class offers.' });
+    }
+    const items = sourceOfferings.filter((o) => (!wanted || wanted.has(o._id)) && activeSubjects.has(o.subjectId) && !have.has(o.subjectId)).map((o) => ({ subjectId: o.subjectId, offeringType: o.offeringType }));
 
     const created = await insertSubjectOfferings(ctx, db, target, session, items, { copiedFromClassOfferingId: sourceClassOfferingId });
-    return { created: await toSubjectOfferingDTOs(ctx, created, db), skipped: sourceOfferings.length - items.length };
+    return { created: await toSubjectOfferingDTOs(ctx, created, db), skipped: (wanted ? wanted.size : sourceOfferings.length) - items.length };
   });
 }
 
