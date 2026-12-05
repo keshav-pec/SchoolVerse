@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { EXITED_STUDENT_STATUSES, type AttentionFix, type CompletenessEntryDTO } from '@shared';
-import { ArrowLeft, BookOpen, DoorOpen, FileText, Files, History, KeyRound, LayoutGrid, Lock, MoveRight, UserPlus, UsersRound } from 'lucide-react';
+import { ArrowLeft, BookOpen, DoorOpen, Bus, Files, History, LayoutGrid, Lock, MoveRight, UserPlus, UsersRound } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -28,13 +28,14 @@ import { AdmissionTab } from './tabs/admission-tab';
 import { DocumentsTab } from './tabs/documents-tab';
 import { ExitTab } from './tabs/exit-tab';
 import { GuardiansTab } from './tabs/guardians-tab';
+import { TransportHostelTab } from './tabs/transport-hostel-tab';
 import { HistoryTab } from './tabs/history-tab';
 import { OverviewTab } from './tabs/overview-tab';
 
 type Dialog = 'section' | 'roll' | 'subjects' | 'guardian-new' | 'guardian-link' | 'edit' | 'place' | null;
 
 /** Fixes that are a whole tab rather than a drawer. */
-const FIX_TO_TAB: Partial<Record<AttentionFix, string>> = { CHOOSE_PRIMARY: 'guardians', INVITE_PARENT: 'access', UPLOAD_DOCUMENT: 'documents', FINISH_EXIT: 'exit' };
+const FIX_TO_TAB: Partial<Record<AttentionFix, string>> = { CHOOSE_PRIMARY: 'guardians', INVITE_PARENT: 'guardians', UPLOAD_DOCUMENT: 'documents', FINISH_EXIT: 'exit' };
 
 const FIX_TO_DIALOG: Partial<Record<AttentionFix, Dialog>> = {
   ADD_SECTION: 'section',
@@ -51,7 +52,9 @@ function AdminStudentPage({ studentId }: { studentId: string }) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const student = q.data;
 
-  const tab = params.get('tab') ?? 'overview';
+  // Old links to the merged tabs still land in the right place.
+  const rawTab = params.get('tab') ?? 'overview';
+  const tab = rawTab === 'admission' ? 'overview' : rawTab === 'access' ? 'guardians' : rawTab;
   const setTab = (next: string) => setParams((prev) => new URLSearchParams({ ...Object.fromEntries(prev), tab: next }), { replace: true });
 
   // "Fix" links from Needs Attention arrive as ?fix=ADD_SECTION and open the right drawer straight away.
@@ -152,19 +155,14 @@ function AdminStudentPage({ studentId }: { studentId: string }) {
           <TabsTrigger value="guardians">
             <UsersRound /> Parents &amp; Guardians
           </TabsTrigger>
-          {can('parent_access:manage') && (
-            <TabsTrigger value="access">
-              <KeyRound /> Parent Access
-            </TabsTrigger>
-          )}
+          <TabsTrigger value="transport-hostel">
+            <Bus /> Transport &amp; Hostel
+          </TabsTrigger>
           {can('student:documents') && (
             <TabsTrigger value="documents">
               <Files /> Documents
             </TabsTrigger>
           )}
-          <TabsTrigger value="admission">
-            <FileText /> Admission
-          </TabsTrigger>
           {can('student:lifecycle') && (
             <TabsTrigger value="exit">
               <DoorOpen /> Transfers &amp; Exit
@@ -175,27 +173,28 @@ function AdminStudentPage({ studentId }: { studentId: string }) {
           </TabsTrigger>
         </TabsList>
         <TabsContent value="overview">
-          <OverviewTab student={student} onFix={onFix} onEdit={() => setDialog('edit')} />
+          <div className="space-y-4">
+            <OverviewTab student={student} onFix={onFix} onEdit={() => setDialog('edit')} />
+            <AdmissionTab student={student} readOnly={readOnly} />
+          </div>
         </TabsContent>
         <TabsContent value="academic">
           <AcademicTab student={student} readOnly={readOnly} onChangeSection={() => setDialog('section')} onRoll={() => setDialog('roll')} onChangeSubjects={() => setDialog('subjects')} onChooseClass={() => setDialog('place')} />
         </TabsContent>
         <TabsContent value="guardians">
-          <GuardiansTab student={student} readOnly={readOnly} onAdd={(mode) => setDialog(mode === 'new' ? 'guardian-new' : 'guardian-link')} />
+          <div className="space-y-4">
+            <GuardiansTab student={student} readOnly={readOnly} onAdd={(mode) => setDialog(mode === 'new' ? 'guardian-new' : 'guardian-link')} />
+            {can('parent_access:manage') && <AccessTab student={student} readOnly={readOnly} />}
+          </div>
         </TabsContent>
-        {can('parent_access:manage') && (
-          <TabsContent value="access">
-            <AccessTab student={student} readOnly={readOnly} />
-          </TabsContent>
-        )}
+        <TabsContent value="transport-hostel">
+          <TransportHostelTab />
+        </TabsContent>
         {can('student:documents') && (
           <TabsContent value="documents">
             <DocumentsTab student={student} readOnly={readOnly} />
           </TabsContent>
         )}
-        <TabsContent value="admission">
-          <AdmissionTab student={student} readOnly={readOnly} />
-        </TabsContent>
         {can('student:lifecycle') && (
           <TabsContent value="exit">
             <ExitTab student={student} readOnly={readOnly} />

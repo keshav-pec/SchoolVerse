@@ -200,7 +200,7 @@ test.describe('lifecycle and parents', () => {
     const child = await addStudentByApi(page, place, 'Tara', 'Bhatia', { legalFirstName: 'Gagan', legalLastName: 'Bhatia', phone: PARENT_PHONE, email: PARENT_EMAIL, relationshipType: 'Father' });
     family.first = child.studentId;
 
-    await openTab(page, child.studentId, 'access');
+    await openTab(page, child.studentId, 'guardians');
     const access = page.getByRole('list', { name: 'Parent access' });
     await expect(access).toContainText('Not invited');
     await access.getByRole('button', { name: 'Invite Gagan Bhatia' }).click();
@@ -260,7 +260,7 @@ test.describe('lifecycle and parents', () => {
     await expect(parent.getByRole('tablist', { name: 'Choose a child' }).getByRole('tab')).toHaveCount(2);
 
     await login(page, 'admin@greenfield.demo');
-    await openTab(page, family.second!, 'access');
+    await openTab(page, family.second!, 'guardians');
     await page.getByRole('button', { name: 'Remove Gagan Bhatia’s access' }).click();
     const dialog = page.getByRole('alertdialog');
     await expect(dialog).toContainText(/this child only/i);
@@ -461,7 +461,7 @@ test.describe('visual', () => {
       await page.keyboard.press('Escape');
 
       const riya = (await (await page.request.get('/api/v1/students?q=Riya%20Kaur')).json()).data.items[0].studentId as string;
-      for (const tab of ['overview', 'academic', 'guardians', 'access', 'documents', 'admission', 'exit', 'history']) {
+      for (const tab of ['overview', 'academic', 'guardians', 'transport-hostel', 'documents', 'exit', 'history']) {
         await page.goto(`/students/${riya}?tab=${tab}`);
         await expect(page.getByRole('heading', { level: 1, name: 'Riya Kaur' })).toBeVisible();
         await expect(page.getByRole('tab', { selected: true })).toBeVisible();

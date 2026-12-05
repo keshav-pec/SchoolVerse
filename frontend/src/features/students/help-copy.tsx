@@ -122,7 +122,7 @@ export const EMERGENCY_FLAG_HELP: ReactNode = (
 );
 
 export const PORTAL_FLAG_HELP: ReactNode = (
-  <p>Logins for parents are given on the <b>Parent Access</b> tab. Here you decide what each person is allowed to see once they have one.</p>
+  <p>Logins for parents are given in the <b>Parent logins</b> section below. Here you decide what each person is allowed to see once they have one.</p>
 );
 
 // ───────────────────────────────────────────────────────────── labels
@@ -135,7 +135,7 @@ export const FIX_LABELS: Record<string, string> = {
   ADD_ADMISSION: 'Finish Admission',
   ADD_CLASS: 'Choose Class',
   OPEN_FAMILY: 'Open Family',
-  INVITE_PARENT: 'Open Parent Access',
+  INVITE_PARENT: 'Go To Parent Logins',
   UPLOAD_DOCUMENT: 'Upload Documents',
   FINISH_EXIT: 'Open Exit',
   REVIEW_PROMOTION: 'Open Promotion',
