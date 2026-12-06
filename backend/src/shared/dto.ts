@@ -451,6 +451,8 @@ export interface ClassOfferingDTO {
   status: OfferingStatus;
   sectionCount: number;
   subjectCount: number;
+  /** True when different sections of this class study different subjects. */
+  subjectsBySection: boolean;
 }
 
 export interface SectionOfferingDTO {
@@ -462,6 +464,8 @@ export interface SectionOfferingDTO {
   displayName: string;
   capacity: number | null;
   sequenceOrder: number;
+  /** The programme (stream) this section follows, e.g. Class XI-A → Science. */
+  programmeId: string | null;
   status: OfferingStatus;
 }
 
@@ -478,6 +482,8 @@ export interface SubjectOfferingDTO {
   boardSubjectDefinitionId: string | null;
   boardSubjectCode: string | null;
   boardSubjectName: string | null;
+  /** `null` = taught in every section. A list = only those sections (used when the class's subjects differ by section). */
+  sectionOfferingIds: string[] | null;
   status: OfferingStatus;
 }
 

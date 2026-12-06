@@ -9,6 +9,7 @@ import {
   type CreateSectionsData,
   type CopySubjectOfferingsData,
   type CreateSubjectOfferingsData,
+  type SetSubjectSectionsData,
   type ClassOfferingDTO,
   type SectionOfferingDTO,
   type SubjectOfferingDTO,
@@ -34,6 +35,7 @@ import {
   type SubjectOfferingDoc,
 } from './offering.model';
 import { ClassMaster, type ClassMasterDoc } from './reference.model';
+import { AcademicProgramme, type AcademicProgrammeDoc } from './rules.model';
 import { getClassesByIds } from './reference.service';
 import { getSessionOrThrow } from './session.service';
 import type { AcademicSessionDoc } from './session.model';
@@ -86,6 +88,7 @@ function toClassOfferingDTO(doc: ClassOfferingDoc, schoolClass: ClassMasterDoc |
     status: doc.status,
     sectionCount: counts.sections,
     subjectCount: counts.subjects,
+    subjectsBySection: doc.subjectsBySection ?? false,
   };
 }
 
@@ -248,6 +251,7 @@ function toSectionDTO(doc: SectionOfferingDoc): SectionOfferingDTO {
     displayName: doc.displayName,
     capacity: doc.capacity ?? null,
     sequenceOrder: doc.sequenceOrder,
+    programmeId: doc.programmeId ?? null,
     status: doc.status,
   };
 }
@@ -353,11 +357,28 @@ export async function applySectionsToAllClasses(ctx: ServiceContext, academicSes
   });
 }
 
+/** A section can follow a programme of its own location and session that covers its class, so Class XI-A cannot follow a Class IX programme. */
+async function assertProgrammeFitsSection(ctx: ServiceContext, programmeId: string, section: SectionOfferingDoc, db: ClientSession) {
+  const programme = await AcademicProgramme.findOne({ _id: programmeId, tenantId: ctx.tenantId, sessionId: section.sessionId, locationId: section.locationId }).session(db).lean<AcademicProgrammeDoc>();
+  if (!programme) throw AppError.validation({ programmeId: 'Choose a programme from this location in this session.' });
+  if (programme.status !== 'ACTIVE' && section.programmeId !== programmeId) throw AppError.validation({ programmeId: 'This programme is inactive. Turn it on first, or choose another.' });
+  const schoolClass = await ClassOffering.findOne({ _id: section.classOfferingId, tenantId: ctx.tenantId }).session(db).lean<ClassOfferingDoc>();
+  const masters = await ClassMaster.find({ _id: { $in: [schoolClass?.classId ?? '', programme.classFromId, programme.classToId] } }).session(db).lean<ClassMasterDoc[]>();
+  const sequence = (id?: string) => masters.find((m) => m._id === id)?.sequenceNumber;
+  const mine = sequence(schoolClass?.classId);
+  const from = sequence(programme.classFromId);
+  const to = sequence(programme.classToId);
+  if (mine === undefined || from === undefined || to === undefined || mine < from || mine > to) {
+    throw AppError.validation({ programmeId: `${programme.name} does not cover this class. Choose a programme for ${schoolClass?.displayName ?? 'this class'}.` });
+  }
+}
+
 export async function updateSection(ctx: ServiceContext, sectionId: string, patch: UpdateSectionData): Promise<SectionOfferingDTO> {
   return withTransaction(async (db) => {
     const { section: before, session } = await getSectionOrThrow(ctx, sectionId, db);
     const deactivating = patch.status === 'INACTIVE' && before.status === 'ACTIVE';
     await assertEditable(session, deactivating ? { structural: { entityType: 'section_offering', entityId: sectionId } } : {}, db);
+    if (patch.programmeId) await assertProgrammeFitsSection(ctx, patch.programmeId, before, db);
 
     const merged = { ...before, ...pickDefined(patch) } as SectionOfferingDoc;
     const changes = diffFields(before, merged, SECTION_EDITABLE_FIELDS);
@@ -381,6 +402,8 @@ export async function deleteSection(ctx: ServiceContext, sectionId: string): Pro
     const { section: before, session } = await getSectionOrThrow(ctx, sectionId, db);
     assertDeletable(session);
     await runOfferingCleanup(ctx.tenantId, { sectionOfferingIds: [sectionId] }, db);
+    // Subjects that were limited to this section no longer list it (validation flags one left with no section).
+    await SubjectOffering.updateMany({ tenantId: ctx.tenantId, classOfferingId: before.classOfferingId, sectionOfferingIds: sectionId }, { $pull: { sectionOfferingIds: sectionId } }, { session: db });
     await SectionOffering.deleteOne({ _id: sectionId, tenantId: ctx.tenantId }, { session: db });
     await recordAcademicAudit(ctx, db, {
       entityType: 'section_offering',
@@ -421,6 +444,7 @@ async function toSubjectOfferingDTOs(ctx: ServiceContext, docs: SubjectOfferingD
       boardSubjectDefinitionId: d.boardSubjectDefinitionId ?? null,
       boardSubjectCode: definition?.boardSubjectCode ?? null,
       boardSubjectName: definition?.boardSubjectName ?? null,
+      sectionOfferingIds: d.sectionOfferingIds ?? null,
       status: d.status,
     };
   });
@@ -545,6 +569,84 @@ export async function copySubjectOfferings(
 
     const created = await insertSubjectOfferings(ctx, db, target, session, items, { copiedFromClassOfferingId: sourceClassOfferingId });
     return { created: await toSubjectOfferingDTOs(ctx, created, db), skipped: (wanted ? wanted.size : sourceOfferings.length) - items.length };
+  });
+}
+
+/**
+ * "Different subjects for different sections" (Class XI-A Medical, XI-B Non-Medical). One atomic save from the setup dialog:
+ * switches the class on or off and sets which sections study each subject. A subject taught in every section is stored as `null`,
+ * so a section added later picks it up on its own. Switching off sends every subject back to every section.
+ */
+export async function setSubjectSections(ctx: ServiceContext, classOfferingId: string, data: SetSubjectSectionsData): Promise<SubjectOfferingDTO[]> {
+  return withTransaction(async (db) => {
+    const { offering: before, session } = await getClassOfferingOrThrow(ctx, classOfferingId, db);
+    await assertEditable(session, {}, db);
+
+    const [sections, subjects] = await Promise.all([
+      SectionOffering.find({ tenantId: ctx.tenantId, classOfferingId }).session(db).lean<SectionOfferingDoc[]>(),
+      SubjectOffering.find({ tenantId: ctx.tenantId, classOfferingId }).session(db).lean<SubjectOfferingDoc[]>(),
+    ]);
+    const activeSectionIds = sections.filter((s) => s.status === 'ACTIVE').map((s) => s._id);
+    const subjectNames = new Map(
+      (await Subject.find({ tenantId: ctx.tenantId, _id: { $in: subjects.map((s) => s.subjectId) } }).session(db).lean<SubjectDoc[]>()).map((s) => [s._id, s.name]),
+    );
+
+    // The wanted list for each subject: undefined = leave as is, null = every section.
+    const wanted = new Map<string, string[] | null>();
+    if (!data.enabled) {
+      for (const s of subjects) wanted.set(s._id, null);
+    } else {
+      if (activeSectionIds.length < 2) {
+        throw AppError.validation({ enabled: 'Add at least two sections to this class first. Then you can give each section its own subjects.' });
+      }
+      for (const a of data.assignments) {
+        const subject = subjects.find((s) => s._id === a.subjectOfferingId);
+        if (!subject) throw AppError.validation({ assignments: 'One of these subjects does not belong to this class.' });
+        const name = subjectNames.get(subject.subjectId) ?? 'A subject';
+        if (a.sectionOfferingIds === null) {
+          wanted.set(subject._id, null);
+          continue;
+        }
+        const ids = [...new Set(a.sectionOfferingIds)];
+        if (ids.length === 0) throw AppError.validation({ assignments: `Choose at least one section for ${name}.` });
+        const unknown = ids.filter((id) => !sections.some((s) => s._id === id));
+        if (unknown.length > 0) throw AppError.validation({ assignments: `${name} lists a section that is not in this class.` });
+        // Ticking every section is the same as "all sections", and keeps working when a section is added later.
+        wanted.set(subject._id, activeSectionIds.every((id) => ids.includes(id)) ? null : ids);
+      }
+    }
+
+    for (const subject of subjects) {
+      if (!wanted.has(subject._id)) continue;
+      const next = wanted.get(subject._id) ?? null;
+      const changes = diffFields({ sectionOfferingIds: subject.sectionOfferingIds ?? null }, { sectionOfferingIds: next }, ['sectionOfferingIds']);
+      if (changes.length === 0) continue;
+      await SubjectOffering.updateOne({ _id: subject._id, tenantId: ctx.tenantId }, { $set: { sectionOfferingIds: next, updatedBy: ctx.userId } }, { session: db });
+      await recordAcademicAudit(ctx, db, {
+        entityType: 'subject_offering',
+        entityId: subject._id,
+        action: 'subject_offering.sections_updated',
+        changes,
+        academicSessionId: before.sessionId,
+        metadata: { classOfferingId, subjectId: subject.subjectId, status: session.status },
+      });
+    }
+
+    const flagChanges = diffFields({ subjectsBySection: before.subjectsBySection ?? false }, { subjectsBySection: data.enabled }, ['subjectsBySection']);
+    if (flagChanges.length > 0) {
+      await ClassOffering.updateOne({ _id: classOfferingId, tenantId: ctx.tenantId }, { $set: { subjectsBySection: data.enabled, updatedBy: ctx.userId } }, { session: db });
+      await recordAcademicAudit(ctx, db, {
+        entityType: 'class_offering',
+        entityId: classOfferingId,
+        action: data.enabled ? 'class_offering.subjects_by_section_on' : 'class_offering.subjects_by_section_off',
+        changes: flagChanges,
+        academicSessionId: before.sessionId,
+        metadata: { locationId: before.locationId, status: session.status },
+      });
+    }
+
+    const fresh = await SubjectOffering.find({ tenantId: ctx.tenantId, classOfferingId }).session(db).lean<SubjectOfferingDoc[]>();
+    return (await toSubjectOfferingDTOs(ctx, fresh, db)).sort((a, b) => a.subjectName.localeCompare(b.subjectName));
   });
 }
 

@@ -3,6 +3,7 @@ import {
   copySubjectOfferingsSchema,
   createSectionsSchema,
   createSubjectOfferingsSchema,
+  setSubjectSectionsSchema,
   updateClassOfferingSchema,
   updateSectionSchema,
   updateSubjectOfferingSchema,
@@ -71,6 +72,15 @@ classOfferingRouter.post(
   validate({ params: classOfferingParams, body: createSubjectOfferingsSchema }),
   async (req, res) => {
     created(res, await offerings.createSubjectOfferings(contextOf(req), req.params.classOfferingId as string, req.body));
+  },
+);
+
+classOfferingRouter.put(
+  '/:classOfferingId/subject-sections',
+  requirePermission('academic:manage'),
+  validate({ params: classOfferingParams, body: setSubjectSectionsSchema }),
+  async (req, res) => {
+    ok(res, await offerings.setSubjectSections(contextOf(req), req.params.classOfferingId as string, req.body));
   },
 );
 

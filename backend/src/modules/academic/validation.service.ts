@@ -42,7 +42,7 @@ export async function loadValidationInput(ctx: ServiceContext, session: Academic
     otherSessions: others.map((o) => ({ id: o._id, name: o.name, startDate: o.startDate, endDate: o.endDate, status: o.status })),
     classes: Object.fromEntries(classes.map((g) => [g._id, { code: g.canonicalCode, sequence: g.sequenceNumber, isBoardClass: g.isBoardClass }])),
     classOfferings: classOfferings.map((g) => ({ id: g._id, locationId: g.locationId, classId: g.classId, displayName: g.displayName, status: g.status })),
-    sections: sections.map((s) => ({ id: s._id, classOfferingId: s.classOfferingId, status: s.status })),
+    sections: sections.map((s) => ({ id: s._id, classOfferingId: s.classOfferingId, status: s.status, sectionCode: s.sectionCode, programmeId: s.programmeId ?? null })),
     subjectOfferings: subjectOfferings.map((o) => ({
       id: o._id,
       classOfferingId: o.classOfferingId,
@@ -50,6 +50,7 @@ export async function loadValidationInput(ctx: ServiceContext, session: Academic
       offeringType: o.offeringType,
       status: o.status,
       subjectActive: subjectById.get(o.subjectId)?.status === 'ACTIVE',
+      sectionOfferingIds: o.sectionOfferingIds ?? null,
     })),
     groups: groups.map((g) => ({ id: g._id, classOfferingId: g.classOfferingId, name: g.name, ruleType: g.ruleType, min: g.min, max: g.max, status: g.status, subjectOfferingIds: g.subjectOfferingIds })),
     constraints: constraints.map((c) => ({ id: c._id, classOfferingId: c.classOfferingId, type: c.type, subjectOfferingId: c.subjectOfferingId, otherSubjectOfferingId: c.otherSubjectOfferingId })),

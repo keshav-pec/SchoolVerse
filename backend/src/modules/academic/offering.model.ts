@@ -24,6 +24,8 @@ export interface ClassOfferingDoc extends BaseDoc, AuditFields {
   medium: string | null;
   capacity: number | null;
   sequenceOrder: number;
+  /** Different sections of this class study different subjects (see `SubjectOfferingDoc.sectionOfferingIds`). */
+  subjectsBySection?: boolean;
   status: OfferingStatus;
 }
 
@@ -39,6 +41,7 @@ const classOfferingSchema = new Schema<ClassOfferingDoc>(
     medium: { type: String, default: null },
     capacity: { type: Number, default: null },
     sequenceOrder: { type: Number, default: 0 },
+    subjectsBySection: { type: Boolean, default: false },
     status: { type: String, enum: OFFERING_STATUSES, default: 'ACTIVE', required: true },
     ...auditFields,
   },
@@ -60,6 +63,8 @@ export interface SectionOfferingDoc extends BaseDoc, AuditFields {
   displayName: string;
   capacity: number | null;
   sequenceOrder: number;
+  /** The programme (stream) this section follows. Missing / null = none. */
+  programmeId?: string | null;
   status: OfferingStatus;
 }
 
@@ -74,6 +79,7 @@ const sectionOfferingSchema = new Schema<SectionOfferingDoc>(
     displayName: { type: String, required: true, trim: true },
     capacity: { type: Number, default: null },
     sequenceOrder: { type: Number, default: 0 },
+    programmeId: { type: String, default: null },
     status: { type: String, enum: OFFERING_STATUSES, default: 'ACTIVE', required: true },
     ...auditFields,
   },
@@ -94,6 +100,8 @@ export interface SubjectOfferingDoc extends BaseDoc, AuditFields {
   subjectId: string;
   boardSubjectDefinitionId: string | null;
   offeringType: SubjectOfferingType;
+  /** Missing / null = every section. A list = only those sections. Only used while the class has `subjectsBySection` on. */
+  sectionOfferingIds?: string[] | null;
   status: OfferingStatus;
 }
 
@@ -107,6 +115,7 @@ const subjectOfferingSchema = new Schema<SubjectOfferingDoc>(
     subjectId: { type: String, required: true, immutable: true },
     boardSubjectDefinitionId: { type: String, default: null },
     offeringType: { type: String, enum: SUBJECT_OFFERING_TYPES, required: true },
+    sectionOfferingIds: { type: [String], default: undefined },
     status: { type: String, enum: OFFERING_STATUSES, default: 'ACTIVE', required: true },
     ...auditFields,
   },

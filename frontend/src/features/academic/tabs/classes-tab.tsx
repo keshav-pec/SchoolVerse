@@ -5,6 +5,7 @@ import { EmptyMap } from '@/components/illustrations/empty-map';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardDescription, CardHeader } from '@/components/ui/card';
+import { Combobox } from '@/components/ui/combobox';
 import { TextField } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -15,7 +16,7 @@ import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
 import { api } from '@/lib/api';
 import { messageFor } from '@/lib/errors';
-import { A, useAcademicMutation, useClassMaster, useClassOfferings, useSections } from '../api';
+import { A, useAcademicMutation, useClassMaster, useClassOfferings, useProgrammes, useSections } from '../api';
 import type { TabProps } from '../session-page';
 import { HelpHeading, TabIntro } from '@/components/sv/help';
 import { StatusToggle } from '../status-toggle';
@@ -27,6 +28,16 @@ export function parseCodes(text: string): string[] {
 
 function Sections({ schoolClass, readOnly, draft }: { schoolClass: ClassOfferingDTO; readOnly: boolean; draft: boolean }) {
   const sections = useSections(schoolClass.classOfferingId);
+  const programmes = useProgrammes(schoolClass.academicSessionId, schoolClass.locationId);
+  const master = useClassMaster();
+  const follow = useAcademicMutation(({ id, programmeId }: { id: string; programmeId: string | null }) => api.patch(`/sections/${id}`, { programmeId }), { success: 'Programme saved.' });
+  // Programmes that cover this class (a Class 11–12 stream is not offered to Class 9).
+  const mySequence = master.data?.find((g) => g.classId === schoolClass.classId)?.sequenceNumber;
+  const covering = (programmes.data ?? []).filter((p) => {
+    const from = master.data?.find((g) => g.classId === p.classFromId)?.sequenceNumber;
+    const to = master.data?.find((g) => g.classId === p.classToId)?.sequenceNumber;
+    return mySequence !== undefined && from !== undefined && to !== undefined && mySequence >= from && mySequence <= to;
+  });
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const add = useAcademicMutation((codes: string[]) => api.post(`/class-offerings/${schoolClass.classOfferingId}/sections`, { codes }), { quiet: true, success: 'Sections added.' });
@@ -58,6 +69,21 @@ function Sections({ schoolClass, readOnly, draft }: { schoolClass: ClassOffering
             <li key={s.sectionOfferingId} className="flex items-center gap-2 rounded-xl border border-line bg-white py-1.5 pr-2 pl-3 text-sm">
               <span className="font-bold">{schoolClass.displayCode}-{s.sectionCode}</span>
               {s.displayName !== s.sectionCode && <span className="text-muted">{s.displayName}</span>}
+              {(covering.length > 0 || s.programmeId) && (
+                <Combobox
+                  aria-label={`Programme for section ${s.sectionCode}`}
+                  className="h-8 w-44 rounded-md px-2 text-[13px]"
+                  value={s.programmeId ?? ''}
+                  disabled={readOnly}
+                  onChange={(v) => follow.mutate({ id: s.sectionOfferingId, programmeId: v || null })}
+                  options={[
+                    { value: '', label: 'No programme' },
+                    ...covering.filter((p) => p.status === 'ACTIVE' || p.programmeId === s.programmeId).map((p) => ({ value: p.programmeId, label: p.name, hint: p.code })),
+                    ...(s.programmeId && !covering.some((p) => p.programmeId === s.programmeId) ? [{ value: s.programmeId, label: 'Unavailable programme', disabled: true }] : []),
+                  ]}
+                  searchPlaceholder="Search programmes…"
+                />
+              )}
               <StatusToggle status={s.status} label={`section ${s.sectionCode}`} disabled={readOnly} onToggle={() => toggle.mutate({ id: s.sectionOfferingId, status: s.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' })} />
               <Can permission="academic:manage">
                 {draft && !readOnly && (
@@ -359,6 +385,7 @@ export function ClassesTab({ sessionId, locationId, readOnly, status }: TabProps
     <div className="space-y-6">
       <TabIntro title="Classes & Sections" need="required">
         <p>Add the classes first. Then give every class the same sections in one go, and open any class with the arrow if it needs more or fewer.</p>
+        <p><b>Class XI or XII with streams?</b> Once the Programmes tab has Science, Commerce and so on, pick the programme each section follows (XI-A Science, XI-B Commerce).</p>
       </TabIntro>
       {!readOnly && list.length > 0 && <SectionsForAll sessionId={sessionId} locationId={locationId} classCount={list.length} />}
       {list.length === 0 ? (

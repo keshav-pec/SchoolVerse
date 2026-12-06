@@ -27,6 +27,8 @@ export interface TabProps {
   status: SessionStatus;
   locationId: string;
   readOnly: boolean;
+  /** Jump to another tab of this session (for "go and fix it" buttons). */
+  onGoTo?: (tab: string) => void;
 }
 
 /** Session setup: a checklist page with one tab per area, a location switcher and the lifecycle buttons. */
@@ -55,7 +57,7 @@ export function SessionPage() {
   const readOnly = closed || !can('academic:manage');
   const errors = validation?.summary.errors ?? session.lastValidation?.errors ?? 0;
   const nextPlan = (sessions.data ?? []).find((s) => s.previousSessionId === session.academicSessionId);
-  const tabProps: TabProps = { sessionId: session.academicSessionId, status: session.status, locationId, readOnly };
+  const tabProps: TabProps = { sessionId: session.academicSessionId, status: session.status, locationId, readOnly, onGoTo: setTab };
 
   return (
     <>

@@ -477,6 +477,92 @@ describe('subject offerings (AS-07)', () => {
     expect(partial.created.map((o: SubjectOfferingDTO) => o.subjectCode).sort()).toEqual(['MATH', 'SCI']);
     expect(expectError(await t.agent.post(copyUrl(g8!.classOfferingId, g6!.classOfferingId)).send({ subjectOfferingIds: [g6!.classOfferingId] }), 400, 'VALIDATION_FAILED').details.fields).toHaveProperty('subjectOfferingIds');
   });
+
+  it('different subjects for different sections of one class: set, validated, kept on section delete, cloned and switched off (AS-07)', async () => {
+    const t = await draftSession();
+    const more = await createMoreSubjects(t.agent);
+    const [g11] = await addClasses(t.agent, t.id, t.moh.locationId, [t.ref.classId.G11!]);
+    const classUrl = `${API}/class-offerings/${g11!.classOfferingId}`;
+    const o = await offer(t.agent, g11!.classOfferingId, [t.subjects.ENG!, more.PHY!, more.BIO!, t.subjects.MATH!], 'ELECTIVE');
+    const put = (body: Record<string, unknown>) => t.agent.put(`${classUrl}/subject-sections`).send(body);
+
+    // Needs two sections first.
+    await t.agent.post(`${classUrl}/sections`).send({ codes: ['A'] }).expect(201);
+    expect(expectError(await put({ enabled: true, assignments: [] }), 400, 'VALIDATION_FAILED').details.fields).toHaveProperty('enabled');
+    await t.agent.post(`${classUrl}/sections`).send({ codes: ['B', 'C'] }).expect(201);
+    const [a, b, c] = ((await t.agent.get(`${classUrl}/sections`).expect(200)).body.data as { sectionOfferingId: string }[]).map((x) => x.sectionOfferingId) as [string, string, string];
+
+    // Off by default: every subject is taught in every section.
+    expect((await t.agent.get(classUrl).expect(200)).body.data.subjectsBySection).toBe(false);
+    expect(((await t.agent.get(`${classUrl}/subjects`).expect(200)).body.data as SubjectOfferingDTO[]).every((x) => x.sectionOfferingIds === null)).toBe(true);
+
+    // Bad lists are refused and nothing is saved.
+    expectError(await put({ enabled: true, assignments: [{ subjectOfferingId: o.PHY, sectionOfferingIds: [] }] }), 400, 'VALIDATION_FAILED');
+    expectError(await put({ enabled: true, assignments: [{ subjectOfferingId: o.PHY, sectionOfferingIds: ['6f0b3e0a-1f2e-4d5b-8c1a-0a1b2c3d4e5f'] }] }), 400, 'VALIDATION_FAILED');
+    expectError(await put({ enabled: true, assignments: [{ subjectOfferingId: '6f0b3e0a-1f2e-4d5b-8c1a-0a1b2c3d4e5f', sectionOfferingIds: [a] }] }), 400, 'VALIDATION_FAILED');
+    expect((await t.agent.get(classUrl).expect(200)).body.data.subjectsBySection).toBe(false);
+
+    // Medical = A, Non-Medical = B, English for everyone; ticking every section is stored as "all".
+    const saved = (await put({
+      enabled: true,
+      assignments: [
+        { subjectOfferingId: o.ENG, sectionOfferingIds: [a, b, c] },
+        { subjectOfferingId: o.PHY, sectionOfferingIds: [a, b] },
+        { subjectOfferingId: o.BIO, sectionOfferingIds: [a] },
+        { subjectOfferingId: o.MATH, sectionOfferingIds: [b, c] },
+      ],
+    }).expect(200)).body.data as SubjectOfferingDTO[];
+    const sectionsOf = (code: string) => saved.find((x) => x.subjectCode === code)!.sectionOfferingIds;
+    expect([sectionsOf('ENG'), sectionsOf('PHY'), sectionsOf('BIO'), sectionsOf('MATH')]).toEqual([null, [a, b], [a], [b, c]]);
+    expect((await t.agent.get(classUrl).expect(200)).body.data.subjectsBySection).toBe(true);
+
+    // Leaving a subject out keeps what it has.
+    const partial = (await put({ enabled: true, assignments: [{ subjectOfferingId: o.BIO, sectionOfferingIds: [a, c] }] }).expect(200)).body.data as SubjectOfferingDTO[];
+    expect(partial.find((x) => x.subjectCode === 'BIO')!.sectionOfferingIds).toEqual([a, c]);
+    expect(partial.find((x) => x.subjectCode === 'PHY')!.sectionOfferingIds).toEqual([a, b]);
+
+    // Deleting a section removes it from the lists; a subject left with no section is flagged.
+    await t.agent.post(`${classUrl}/sections`).send({ codes: ['D'] }).expect(201);
+    await t.agent.delete(`${API}/sections/${c}`).expect(204);
+    const afterDelete = (await t.agent.get(`${classUrl}/subjects`).expect(200)).body.data as SubjectOfferingDTO[];
+    expect(afterDelete.find((x) => x.subjectCode === 'BIO')!.sectionOfferingIds).toEqual([a]);
+    expect(afterDelete.find((x) => x.subjectCode === 'MATH')!.sectionOfferingIds).toEqual([b]);
+    await t.agent.delete(`${API}/sections/${b}`).expect(204);
+    const orphan = ((await t.agent.get(`${classUrl}/subjects`).expect(200)).body.data as SubjectOfferingDTO[]).find((x) => x.subjectCode === 'MATH')!;
+    expect(orphan.sectionOfferingIds).toEqual([]);
+    const issues = (await t.agent.post(`${API}/academic-sessions/${t.id}/validate`).expect(200)).body.data.issues as ValidationIssueDTO[];
+    expect(issues.find((i) => i.code === 'SUBJECT_WITHOUT_SECTION')).toMatchObject({ level: 'WARNING', entityId: orphan.subjectOfferingId });
+
+    // The change is in the audit trail.
+    expect((await auditForSession(t.agent, t.id)).some((e) => e.action === 'subject_offering.sections_updated')).toBe(true);
+    expect((await auditForSession(t.agent, t.id)).some((e) => e.action === 'class_offering.subjects_by_section_on')).toBe(true);
+
+    // A new session copied from this one keeps the setup, pointing at its own sections.
+    const copy = (await t.agent.post(`${API}/academic-sessions/${t.id}/clone`).send({ name: 'Next', code: 'NEXT', startDate: '2027-04-01', endDate: '2028-03-31' }).expect(201)).body.data as AcademicSessionDTO;
+    const [copyClass] = (await t.agent.get(`${API}/academic-sessions/${copy.academicSessionId}/class-offerings`).expect(200)).body.data as { classOfferingId: string; subjectsBySection: boolean }[];
+    expect(copyClass!.subjectsBySection).toBe(true);
+    const copySections = (await t.agent.get(`${API}/class-offerings/${copyClass!.classOfferingId}/sections`).expect(200)).body.data as { sectionOfferingId: string; sectionCode: string }[];
+    const copyA = copySections.find((x) => x.sectionCode === 'A')!.sectionOfferingId;
+    const copySubjects = (await t.agent.get(`${API}/class-offerings/${copyClass!.classOfferingId}/subjects`).expect(200)).body.data as SubjectOfferingDTO[];
+    expect(copySubjects.find((x) => x.subjectCode === 'BIO')!.sectionOfferingIds).toEqual([copyA]);
+    expect(copySubjects.find((x) => x.subjectCode === 'ENG')!.sectionOfferingIds).toBeNull();
+
+    // Switching it off sends every subject back to every section.
+    const off = (await put({ enabled: false }).expect(200)).body.data as SubjectOfferingDTO[];
+    expect(off.every((x) => x.sectionOfferingIds === null)).toBe(true);
+    expect((await t.agent.get(classUrl).expect(200)).body.data.subjectsBySection).toBe(false);
+  });
+
+  it('only a manager can set subjects by section, and a closed session refuses it (AS-07)', async () => {
+    const t = await draftSession();
+    const [g11] = await addClasses(t.agent, t.id, t.moh.locationId, [t.ref.classId.G11!]);
+    const url = `${API}/class-offerings/${g11!.classOfferingId}/subject-sections`;
+    await t.agent.post(`${API}/class-offerings/${g11!.classOfferingId}/sections`).send({ codes: ['A', 'B'] }).expect(201);
+    const faculty = await createUserAndLogin(t.tenantId, 'FACULTY');
+    expectError(await faculty.agent.put(url).send({ enabled: false }), 403, 'FORBIDDEN');
+    await forceStatus(t.tenantId, t.id, 'CLOSED');
+    expectError(await t.agent.put(url).send({ enabled: false }), 409, 'SESSION_READ_ONLY');
+  });
 });
 
 describe('terms (AS-12)', () => {
@@ -1110,6 +1196,56 @@ describe('programmes and flexible combinations (AS-10, AS-11)', () => {
     // Class XII is inside Flexible's range but outside Science's; Class 9 is in neither.
     expect((await context(s.ref.classId.G12!).expect(200)).body.data.programmes.map((p: ProgrammeDTO) => p.code)).toEqual(['FLEX']);
     expect((await context(s.ref.classId.G09!).expect(200)).body.data.programmes).toEqual([]);
+  });
+
+  it('a section follows a programme: Class XI-A Science, XI-B Commerce; checked, kept in step, cleared on delete and cloned (AS-10)', async () => {
+    const s = await senior();
+    const sci = (await s.create({ name: 'Science', code: 'SCI', kind: 'STREAM', subjectRules: [{ subjectOfferingId: s.o11.PHY, requirement: 'REQUIRED' }] }).expect(201)).body.data as ProgrammeDTO;
+    const com = (await s.create({ name: 'Commerce', code: 'COM', kind: 'FLEXIBLE' }).expect(201)).body.data as ProgrammeDTO;
+    const junior = (await s.create({ name: 'Class 9 only', code: 'NINE', kind: 'FLEXIBLE', classFromId: s.ref.classId.G09, classToId: s.ref.classId.G09 }).expect(201)).body.data as ProgrammeDTO;
+    const classUrl = `${API}/class-offerings/${s.g11!.classOfferingId}`;
+    await s.agent.post(`${classUrl}/sections`).send({ codes: ['A', 'B'] }).expect(201);
+    const [a, b] = ((await s.agent.get(`${classUrl}/sections`).expect(200)).body.data as { sectionOfferingId: string; programmeId: string | null }[]);
+    expect([a!.programmeId, b!.programmeId]).toEqual([null, null]);
+    const link = (id: string, programmeId: string | null) => s.agent.patch(`${API}/sections/${id}`).send({ programmeId });
+
+    expect((await link(a!.sectionOfferingId, sci.programmeId).expect(200)).body.data.programmeId).toBe(sci.programmeId);
+    await link(b!.sectionOfferingId, com.programmeId).expect(200);
+    expect(((await s.agent.get(`${classUrl}/sections`).expect(200)).body.data as { programmeId: string }[]).map((x) => x.programmeId)).toEqual([sci.programmeId, com.programmeId]);
+
+    // Only a programme of this class, location and session, and only an active one.
+    expect(expectError(await link(a!.sectionOfferingId, junior.programmeId), 400, 'VALIDATION_FAILED').details.fields).toHaveProperty('programmeId');
+    expectError(await link(a!.sectionOfferingId, '6f0b3e0a-1f2e-4d5b-8c1a-0a1b2c3d4e5f'), 400, 'VALIDATION_FAILED');
+    const other = (await s.agent.post(`${API}/academic-programmes`).send({ academicSessionId: s.id, locationId: s.chd.locationId, name: 'Science CHD', code: 'SCI', kind: 'FLEXIBLE', classFromId: s.ref.classId.G11, classToId: s.ref.classId.G12 }).expect(201)).body.data as ProgrammeDTO;
+    expectError(await link(a!.sectionOfferingId, other.programmeId), 400, 'VALIDATION_FAILED'); // another location
+    await s.agent.patch(`${API}/academic-programmes/${junior.programmeId}`).send({ status: 'INACTIVE' }).expect(200);
+
+    // A programme that has sections cannot be narrowed away from their class.
+    expectError(await s.agent.patch(`${API}/academic-programmes/${sci.programmeId}`).send({ classFromId: s.ref.classId.G12 }), 400, 'VALIDATION_FAILED');
+    await s.agent.patch(`${API}/academic-programmes/${sci.programmeId}`).send({ name: 'Science (Medical)' }).expect(200);
+
+    // Switching a linked programme off is flagged; the section is not changed behind the admin's back.
+    await s.agent.patch(`${API}/academic-programmes/${com.programmeId}`).send({ status: 'INACTIVE' }).expect(200);
+    const issues = (await s.agent.post(`${API}/academic-sessions/${s.id}/validate`).expect(200)).body.data.issues as ValidationIssueDTO[];
+    expect(issues.find((i) => i.code === 'SECTION_PROGRAMME_INACTIVE')).toMatchObject({ level: 'WARNING', entityId: b!.sectionOfferingId });
+    await s.agent.patch(`${API}/academic-programmes/${com.programmeId}`).send({ status: 'ACTIVE' }).expect(200);
+
+    // It is in the audit trail.
+    expect((await auditForSession(s.agent, s.id)).some((e) => e.action === 'section.updated' && e.changes.some((c) => c.field === 'programmeId'))).toBe(true);
+
+    // A copied session keeps the links, pointing at the copied programmes.
+    const copy = (await s.agent.post(`${API}/academic-sessions/${s.id}/clone`).send({ name: 'Next', code: 'NEXT', startDate: '2027-04-01', endDate: '2028-03-31' }).expect(201)).body.data as { academicSessionId: string };
+    const copyClasses = (await s.agent.get(`${API}/academic-sessions/${copy.academicSessionId}/class-offerings`).query({ locationId: s.moh.locationId }).expect(200)).body.data as { classOfferingId: string; canonicalCode: string }[];
+    const copyG11 = copyClasses.find((c) => c.canonicalCode === 'G11')!;
+    const copySections = (await s.agent.get(`${API}/class-offerings/${copyG11.classOfferingId}/sections`).expect(200)).body.data as { sectionCode: string; programmeId: string | null }[];
+    const copyProgrammes = (await s.agent.get(`${API}/academic-programmes`).query({ academicSessionId: copy.academicSessionId, locationId: s.moh.locationId }).expect(200)).body.data as ProgrammeDTO[];
+    expect(copySections.map((x) => x.programmeId)).toEqual([copyProgrammes.find((p) => p.code === 'SCI')!.programmeId, copyProgrammes.find((p) => p.code === 'COM')!.programmeId]);
+    expect(copySections.map((x) => x.programmeId)).not.toContain(sci.programmeId);
+
+    // Clearing, and deleting a programme, both leave the section with none.
+    expect((await link(a!.sectionOfferingId, null).expect(200)).body.data.programmeId).toBeNull();
+    await s.agent.delete(`${API}/academic-programmes/${com.programmeId}`).expect(204);
+    expect(((await s.agent.get(`${classUrl}/sections`).expect(200)).body.data as { programmeId: string | null }[]).map((x) => x.programmeId)).toEqual([null, null]);
   });
 });
 

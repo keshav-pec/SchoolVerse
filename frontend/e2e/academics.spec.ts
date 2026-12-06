@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { login, WEB } from './helpers';
+import { chooseOption, login, WEB } from './helpers';
 
 /** The seeded Greenfield already has an ACTIVE 2026-27 and a PUBLISHED 2027-28 (Module 4 publishes it so promotion can be tried). These flows build and run a new session on top of it. */
 test.describe.configure({ mode: 'serial' });
@@ -92,6 +92,60 @@ test('admin builds a session end to end: create → classes and sections → sub
   await page.getByRole('button', { name: /^activate$/i }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: /^activate$/i }).click();
   await expect(page.getByRole('heading', { name: new RegExp(NAME) }).getByText('Active')).toBeVisible();
+});
+
+test('admin gives each section its own subjects, then edits a programme', async ({ page }) => {
+  await login(page, 'admin@greenfield.demo');
+  await page.goto(`/academics/sessions/${sessionId}`);
+
+  // Class 6 has sections A and B, with Mathematics and English. English is dropped from section B only.
+  await page.getByRole('tab', { name: /^subjects$/i }).click();
+  const box = page.getByRole('checkbox', { name: /different subjects for different sections/i });
+  await expect(box).toBeEnabled();
+  await box.click(); // opens the grid; the box only stays ticked once the grid is saved
+  const dialog = page.getByRole('dialog', { name: /subjects by section/i });
+  await expect(dialog.getByRole('checkbox', { name: 'English in Section B' })).toBeChecked(); // starts as "every section", nothing lost
+  await dialog.getByRole('checkbox', { name: 'English in Section B' }).uncheck();
+  await dialog.getByRole('button', { name: /save subjects by section/i }).click();
+  await expect(dialog).toHaveCount(0);
+  const list = page.getByRole('list', { name: /subject offerings/i });
+  await expect(list).toContainText('Section A');
+  await expect(list).toContainText('All sections'); // Mathematics is still everywhere
+
+  // It survives a reload, and the Edit button reopens the grid with the saved ticks.
+  await page.reload();
+  await page.getByRole('tab', { name: /^subjects$/i }).click();
+  await expect(page.getByRole('checkbox', { name: /different subjects for different sections/i })).toBeChecked();
+  await page.getByRole('button', { name: /edit subjects by section/i }).click();
+  await expect(page.getByRole('checkbox', { name: 'English in Section B' })).not.toBeChecked();
+  await page.getByRole('button', { name: /^cancel$/i }).click();
+
+  // A programme made earlier can be edited; its code stays fixed.
+  const [schoolClass] = (await (await page.request.get(`/api/v1/academic-sessions/${sessionId}/class-offerings`)).json()).data as { locationId: string; classId: string }[];
+  const made = await page.request.post('/api/v1/academic-programmes', {
+    data: { academicSessionId: sessionId, locationId: schoolClass!.locationId, name: 'Junior Mix', code: 'JMIX', kind: 'FLEXIBLE', classFromId: schoolClass!.classId, classToId: schoolClass!.classId },
+  });
+  expect(made.status()).toBe(201);
+  await page.reload(); // made behind the page's back, so reload to see it
+  await page.getByRole('tab', { name: /^programmes$/i }).click();
+  await page.getByRole('button', { name: 'Edit Junior Mix' }).click();
+  const edit = page.getByRole('dialog', { name: /edit junior mix/i });
+  await expect(edit.getByLabel('Code', { exact: true })).toBeDisabled();
+  await edit.getByLabel('Name', { exact: true }).fill('Junior Combination');
+  await edit.getByRole('button', { name: /save changes/i }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Programmes' })).toContainText('Junior Combination');
+
+  // A section can follow the programme; the subjects grid then offers that programme's subjects.
+  await page.getByRole('tab', { name: /classes & sections/i }).click();
+  await page.getByRole('button', { name: /show sections of class 6/i }).click();
+  await chooseOption(page.getByRole('combobox', { name: 'Programme for section A' }), 'Junior Combination');
+  await expect(page.getByRole('combobox', { name: 'Programme for section A' })).toHaveText(/junior combination/i);
+  await expect(page.getByRole('combobox', { name: 'Programme for section B' })).toHaveText(/no programme/i);
+  await page.reload();
+  await page.getByRole('tab', { name: /classes & sections/i }).click();
+  await page.getByRole('button', { name: /show sections of class 6/i }).click();
+  await expect(page.getByRole('combobox', { name: 'Programme for section A' })).toHaveText(/junior combination/i);
 });
 
 test('admin clones a session: the copy has the structure and the original is untouched', async ({ page }) => {

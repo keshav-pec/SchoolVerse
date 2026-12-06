@@ -212,13 +212,15 @@ export type CreateSectionsData = z.output<typeof createSectionsSchema>;
 export const applySectionsToAllSchema = createSectionsSchema.extend({ locationId: uuidSchema });
 export type ApplySectionsToAllData = z.output<typeof applySectionsToAllSchema>;
 
-export const SECTION_EDITABLE_FIELDS = ['displayName', 'capacity', 'sequenceOrder', 'status'] as const;
+export const SECTION_EDITABLE_FIELDS = ['displayName', 'capacity', 'sequenceOrder', 'programmeId', 'status'] as const;
 
 export const updateSectionSchema = z
   .object({
     displayName: requiredText('Display name', 60),
     capacity: optionalInt('Capacity', 1, 10000),
     sequenceOrder: z.coerce.number().int().min(0).max(1000),
+    /** The stream this section follows (Class XI-A → Science). `null` = none. */
+    programmeId: z.preprocess(emptyToNull, uuidSchema.nullable()),
     status: z.enum(OFFERING_STATUSES, { message: 'Choose a valid status.' }),
   })
   .partial();
@@ -238,7 +240,7 @@ export const copySubjectOfferingsSchema = z.object({
 });
 export type CopySubjectOfferingsData = z.output<typeof copySubjectOfferingsSchema>;
 
-export const SUBJECT_OFFERING_EDITABLE_FIELDS = ['offeringType', 'boardSubjectDefinitionId', 'status'] as const;
+export const SUBJECT_OFFERING_EDITABLE_FIELDS = ['offeringType', 'boardSubjectDefinitionId', 'sectionOfferingIds', 'status'] as const;
 
 export const updateSubjectOfferingSchema = z
   .object({
@@ -248,6 +250,25 @@ export const updateSubjectOfferingSchema = z
   })
   .partial();
 export type UpdateSubjectOfferingData = z.output<typeof updateSubjectOfferingSchema>;
+
+/**
+ * Different subjects for different sections of one class (Class XI-A Medical, XI-B Non-Medical).
+ * `enabled: false` switches it off: every subject goes back to every section.
+ * `sectionOfferingIds: null` means "every section"; a list means only those sections. Subjects left out keep what they have.
+ */
+export const setSubjectSectionsSchema = z.object({
+  enabled: z.boolean({ message: 'Say whether subjects differ by section.' }),
+  assignments: z
+    .array(
+      z.object({
+        subjectOfferingId: uuidSchema,
+        sectionOfferingIds: z.array(uuidSchema).max(26, { message: 'Too many sections.' }).nullable(),
+      }),
+    )
+    .max(100, { message: 'Too many subjects.' })
+    .default([]),
+});
+export type SetSubjectSectionsData = z.output<typeof setSubjectSectionsSchema>;
 
 // ───────────────────────────────────────────────────────────── terms
 

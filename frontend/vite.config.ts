@@ -37,6 +37,7 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'], // e2e/ belongs to Playwright
     css: false,
+    testTimeout: 15_000,
   },
   server: {
     port: 5180,

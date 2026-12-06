@@ -80,16 +80,20 @@ async function copyInto(ctx: ServiceContext, source: AcademicSessionDoc, data: C
       medium: g.medium,
       capacity: g.capacity,
       sequenceOrder: g.sequenceOrder,
+      subjectsBySection: g.subjectsBySection ?? false,
       status: 'ACTIVE',
     })),
     s,
   );
 
   const sections = (await SectionOffering.find(scope).session(db).lean<SectionOfferingDoc[]>()).filter((x) => classMap.has(x.classOfferingId));
+  const programmes = await AcademicProgramme.find(scope).session(db).lean<AcademicProgrammeDoc[]>();
+  const programmeMap = new Map(programmes.map((p) => [p._id, randomUUID()]));
+  const sectionMap = new Map(sections.map((x) => [x._id, randomUUID()]));
   await SectionOffering.insertMany(
     sections.map((x) => ({
       ...base,
-      _id: randomUUID(),
+      _id: sectionMap.get(x._id),
       classOfferingId: classMap.get(x.classOfferingId),
       sessionId: newId,
       locationId: x.locationId,
@@ -97,6 +101,7 @@ async function copyInto(ctx: ServiceContext, source: AcademicSessionDoc, data: C
       displayName: x.displayName,
       capacity: x.capacity,
       sequenceOrder: x.sequenceOrder,
+      programmeId: x.programmeId ? (programmeMap.get(x.programmeId) ?? null) : null,
       status: 'ACTIVE',
     })),
     s,
@@ -117,6 +122,8 @@ async function copyInto(ctx: ServiceContext, source: AcademicSessionDoc, data: C
       subjectId: o.subjectId,
       boardSubjectDefinitionId: o.boardSubjectDefinitionId,
       offeringType: o.offeringType,
+      // A subject limited to some sections keeps those sections in the new session (matched by the copied section).
+      ...(o.sectionOfferingIds ? { sectionOfferingIds: o.sectionOfferingIds.flatMap((id) => sectionMap.get(id) ?? []) } : {}),
       status: 'ACTIVE',
     })),
     s,
@@ -163,11 +170,10 @@ async function copyInto(ctx: ServiceContext, source: AcademicSessionDoc, data: C
     s,
   );
 
-  const programmes = await AcademicProgramme.find(scope).session(db).lean<AcademicProgrammeDoc[]>();
   await AcademicProgramme.insertMany(
     programmes.map((p) => ({
       ...base,
-      _id: randomUUID(),
+      _id: programmeMap.get(p._id),
       sessionId: newId,
       locationId: p.locationId,
       name: p.name,

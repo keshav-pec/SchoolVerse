@@ -1,6 +1,8 @@
 /** Which session tab shows the thing a validation issue is about. */
 export const TAB_FOR_ENTITY: Record<string, string> = {
   class_offering: 'classes',
+  subject_offering: 'subjects',
+  section_offering: 'classes',
   academic_term: 'terms',
   subject_choice_group: 'rules',
   subject_choice_constraint: 'rules',

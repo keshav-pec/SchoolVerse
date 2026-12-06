@@ -13,7 +13,7 @@ import type { ServiceContext } from '../../platform/rbac/tenant-context';
 import { diffFields, changedValues } from '../audit/diff';
 import { recordAcademicAudit } from './audit';
 import { assertDeletable, assertEditable } from './guard';
-import { ClassOffering, SubjectOffering, type ClassOfferingDoc, type SubjectOfferingDoc } from './offering.model';
+import { ClassOffering, SectionOffering, SubjectOffering, type ClassOfferingDoc, type SectionOfferingDoc, type SubjectOfferingDoc } from './offering.model';
 import { ClassMaster, type ClassMasterDoc } from './reference.model';
 import { getBoardOrThrow } from './reference.service';
 import { AcademicProgramme, type AcademicProgrammeDoc, type ProgrammeSubjectRule } from './rules.model';
@@ -207,6 +207,24 @@ export async function createProgramme(ctx: ServiceContext, data: CreateProgramme
   }).catch(onDuplicate('code', codeTaken));
 }
 
+/** Narrowing a programme's classes cannot leave a section following it from outside its range. */
+async function assertSectionsStillCovered(ctx: ServiceContext, merged: AcademicProgrammeDoc, before: AcademicProgrammeDoc, db: ClientSession) {
+  if (merged.classFromId === before.classFromId && merged.classToId === before.classToId) return;
+  const sections = await SectionOffering.find({ tenantId: ctx.tenantId, programmeId: merged._id }).session(db).lean<SectionOfferingDoc[]>();
+  if (sections.length === 0) return;
+  const classes = await ClassOffering.find({ tenantId: ctx.tenantId, _id: { $in: [...new Set(sections.map((s) => s.classOfferingId))] } }).session(db).lean<ClassOfferingDoc[]>();
+  const masters = await ClassMaster.find({ _id: { $in: [...classes.map((c) => c.classId), merged.classFromId, merged.classToId] } }).session(db).lean<ClassMasterDoc[]>();
+  const sequence = (id: string) => masters.find((m) => m._id === id)?.sequenceNumber ?? 0;
+  const outside = sections.filter((s) => {
+    const mine = sequence(classes.find((c) => c._id === s.classOfferingId)?.classId ?? '');
+    return mine < sequence(merged.classFromId) || mine > sequence(merged.classToId);
+  });
+  if (outside.length > 0) {
+    const names = outside.map((s) => `${classes.find((c) => c._id === s.classOfferingId)?.displayName ?? ''}-${s.sectionCode}`);
+    throw AppError.validation({ classToId: `These sections follow this programme, so their classes must stay in range: ${names.join(', ')}. Choose a different programme for them first.` });
+  }
+}
+
 export async function updateProgramme(ctx: ServiceContext, programmeId: string, patch: UpdateProgrammeData): Promise<ProgrammeDTO> {
   return withTransaction(async (db) => {
     const { programme: before, session } = await getProgrammeOrThrow(ctx, programmeId, db);
@@ -226,6 +244,7 @@ export async function updateProgramme(ctx: ServiceContext, programmeId: string, 
     );
     merged.choiceMin = bounds.choiceMin;
     merged.choiceMax = bounds.choiceMax;
+    await assertSectionsStillCovered(ctx, merged, before, db);
 
     const changes = diffFields(before, merged, PROGRAMME_EDITABLE_FIELDS);
     if (changes.length > 0) {
@@ -247,6 +266,7 @@ export async function deleteProgramme(ctx: ServiceContext, programmeId: string):
   await withTransaction(async (db) => {
     const { programme: before, session } = await getProgrammeOrThrow(ctx, programmeId, db);
     assertDeletable(session);
+    await SectionOffering.updateMany({ tenantId: ctx.tenantId, programmeId }, { $set: { programmeId: null, updatedBy: ctx.userId } }, { session: db });
     await AcademicProgramme.deleteOne({ _id: programmeId, tenantId: ctx.tenantId }, { session: db });
     await recordAcademicAudit(ctx, db, {
       entityType: 'academic_programme',

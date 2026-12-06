@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { ArrowRight, Copy, Link2, Plus, Trash2, Unlink } from 'lucide-react';
+import { ArrowRight, Copy, Layers, Link2, Pencil, Plus, Trash2, Unlink } from 'lucide-react';
 import { SUBJECT_OFFERING_TYPES, SUBJECT_OFFERING_TYPE_LABELS, type SubjectOfferingDTO, type SubjectOfferingType } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -9,13 +9,15 @@ import { Combobox } from '@/components/ui/combobox';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ComboboxField } from '@/components/ui/field';
 import { InfoTip } from '@/components/ui/tooltip';
+import { ConfirmDialog } from '@/components/sv/confirm-dialog';
 import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
 import { api } from '@/lib/api';
 import { messageFor } from '@/lib/errors';
-import { useAcademicMutation, useSession, useSubjectOfferings, useSubjects } from '../api';
+import { useAcademicMutation, useClassOfferings, useSections, useSession, useSubjectOfferings, useSubjects } from '../api';
 import { ClassPicker } from '../class-picker';
 import { CopySubjectsDialog } from '../copy-subjects-dialog';
+import { SectionSubjectsDialog } from '../section-subjects-dialog';
 import type { TabProps } from '../session-page';
 import { HelpHeading, TabIntro } from '@/components/sv/help';
 import { StatusToggle } from '../status-toggle';
@@ -39,11 +41,96 @@ function OfferingTypeHelp() {
   );
 }
 
-function Offerings({ classOfferingId, sessionId, locationId, readOnly, draft }: { classOfferingId: string; sessionId: string; locationId: string; readOnly: boolean; draft: boolean }) {
+/**
+ * The "different subjects for different sections" switch (Class XI: Medical in A, Non-Medical in B…). Ticking it opens the grid;
+ * nothing is saved until the grid is saved. Unticking sends every subject back to every section.
+ */
+function BySectionCard({ classOfferingId, sessionId, locationId, readOnly, onGoTo }: { classOfferingId: string; sessionId: string; locationId: string; readOnly: boolean; onGoTo?: (tab: string) => void }) {
+  const classes = useClassOfferings(sessionId, locationId);
+  const sections = useSections(classOfferingId);
+  const subjects = useSubjectOfferings(classOfferingId);
+  const [editing, setEditing] = useState(false);
+  const [confirmOff, setConfirmOff] = useState(false);
+  const off = useAcademicMutation((_: void) => api.put(`/class-offerings/${classOfferingId}/subject-sections`, { enabled: false }), { success: 'Every section now has the same subjects.' });
+
+  const schoolClass = (classes.data ?? []).find((c) => c.classOfferingId === classOfferingId);
+  if (!schoolClass) return null;
+  const on = schoolClass.subjectsBySection;
+  const activeSections = (sections.data ?? []).filter((s) => s.status === 'ACTIVE').length;
+  const subjectCount = (subjects.data ?? []).filter((o) => o.status === 'ACTIVE').length;
+  const blocked = !on && sections.isSuccess && activeSections < 2 ? 'sections' : !on && subjects.isSuccess && subjectCount === 0 ? 'subjects' : null;
+
+  return (
+    <Card className="p-4 sm:p-5">
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+        <label className="flex min-w-[240px] flex-1 items-start gap-3">
+          <input
+            type="checkbox"
+            className="mt-1 size-4 accent-[var(--color-brand)]"
+            checked={on}
+            disabled={readOnly || blocked !== null || off.isPending}
+            onChange={() => (on ? setConfirmOff(true) : setEditing(true))}
+          />
+          <span>
+            <span className="flex items-center gap-1.5 font-bold">
+              Different subjects for different sections
+              <InfoTip label="About different subjects for different sections">
+                <p>Tick this when sections of the same class study different subjects. For example, in Class XI:</p>
+                <ul>
+                  <li>Section A: Physics, Chemistry, Biology (Medical)</li>
+                  <li>Section B: Physics, Chemistry, Maths (Non-Medical)</li>
+                  <li>Section C: Accountancy, Business Studies (Commerce)</li>
+                </ul>
+                <p>Subjects that every section studies, like English, stay ticked for all sections.</p>
+              </InfoTip>
+            </span>
+            <span className="block text-[13px] text-muted">
+              {on ? 'Each section has its own subjects. Use Edit to change them.' : 'Leave this off if every section of this class studies the same subjects.'}
+            </span>
+          </span>
+        </label>
+        {on && !readOnly && (
+          <Button variant="outline" onClick={() => setEditing(true)}>
+            <Pencil /> Edit Subjects By Section
+          </Button>
+        )}
+      </div>
+      {blocked && !readOnly && (
+        <Alert tone="info" className="mt-3">
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {blocked === 'sections' ? 'This class has only one section. Add another section first, then come back here.' : 'This class has no subjects yet. Add its subjects below first.'}
+            {blocked === 'sections' && onGoTo && (
+              <Button variant="outline" size="sm" onClick={() => onGoTo('classes')}>
+                Go To Classes &amp; Sections <ArrowRight />
+              </Button>
+            )}
+          </span>
+        </Alert>
+      )}
+      {editing && <SectionSubjectsDialog classOfferingId={classOfferingId} sessionId={sessionId} locationId={locationId} className={schoolClass.displayName} onClose={() => setEditing(false)} />}
+      <ConfirmDialog
+        open={confirmOff}
+        onOpenChange={setConfirmOff}
+        title="Same subjects for every section?"
+        description={`Every subject of ${schoolClass.displayName} goes back to every section. The section choices you made are removed.`}
+        confirmLabel="Use Same Subjects"
+        loadingLabel="Saving…"
+        icon={<Layers />}
+        onConfirm={async () => {
+          await off.mutateAsync();
+        }}
+      />
+    </Card>
+  );
+}
+
+function Offerings({ classOfferingId, sessionId, locationId, readOnly, draft, onGoTo }: { classOfferingId: string; sessionId: string; locationId: string; readOnly: boolean; draft: boolean; onGoTo?: (tab: string) => void }) {
   const offerings = useSubjectOfferings(classOfferingId);
   const subjects = useSubjects({ status: 'ACTIVE' }, 200);
   const session = useSession(sessionId);
   const pinned = session.data?.locations.find((l) => l.locationId === locationId)?.boardRuleVersionId;
+  const classes = useClassOfferings(sessionId, locationId);
+  const sectionList = useSections(classOfferingId);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [type, setType] = useState<SubjectOfferingType>('MANDATORY');
   const [error, setError] = useState<string | null>(null);
@@ -57,10 +144,17 @@ function Offerings({ classOfferingId, sessionId, locationId, readOnly, draft }: 
   const list = offerings.data ?? [];
   const offered = new Set(list.map((o) => o.subjectId));
   const available = (subjects.data?.items ?? []).filter((s) => !offered.has(s.subjectId));
+  const classBySection = (classes.data ?? []).find((c) => c.classOfferingId === classOfferingId)?.subjectsBySection ?? false;
+  const sectionName = (o: SubjectOfferingDTO) => {
+    if (!o.sectionOfferingIds) return 'All sections';
+    const codes = (sectionList.data ?? []).filter((s) => o.sectionOfferingIds!.includes(s.sectionOfferingId)).map((s) => s.sectionCode);
+    return codes.length === 0 ? 'No section yet' : `Section ${codes.join(', ')}`;
+  };
   const mappingFor = (o: SubjectOfferingDTO) => subjects.data?.items.find((s) => s.subjectId === o.subjectId)?.boardCodes.find((c) => c.boardRuleVersionId === pinned);
 
   return (
     <div className="space-y-6">
+      <BySectionCard classOfferingId={classOfferingId} sessionId={sessionId} locationId={locationId} readOnly={readOnly} onGoTo={onGoTo} />
       {list.length === 0 ? (
         <Card>
           <EmptyState title="No subjects offered yet" description={readOnly ? undefined : 'Add subjects below, or copy the list from another class.'} />
@@ -76,6 +170,7 @@ function Offerings({ classOfferingId, sessionId, locationId, readOnly, draft }: 
                   <p className="text-[13px] text-muted">
                     {o.subjectCode}
                     {o.boardSubjectCode ? ` · board code ${o.boardSubjectCode}` : ''}
+                    {classBySection ? ` · ${sectionName(o)}` : ''}
                   </p>
                 </div>
                 {readOnly ? (
@@ -182,7 +277,7 @@ function Offerings({ classOfferingId, sessionId, locationId, readOnly, draft }: 
   );
 }
 
-export function SubjectsTab({ sessionId, locationId, readOnly, status }: TabProps) {
+export function SubjectsTab({ sessionId, locationId, readOnly, status, onGoTo }: TabProps) {
   const [classOfferingId, setClassOfferingId] = useState('');
   const [copyOpen, setCopyOpen] = useState(false);
   const masterSubjects = useSubjects({ status: 'ACTIVE' }, 200);
@@ -193,6 +288,7 @@ export function SubjectsTab({ sessionId, locationId, readOnly, status }: TabProp
         <p>List the subjects taught in each class. Pick a class, then tick its subjects. Every class needs at least one subject.</p>
         <p><b>First time?</b> Subjects are chosen from your school’s subject list (the Subject Master). Add them there first, then come back here.</p>
         <p><b>Tip:</b> Once one class is done, use “Copy from another class” to save time.</p>
+        <p><b>Class XI or XII with streams?</b> Tick “Different subjects for different sections” to give each section its own subjects, such as Medical in A and Non-Medical in B.</p>
       </TabIntro>
       {masterEmpty ? (
         <Card>
@@ -221,7 +317,7 @@ export function SubjectsTab({ sessionId, locationId, readOnly, status }: TabProp
             )
           }
         >
-          {(id) => <Offerings key={id} classOfferingId={id} sessionId={sessionId} locationId={locationId} readOnly={readOnly} draft={status === 'DRAFT'} />}
+          {(id) => <Offerings key={id} classOfferingId={id} sessionId={sessionId} locationId={locationId} readOnly={readOnly} draft={status === 'DRAFT'} onGoTo={onGoTo} />}
         </ClassPicker>
       )}
     </div>

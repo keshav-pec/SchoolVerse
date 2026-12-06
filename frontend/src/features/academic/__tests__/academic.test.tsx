@@ -10,6 +10,9 @@ import { ClassesTab } from '../tabs/classes-tab';
 import { OverviewTab } from '../tabs/overview-tab';
 import { RulesTab } from '../tabs/rules-tab';
 import { CopySubjectsDialog } from '../copy-subjects-dialog';
+import { ProgrammesTab } from '../tabs/programmes-tab';
+import { SubjectsTab } from '../tabs/subjects-tab';
+import { SectionSubjectsDialog } from '../section-subjects-dialog';
 
 const SID = '55555555-5555-4555-8555-555555555555';
 const LOC = '22222222-2222-4222-8222-222222222222';
@@ -50,6 +53,7 @@ const schoolClass: ClassOfferingDTO = {
   status: 'ACTIVE',
   sectionCount: 1,
   subjectCount: 3,
+  subjectsBySection: false,
 };
 
 describe('validation panel', () => {
@@ -97,7 +101,7 @@ describe('bulk section add', () => {
     const mock = mockApi('SCHOOL_ADMIN', {
       [`GET ${API}/academic-sessions/${SID}/class-offerings`]: { data: [schoolClass] },
       [`GET ${API}/classes`]: { data: [] },
-      [`GET ${API}/class-offerings/${GO}/sections`]: { data: [{ sectionOfferingId: 's1', classOfferingId: GO, academicSessionId: SID, locationId: LOC, sectionCode: 'A', displayName: 'A', capacity: null, sequenceOrder: 1, status: 'ACTIVE' }] },
+      [`GET ${API}/academic-programmes`]: { data: [] },
       [`POST ${API}/class-offerings/${GO}/sections`]: { status: 409, error: { code: 'SECTION_CODE_TAKEN', message: 'Section A already exists for this class.', details: { codes: ['A'] } } },
     });
     renderWithApp(<ClassesTab sessionId={SID} locationId={LOC} readOnly={false} status="DRAFT" />);
@@ -282,5 +286,252 @@ describe('copy subjects from another class', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^cancel$/i }));
     expect(onClose).toHaveBeenCalled();
     expect(mock.callsTo(`/class-offerings/${GO}/subjects/copy-from/x`, 'POST')).toHaveLength(0);
+  });
+});
+
+describe('different subjects for different sections (AS-07)', () => {
+  const secA = 'a0000000-0000-4000-8000-00000000000a';
+  const secB = 'b0000000-0000-4000-8000-00000000000b';
+  const section = (id: string, code: string) => ({ sectionOfferingId: id, classOfferingId: GO, academicSessionId: SID, locationId: LOC, sectionCode: code, displayName: code, capacity: null, sequenceOrder: 1, status: 'ACTIVE' });
+  const subject = (id: string, name: string, sections: string[] | null = null) => ({
+    subjectOfferingId: id, classOfferingId: GO, academicSessionId: SID, locationId: LOC, subjectId: `s-${id}`, subjectCode: name.slice(0, 3).toUpperCase(), subjectName: name,
+    category: 'OTHER', offeringType: 'MANDATORY', boardSubjectDefinitionId: null, boardSubjectCode: null, boardSubjectName: null, sectionOfferingIds: sections, status: 'ACTIVE',
+  });
+  const baseHandlers = (cls: Partial<ClassOfferingDTO>, sections = [section(secA, 'A'), section(secB, 'B')], subjects = [subject('o-eng', 'English'), subject('o-phy', 'Physics'), subject('o-bio', 'Biology')]) => ({
+    [`GET ${API}/academic-sessions/${SID}`]: { data: session() },
+    [`GET ${API}/subjects`]: { data: { items: [{ subjectId: 'spare', subjectCode: 'CHE', name: 'Chemistry', status: 'ACTIVE', boardCodes: [] }], page: 1, pageSize: 200, total: 1 } },
+    [`GET ${API}/academic-sessions/${SID}/class-offerings`]: { data: [{ ...schoolClass, ...cls }] },
+    [`GET ${API}/class-offerings/${GO}/sections`]: { data: sections },
+    [`GET ${API}/class-offerings/${GO}/subjects`]: { data: subjects },
+  });
+
+  it('ticking the box opens a grid; unticking Biology in B and saving sends the lists, with common subjects as "all"', async () => {
+    const user = userEvent.setup();
+    const mock = mockApi('SCHOOL_ADMIN', { ...baseHandlers({ sectionCount: 2 }), [`PUT ${API}/class-offerings/${GO}/subject-sections`]: { data: [] } });
+    renderWithApp(<SubjectsTab sessionId={SID} status="DRAFT" locationId={LOC} readOnly={false} />);
+
+    const box = await screen.findByRole('checkbox', { name: /different subjects for different sections/i });
+    await waitFor(() => expect(box).toBeEnabled());
+    expect(box).not.toBeChecked();
+    await user.click(box);
+
+    await screen.findByRole('table', { name: /subjects by section/i }); // the dialog is replaced once the data arrives
+    const dialog = screen.getByRole('dialog', { name: /subjects by section/i });
+    // Starts with every subject in every section, so there is nothing to lose by opening it.
+    expect(within(dialog).getByRole('checkbox', { name: 'Biology in Section B' })).toBeChecked();
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Biology in Section B' }));
+    expect(within(dialog).getByRole('checkbox', { name: 'Biology in every section' })).not.toBeChecked();
+    await user.click(within(dialog).getByRole('button', { name: /save subjects by section/i }));
+
+    await waitFor(() => expect(mock.callsTo('/subject-sections', 'PUT')).toHaveLength(1));
+    expect(mock.callsTo('/subject-sections', 'PUT')[0]?.body).toEqual({
+      enabled: true,
+      assignments: [
+        { subjectOfferingId: 'o-eng', sectionOfferingIds: null },
+        { subjectOfferingId: 'o-phy', sectionOfferingIds: null },
+        { subjectOfferingId: 'o-bio', sectionOfferingIds: [secA] },
+      ],
+    });
+  });
+
+  it('cancelling the grid saves nothing, and a subject with no section blocks Save', async () => {
+    const user = userEvent.setup();
+    const mock = mockApi('SCHOOL_ADMIN', baseHandlers({ sectionCount: 2 }));
+    renderWithApp(<SubjectsTab sessionId={SID} status="DRAFT" locationId={LOC} readOnly={false} />);
+    const box = await screen.findByRole('checkbox', { name: /different subjects for different sections/i });
+    await waitFor(() => expect(box).toBeEnabled());
+    await user.click(box);
+    await screen.findByRole('table', { name: /subjects by section/i }); // the dialog is replaced once the data arrives
+    const dialog = screen.getByRole('dialog', { name: /subjects by section/i });
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Physics in every section' }));
+    expect(within(dialog).getByText(/choose at least one section for physics/i)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: /save subjects by section/i })).toBeDisabled();
+    await user.click(within(dialog).getByRole('button', { name: /^cancel$/i }));
+    expect(mock.callsTo('/subject-sections', 'PUT')).toHaveLength(0);
+    expect(box).not.toBeChecked();
+  });
+
+  it('a class with one section cannot use it, and says how to fix that', async () => {
+    mockApi('SCHOOL_ADMIN', baseHandlers({ sectionCount: 1 }, [section(secA, 'A')]));
+    renderWithApp(<SubjectsTab sessionId={SID} status="DRAFT" locationId={LOC} readOnly={false} onGoTo={vi.fn()} />);
+    const box = await screen.findByRole('checkbox', { name: /different subjects for different sections/i });
+    expect(await screen.findByText(/only one section/i)).toBeInTheDocument();
+    expect(box).toBeDisabled();
+    expect(screen.getByRole('button', { name: /go to classes & sections/i })).toBeInTheDocument();
+  });
+
+  it('when it is on, each subject shows its sections, and unticking asks first then switches it off', async () => {
+    const user = userEvent.setup();
+    const mock = mockApi('SCHOOL_ADMIN', {
+      ...baseHandlers({ sectionCount: 2, subjectsBySection: true }, undefined, [subject('o-eng', 'English'), subject('o-bio', 'Biology', [secA])]),
+      [`PUT ${API}/class-offerings/${GO}/subject-sections`]: { data: [] },
+    });
+    renderWithApp(<SubjectsTab sessionId={SID} status="DRAFT" locationId={LOC} readOnly={false} />);
+    expect(await screen.findByText(/All sections/)).toBeInTheDocument();
+    expect(screen.getByText(/Section A$/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /edit subjects by section/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('checkbox', { name: /different subjects for different sections/i }));
+    const confirm = await screen.findByRole('alertdialog');
+    expect(mock.callsTo('/subject-sections', 'PUT')).toHaveLength(0); // nothing happens until it is confirmed
+    await user.click(within(confirm).getByRole('button', { name: /use same subjects/i }));
+    await waitFor(() => expect(mock.callsTo('/subject-sections', 'PUT')[0]?.body).toEqual({ enabled: false }));
+  });
+
+  it('read-only users cannot change it', async () => {
+    mockApi('SCHOOL_ADMIN', baseHandlers({ sectionCount: 2, subjectsBySection: true }));
+    renderWithApp(<SubjectsTab sessionId={SID} status="CLOSED" locationId={LOC} readOnly />);
+    expect(await screen.findByRole('checkbox', { name: /different subjects for different sections/i })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /edit subjects by section/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('editing a programme', () => {
+  const PROG = '99999999-9999-4999-8999-999999999999';
+  const G11 = 'class-11';
+  const G12 = 'class-12';
+  const OFF = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const classMaster = (classId: string, code: string, name: string, sequenceNumber: number) => ({ classId, canonicalCode: code, canonicalName: name, sequenceNumber, educationStage: 'SECONDARY', isBoardClass: false, isPrePrimary: false });
+  const programme = {
+    programmeId: PROG, academicSessionId: SID, locationId: LOC, name: 'Science', code: 'SCI', kind: 'STREAM', classFromId: G11, classToId: G12, boardId: null,
+    subjectRules: [{ subjectOfferingId: 'o-phy', subjectId: 's-phy', subjectCode: 'PHY', subjectName: 'Physics', requirement: 'REQUIRED', status: 'ACTIVE' }], choiceMin: null, choiceMax: null, status: 'ACTIVE',
+  };
+  const handlers = () => ({
+    [`GET ${API}/academic-programmes`]: { data: [programme] },
+    [`GET ${API}/classes`]: { data: [classMaster(G11, 'G11', 'Class 11', 14), classMaster(G12, 'G12', 'Class 12', 15)] },
+    [`GET ${API}/academic-sessions/${SID}/class-offerings`]: { data: [{ ...schoolClass, classOfferingId: OFF, classId: G11, displayName: 'Class XI' }] },
+    [`GET ${API}/class-offerings/${OFF}/subjects`]: {
+      data: [
+        { subjectOfferingId: 'o-phy', subjectName: 'Physics', subjectCode: 'PHY', status: 'ACTIVE' },
+        { subjectOfferingId: 'o-bio', subjectName: 'Biology', subjectCode: 'BIO', status: 'ACTIVE' },
+      ],
+    },
+    [`PATCH ${API}/academic-programmes/${PROG}`]: { data: programme },
+  });
+
+  it('opens a form with the saved values, keeps the code fixed, and saves the changes', async () => {
+    const user = userEvent.setup();
+    const mock = mockApi('SCHOOL_ADMIN', handlers());
+    renderWithApp(<ProgrammesTab sessionId={SID} status="DRAFT" locationId={LOC} readOnly={false} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Edit Science' }));
+    const dialog = await screen.findByRole('dialog', { name: /edit science/i });
+    expect(within(dialog).getByLabelText(/^name/i)).toHaveValue('Science');
+    expect(within(dialog).getByLabelText(/^code/i)).toBeDisabled();
+    expect(await within(dialog).findByRole('combobox', { name: 'Requirement for Physics' })).toHaveTextContent(/required/i);
+
+    await user.clear(within(dialog).getByLabelText(/^name/i));
+    await user.type(within(dialog).getByLabelText(/^name/i), 'Science (Medical)');
+    await pickOption(user, within(dialog).getByRole('combobox', { name: 'Requirement for Biology' }), /choice/i);
+    await user.click(within(dialog).getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => expect(mock.callsTo(`/academic-programmes/${PROG}`, 'PATCH')).toHaveLength(1));
+    expect(mock.callsTo(`/academic-programmes/${PROG}`, 'PATCH')[0]?.body).toEqual({
+      name: 'Science (Medical)',
+      kind: 'STREAM',
+      classFromId: G11,
+      classToId: G12,
+      subjectRules: [
+        { subjectOfferingId: 'o-phy', requirement: 'REQUIRED' },
+        { subjectOfferingId: 'o-bio', requirement: 'CHOICE' },
+      ],
+      choiceMin: 1,
+      choiceMax: 1,
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /edit science/i })).not.toBeInTheDocument());
+  });
+
+  it('shows the server’s reason inside the form and stays open', async () => {
+    const user = userEvent.setup();
+    mockApi('SCHOOL_ADMIN', { ...handlers(), [`PATCH ${API}/academic-programmes/${PROG}`]: { status: 400, error: { code: 'VALIDATION_FAILED', message: 'The last class cannot come before the first class.' } } });
+    renderWithApp(<ProgrammesTab sessionId={SID} status="DRAFT" locationId={LOC} readOnly={false} />);
+    await user.click(await screen.findByRole('button', { name: 'Edit Science' }));
+    const dialog = await screen.findByRole('dialog', { name: /edit science/i });
+    await user.click(within(dialog).getByRole('button', { name: /save changes/i }));
+    expect(await within(dialog).findByText(/cannot come before the first class/i)).toBeInTheDocument();
+  });
+
+  it('read-only sessions have no edit button', async () => {
+    mockApi('SCHOOL_ADMIN', handlers());
+    renderWithApp(<ProgrammesTab sessionId={SID} status="CLOSED" locationId={LOC} readOnly />);
+    expect(await screen.findByText('Science')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit Science' })).not.toBeInTheDocument();
+  });
+});
+
+describe('sections follow a programme (AS-10)', () => {
+  const PROG = '99999999-9999-4999-8999-999999999999';
+  const secA = 'a0000000-0000-4000-8000-00000000000a';
+  const secB = 'b0000000-0000-4000-8000-00000000000b';
+  const section = (id: string, code: string, programmeId: string | null = null) => ({ sectionOfferingId: id, classOfferingId: GO, academicSessionId: SID, locationId: LOC, sectionCode: code, displayName: code, capacity: null, sequenceOrder: 1, programmeId, status: 'ACTIVE' });
+  const master = (classId: string, code: string, sequenceNumber: number) => ({ classId, canonicalCode: code, canonicalName: code, sequenceNumber, educationStage: 'SECONDARY', isBoardClass: false, isPrePrimary: false });
+  const programme = (overrides: Record<string, unknown> = {}) => ({
+    programmeId: PROG, academicSessionId: SID, locationId: LOC, name: 'Science', code: 'SCI', kind: 'STREAM', classFromId: 'g8', classToId: 'g9', boardId: null, choiceMin: null, choiceMax: null, status: 'ACTIVE',
+    subjectRules: [{ subjectOfferingId: 'o-phy', subjectId: 's-phy', subjectCode: 'PHY', subjectName: 'Physics', requirement: 'REQUIRED', status: 'ACTIVE' }], ...overrides,
+  });
+  const subject = (id: string, name: string) => ({ subjectOfferingId: id, classOfferingId: GO, academicSessionId: SID, locationId: LOC, subjectId: `s-${id}`, subjectCode: name.slice(0, 3).toUpperCase(), subjectName: name, category: 'OTHER', offeringType: 'MANDATORY', boardSubjectDefinitionId: null, boardSubjectCode: null, boardSubjectName: null, sectionOfferingIds: null, status: 'ACTIVE' });
+
+  const classesHandlers = (programmes: unknown[]) => ({
+    [`GET ${API}/academic-sessions/${SID}/class-offerings`]: { data: [schoolClass] },
+    [`GET ${API}/classes`]: { data: [master('g8', 'G08', 10), master('g9', 'G09', 11), master('g1', 'G01', 1)] },
+    [`GET ${API}/academic-programmes`]: { data: programmes },
+    [`GET ${API}/class-offerings/${GO}/sections`]: { data: [section(secA, 'A', PROG), section(secB, 'B')] },
+    [`PATCH ${API}/sections/${secB}`]: { data: section(secB, 'B', PROG) },
+  });
+
+  it('each section can pick a programme that covers its class, and shows the one it follows', async () => {
+    const user = userEvent.setup();
+    const mock = mockApi('SCHOOL_ADMIN', classesHandlers([programme(), programme({ programmeId: 'other', name: 'Primary Mix', code: 'PM', classFromId: 'g1', classToId: 'g1' })]));
+    renderWithApp(<ClassesTab sessionId={SID} locationId={LOC} readOnly={false} status="DRAFT" />);
+    await user.click(await screen.findByRole('button', { name: /show sections of class viii/i }));
+
+    expect(await screen.findByRole('combobox', { name: 'Programme for section A' })).toHaveTextContent('Science');
+    expect(screen.getByRole('combobox', { name: 'Programme for section B' })).toHaveTextContent('No programme');
+    await user.click(screen.getByRole('combobox', { name: 'Programme for section B' }));
+    expect(screen.queryByRole('option', { name: /primary mix/i })).not.toBeInTheDocument(); // covers Class 1 only
+    await user.click(await screen.findByRole('option', { name: /science/i }));
+
+    await waitFor(() => expect(mock.callsTo(`/sections/${secB}`, 'PATCH')).toHaveLength(1));
+    expect(mock.callsTo(`/sections/${secB}`, 'PATCH')[0]?.body).toEqual({ programmeId: PROG });
+  });
+
+  it('with no programme covering the class, the section row stays as it was', async () => {
+    mockApi('SCHOOL_ADMIN', { ...classesHandlers([]), [`GET ${API}/class-offerings/${GO}/sections`]: { data: [section(secA, 'A'), section(secB, 'B')] } });
+    renderWithApp(<ClassesTab sessionId={SID} locationId={LOC} readOnly={false} status="DRAFT" />);
+    await userEvent.click(await screen.findByRole('button', { name: /show sections of class viii/i }));
+    expect(await screen.findByText('VIII-A')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /programme for section/i })).not.toBeInTheDocument();
+  });
+
+  it('in the subjects grid, “Use its subjects” ticks only that programme’s subjects for the section', async () => {
+    const user = userEvent.setup();
+    const mock = mockApi('SCHOOL_ADMIN', {
+      [`GET ${API}/class-offerings/${GO}/sections`]: { data: [section(secA, 'A', PROG), section(secB, 'B')] },
+      [`GET ${API}/class-offerings/${GO}/subjects`]: { data: [subject('o-eng', 'English'), subject('o-phy', 'Physics'), subject('o-acc', 'Accountancy')] },
+      [`GET ${API}/academic-programmes`]: { data: [programme()] },
+      [`PUT ${API}/class-offerings/${GO}/subject-sections`]: { data: [] },
+    });
+    renderWithApp(<SectionSubjectsDialog classOfferingId={GO} sessionId={SID} locationId={LOC} className="Class VIII" onClose={vi.fn()} />);
+    await screen.findByRole('table', { name: /subjects by section/i }); // the dialog is replaced once the data arrives
+    const dialog = screen.getByRole('dialog', { name: /subjects by section/i });
+    await within(dialog).findByText('Science');
+    expect(within(dialog).queryByRole('button', { name: /for section b/i })).not.toBeInTheDocument(); // B follows nothing
+
+    await user.click(within(dialog).getByRole('button', { name: 'Use Science subjects for Section A' }));
+    expect(within(dialog).getByRole('checkbox', { name: 'Physics in Section A' })).toBeChecked();
+    expect(within(dialog).getByRole('checkbox', { name: 'English in Section A' })).not.toBeChecked();
+    expect(within(dialog).getByRole('checkbox', { name: 'Accountancy in Section A' })).not.toBeChecked();
+    expect(within(dialog).getByRole('checkbox', { name: 'English in Section B' })).toBeChecked(); // the other section is untouched
+
+    await user.click(within(dialog).getByRole('button', { name: /save subjects by section/i }));
+    await waitFor(() => expect(mock.callsTo('/subject-sections', 'PUT')).toHaveLength(1));
+    expect(mock.callsTo('/subject-sections', 'PUT')[0]?.body).toEqual({
+      enabled: true,
+      assignments: [
+        { subjectOfferingId: 'o-eng', sectionOfferingIds: [secB] },
+        { subjectOfferingId: 'o-phy', sectionOfferingIds: null },
+        { subjectOfferingId: 'o-acc', sectionOfferingIds: [secB] },
+      ],
+    });
   });
 });

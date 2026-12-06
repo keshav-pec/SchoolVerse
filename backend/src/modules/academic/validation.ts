@@ -22,8 +22,8 @@ export interface ValidationInput {
   /** By master class id. */
   classes: Record<string, { code: string; sequence: number; isBoardClass: boolean } | undefined>;
   classOfferings: { id: string; locationId: string; classId: string; displayName: string; status: OfferingStatus }[];
-  sections: { id: string; classOfferingId: string; status: OfferingStatus }[];
-  subjectOfferings: { id: string; classOfferingId: string; subjectName: string; offeringType: SubjectOfferingType; status: OfferingStatus; subjectActive: boolean }[];
+  sections: { id: string; classOfferingId: string; status: OfferingStatus; sectionCode?: string; programmeId?: string | null }[];
+  subjectOfferings: { id: string; classOfferingId: string; subjectName: string; offeringType: SubjectOfferingType; status: OfferingStatus; subjectActive: boolean; sectionOfferingIds?: string[] | null }[];
   groups: { id: string; classOfferingId: string; name: string; ruleType: ChoiceRuleType; min: number; max: number; status: OfferingStatus; subjectOfferingIds: string[] }[];
   constraints: { id: string; classOfferingId: string; type: ConstraintType; subjectOfferingId: string; otherSubjectOfferingId: string }[];
   programmes: { id: string; locationId: string; name: string; status: OfferingStatus; subjectRules: { subjectOfferingId: string }[] }[];
@@ -89,6 +89,23 @@ export function validateAcademicSession(input: ValidationInput): ValidationIssue
     }
     if (!input.subjectOfferings.some((o) => o.classOfferingId === g.id && o.status === 'ACTIVE')) {
       add('ERROR', 'CLASS_WITHOUT_SUBJECTS', `${classLabel(g.id)} has no subjects.`, 'class_offering', g.id);
+    }
+  }
+
+  // A section that follows a programme which was later switched off (or removed) is easy to miss.
+  const programmeOf = new Map(input.programmes.map((p) => [p.id, p]));
+  for (const sec of input.sections) {
+    if (sec.status !== 'ACTIVE' || !sec.programmeId || !activeClassIds.has(sec.classOfferingId)) continue;
+    const programme = programmeOf.get(sec.programmeId);
+    if (!programme || programme.status !== 'ACTIVE') {
+      add('WARNING', 'SECTION_PROGRAMME_INACTIVE', `${classLabel(sec.classOfferingId)}, section ${sec.sectionCode ?? ''} follows the programme "${programme?.name ?? 'unknown'}", which is not active. Choose another programme for it.`, 'section_offering', sec.id);
+    }
+  }
+
+  // A subject limited to sections, with none left (its only section was deleted), is taught to nobody.
+  for (const o of input.subjectOfferings) {
+    if (o.status === 'ACTIVE' && activeClassIds.has(o.classOfferingId) && o.sectionOfferingIds && o.sectionOfferingIds.length === 0) {
+      add('WARNING', 'SUBJECT_WITHOUT_SECTION', `${o.subjectName} (${classLabel(o.classOfferingId)}) is not given to any section. Choose its sections on the Subjects tab.`, 'subject_offering', o.id);
     }
   }
 

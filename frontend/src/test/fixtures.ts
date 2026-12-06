@@ -227,6 +227,7 @@ export const classOffering: ClassOfferingDTO = {
   status: 'ACTIVE',
   sectionCount: 2,
   subjectCount: 5,
+  subjectsBySection: false,
 };
 
 export const classSection = (code: string | null = 'A') => ({

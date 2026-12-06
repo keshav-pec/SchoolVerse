@@ -1,6 +1,10 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
+
+// The default 1s wait for findBy…/waitFor is too tight when the machine is busy (the backend suite running beside this one made
+// the first timetable test time out). It only changes how long a failing wait takes to give up, never how fast a passing one is.
+configure({ asyncUtilTimeout: 5000 });
 
 afterEach(() => {
   cleanup();

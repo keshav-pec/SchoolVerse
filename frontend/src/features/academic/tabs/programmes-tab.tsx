@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Save, Trash2 } from 'lucide-react';
 import { PROGRAMME_KINDS, type ProgrammeDTO, type ProgrammeKind, type ProgrammeRequirement } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { InfoTip } from '@/components/ui/tooltip';
 import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
+import { Modal } from '@/components/sv/modal';
 import { api } from '@/lib/api';
 import { messageFor } from '@/lib/errors';
 import { useAcademicMutation, useClassMaster, useClassOfferings, useProgrammes, useSubjectOfferingsOf } from '../api';
@@ -21,16 +22,21 @@ import { StatusToggle } from '../status-toggle';
 const REQUIREMENTS: ProgrammeRequirement[] = ['REQUIRED', 'CHOICE', 'OPTIONAL'];
 const REQUIREMENT_OPTIONS = [{ value: '', label: 'Not included' }, ...REQUIREMENTS.map((r) => ({ value: r, label: r.charAt(0) + r.slice(1).toLowerCase() }))];
 
-function ProgrammeForm({ sessionId, locationId }: { sessionId: string; locationId: string }) {
+/**
+ * Adds a programme, or edits one when `programme` is given (then it opens as a dialog and `onDone` closes it).
+ * The code can't change after the programme is made, because reports and student records use it.
+ */
+function ProgrammeForm({ sessionId, locationId, programme, onDone }: { sessionId: string; locationId: string; programme?: ProgrammeDTO; onDone?: () => void }) {
   const master = useClassMaster();
   const offeringsAtLocation = useClassOfferings(sessionId, locationId);
-  const [name, setName] = useState('');
-  const [code, setCode] = useState('');
-  const [kind, setKind] = useState<ProgrammeKind>('STREAM');
-  const [fromId, setFromId] = useState('');
-  const [toId, setToId] = useState('');
-  const [rules, setRules] = useState<Record<string, ProgrammeRequirement>>({});
-  const [choice, setChoice] = useState({ min: '1', max: '1' });
+  const editing = !!programme;
+  const [name, setName] = useState(programme?.name ?? '');
+  const [code, setCode] = useState(programme?.code ?? '');
+  const [kind, setKind] = useState<ProgrammeKind>(programme?.kind ?? 'STREAM');
+  const [fromId, setFromId] = useState(programme?.classFromId ?? '');
+  const [toId, setToId] = useState(programme?.classToId ?? '');
+  const [rules, setRules] = useState<Record<string, ProgrammeRequirement>>(() => Object.fromEntries((programme?.subjectRules ?? []).map((r) => [r.subjectOfferingId, r.requirement])));
+  const [choice, setChoice] = useState({ min: String(programme?.choiceMin ?? 1), max: String(programme?.choiceMax ?? 1) });
   const [error, setError] = useState<string | null>(null);
 
   const classes = master.data ?? [];
@@ -41,46 +47,63 @@ function ProgrammeForm({ sessionId, locationId }: { sessionId: string; locationI
   const to = toId || senior.find((g) => g.canonicalCode === 'G12')?.classId || '';
   const inRange = useMemo(() => (offeringsAtLocation.data ?? []).filter((g) => seq(g.classId) >= seq(from) && seq(g.classId) <= seq(to)), [offeringsAtLocation.data, from, to, classes]); // eslint-disable-line react-hooks/exhaustive-deps
   const subjectQueries = useSubjectOfferingsOf(kind === 'STREAM' ? inRange.map((g) => g.classOfferingId) : []);
-  const choiceCount = Object.values(rules).filter((r) => r === 'CHOICE').length;
+  // Only subjects shown in the list count. Changing the class range hides subjects of other classes, so their old rules are dropped.
+  const shown = new Set(subjectQueries.flatMap((q) => (q.data ?? []).filter((o) => o.status === 'ACTIVE' || rules[o.subjectOfferingId]).map((o) => o.subjectOfferingId)));
+  const sentRules = kind === 'STREAM' ? Object.entries(rules).filter(([id]) => shown.has(id)).map(([subjectOfferingId, requirement]) => ({ subjectOfferingId, requirement })) : [];
+  const choiceCount = sentRules.filter((r) => r.requirement === 'CHOICE').length;
 
-  const add = useAcademicMutation(
-    (_: void) =>
-      api.post('/academic-programmes', {
-        academicSessionId: sessionId,
-        locationId,
+  const save = useAcademicMutation(
+    (_: void) => {
+      const body = {
         name,
-        code,
         kind,
         classFromId: from,
         classToId: to,
-        subjectRules: kind === 'STREAM' ? Object.entries(rules).map(([subjectOfferingId, requirement]) => ({ subjectOfferingId, requirement })) : [],
+        subjectRules: sentRules,
         ...(choiceCount > 0 ? { choiceMin: Number(choice.min), choiceMax: Number(choice.max) } : {}),
-      }),
-    { quiet: true, success: 'Programme added.' },
+      };
+      return programme ? api.patch(`/academic-programmes/${programme.programmeId}`, body) : api.post('/academic-programmes', { ...body, academicSessionId: sessionId, locationId, code });
+    },
+    { quiet: true, success: editing ? 'Programme saved.' : 'Programme added.' },
   );
 
-  return (
-    <Card>
-      <CardHeader>
-        <div>
-          <HelpHeading
-            title="Add a programme"
-            helpLabel="How to add a programme"
-            help={
-              <>
-                <p><b>1.</b> Give it a name and short code, e.g. Science / SCI.</p>
-                <p><b>2.</b> Choose the kind: a fixed stream, or a flexible combination.</p>
-                <p><b>3.</b> Pick the classes it covers, usually Class 11 to Class 12.</p>
-                <p><b>4.</b> For a stream, mark each subject as Required, Choice or Optional.</p>
-              </>
-            }
-          />
-          <CardDescription>A stream has a fixed set of subjects. A flexible combination lets students pick any subjects the Subject Choice Rules allow.</CardDescription>
-        </div>
-      </CardHeader>
+  const saveButton = (
+    <Button
+      className={editing ? undefined : 'mt-4'}
+      disabled={!name.trim() || !code.trim() || !from || !to}
+      loading={save.isPending}
+      loadingText={editing ? 'Saving…' : 'Adding…'}
+      onClick={async () => {
+        setError(null);
+        try {
+          await save.mutateAsync();
+          if (editing) onDone?.();
+          else {
+            setName('');
+            setCode('');
+            setRules({});
+          }
+        } catch (err) {
+          setError(messageFor(err));
+        }
+      }}
+    >
+      {editing ? <Save /> : <Plus />} {editing ? 'Save Changes' : 'Add Programme'}
+    </Button>
+  );
+
+  const fields = (
+    <>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Science" />
-        <TextField label="Code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="SCI" hint="A short form, used in lists and reports." />
+        <TextField
+          label="Code"
+          value={code}
+          onChange={(e) => setCode(e.target.value.toUpperCase())}
+          placeholder="SCI"
+          disabled={editing}
+          hint={editing ? 'The code can’t be changed once the programme is made.' : 'A short form, used in lists and reports.'}
+        />
         <ComboboxField
           label="Kind"
           labelAside={
@@ -117,7 +140,7 @@ function ProgrammeForm({ sessionId, locationId }: { sessionId: string; locationI
           <ul className="grid gap-2 sm:grid-cols-2">
             {subjectQueries.flatMap((q, i) =>
               (q.data ?? [])
-                .filter((o) => o.status === 'ACTIVE')
+                .filter((o) => o.status === 'ACTIVE' || rules[o.subjectOfferingId])
                 .map((o) => (
                   <li key={o.subjectOfferingId} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-1.5 text-sm">
                     <span>
@@ -150,25 +173,52 @@ function ProgrammeForm({ sessionId, locationId }: { sessionId: string; locationI
         </fieldset>
       )}
       {error && <Alert tone="danger" className="mt-3">{error}</Alert>}
-      <Button
-        className="mt-4"
-        disabled={!name.trim() || !code.trim() || !from || !to}
-        loading={add.isPending}
-        loadingText="Adding…"
-        onClick={async () => {
-          setError(null);
-          try {
-            await add.mutateAsync();
-            setName('');
-            setCode('');
-            setRules({});
-          } catch (err) {
-            setError(messageFor(err));
-          }
-        }}
+    </>
+  );
+
+  if (programme) {
+    return (
+      <Modal
+        open
+        onOpenChange={(o) => !o && onDone?.()}
+        className="max-w-3xl"
+        title={`Edit ${programme.name}`}
+        description="Change the name, the classes it covers or its subjects. Students already placed in it are not moved."
+        footer={
+          <>
+            <Button variant="outline" onClick={onDone}>
+              Cancel
+            </Button>
+            {saveButton}
+          </>
+        }
       >
-        <Plus /> Add Programme
-      </Button>
+        {fields}
+      </Modal>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <HelpHeading
+            title="Add a programme"
+            helpLabel="How to add a programme"
+            help={
+              <>
+                <p><b>1.</b> Give it a name and short code, e.g. Science / SCI.</p>
+                <p><b>2.</b> Choose the kind: a fixed stream, or a flexible combination.</p>
+                <p><b>3.</b> Pick the classes it covers, usually Class 11 to Class 12.</p>
+                <p><b>4.</b> For a stream, mark each subject as Required, Choice or Optional.</p>
+              </>
+            }
+          />
+          <CardDescription>A stream has a fixed set of subjects. A flexible combination lets students pick any subjects the Subject Choice Rules allow.</CardDescription>
+        </div>
+      </CardHeader>
+      {fields}
+      {saveButton}
     </Card>
   );
 }
@@ -179,6 +229,7 @@ export function ProgrammesTab({ sessionId, locationId, readOnly, status }: TabPr
   const toggle = useAcademicMutation(({ id, status }: { id: string; status: string }) => api.patch(`/academic-programmes/${id}`, { status }));
   const remove = useAcademicMutation((id: string) => api.delete<void>(`/academic-programmes/${id}`), { success: 'Programme removed.' });
   const name = (id: string) => master.data?.find((g) => g.classId === id)?.canonicalName ?? '';
+  const [editing, setEditing] = useState<ProgrammeDTO | null>(null);
 
   if (programmes.isLoading) return <Skeleton className="h-48 rounded-card" role="status" aria-label="Loading programmes" />;
   if (programmes.isError) return <ErrorState error={programmes.error} onRetry={() => void programmes.refetch()} retrying={programmes.isFetching} />;
@@ -206,6 +257,11 @@ export function ProgrammesTab({ sessionId, locationId, readOnly, status }: TabPr
                 </h3>
                 <Badge tone={p.kind === 'STREAM' ? 'brand' : 'mint'}>{p.kind === 'STREAM' ? 'Stream' : 'Flexible'}</Badge>
                 <StatusToggle status={p.status} label={p.name} disabled={readOnly} onToggle={() => toggle.mutate({ id: p.programmeId, status: p.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' })} />
+                {!readOnly && (
+                  <Button variant="ghost" size="icon-sm" aria-label={`Edit ${p.name}`} onClick={() => setEditing(p)}>
+                    <Pencil />
+                  </Button>
+                )}
                 {!readOnly && status === 'DRAFT' && (
                   <Button variant="ghost" size="icon-sm" aria-label={`Delete ${p.name}`} onClick={() => remove.mutate(p.programmeId)}>
                     <Trash2 />
@@ -234,6 +290,7 @@ export function ProgrammesTab({ sessionId, locationId, readOnly, status }: TabPr
         </ul>
       )}
       {!readOnly && <ProgrammeForm sessionId={sessionId} locationId={locationId} />}
+      {editing && <ProgrammeForm key={editing.programmeId} sessionId={sessionId} locationId={locationId} programme={editing} onDone={() => setEditing(null)} />}
     </div>
   );
 }
