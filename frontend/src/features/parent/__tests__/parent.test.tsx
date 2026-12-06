@@ -9,6 +9,7 @@ import { API, Ready, mockApi, renderWithApp, type MockResponse } from '@/test/ut
 import { ParentLayout } from '../parent-layout';
 import { ParentChildPage, ParentDocumentsPage, ParentHomePage } from '../parent-pages';
 import { ParentRequestsPage } from '../parent-requests-page';
+import { ParentSubjectChoicePage } from '../subject-choice';
 
 beforeEach(() => sessionStorage.clear());
 
@@ -16,7 +17,7 @@ const RIYA = 'aaaaaaaa-0000-4000-8000-000000000001';
 const ARJUN = 'aaaaaaaa-0000-4000-8000-000000000002';
 const STRANGER = 'aaaaaaaa-0000-4000-8000-000000000099';
 
-const kid = (studentId: string, name: string, code: string): ParentChildDTO => ({ studentId, fullName: name, displayName: name, admissionNumber: `GPS/2026/${code}`, classSection: classSection(code === '00001' ? 'A' : 'B'), status: 'ACTIVE', relationshipType: 'Mother', canSeeAcademics: true, canSeeFees: false });
+const kid = (studentId: string, name: string, code: string): ParentChildDTO => ({ studentId, fullName: name, displayName: name, admissionNumber: `GPS/2026/${code}`, classSection: classSection(code === '00001' ? 'A' : 'B'), status: 'ACTIVE', relationshipType: 'Mother', canSeeAcademics: true, canSeeFees: false, subjectChoicePending: false });
 const summary = (studentId: string, name: string): ParentStudentSummaryDTO => ({ studentId, fullName: name, displayName: name, admissionNumber: 'GPS/2026/00001', classSection: classSection('A'), rollNumber: '17', hasPhoto: false, subjects: [{ subjectOfferingId: 'm', subjectName: 'Maths', isMandatory: true }], primaryGuardianName: 'Simran Kaur', campusName: 'Mohali Campus' });
 
 function portal(route: string, extra: Record<string, MockResponse> = {}, kids = [kid(RIYA, 'Riya Sharma', '00001'), kid(ARJUN, 'Arjun Sharma', '00002')]) {
@@ -40,6 +41,7 @@ function portal(route: string, extra: Record<string, MockResponse> = {}, kids = 
             <Route path="children/:studentId" element={<ParentChildPage />} />
             <Route path="documents" element={<ParentDocumentsPage />} />
             <Route path="requests" element={<ParentRequestsPage />} />
+            <Route path="subjects" element={<ParentSubjectChoicePage />} />
           </Route>
         </Route>
       </Routes>
@@ -48,6 +50,61 @@ function portal(route: string, extra: Record<string, MockResponse> = {}, kids = 
   );
   return api;
 }
+
+describe('Parent subject choice', () => {
+  const choice = (pending: boolean) => ({
+    studentId: RIYA,
+    className: 'Class VIII',
+    startsOn: '2027-04-01',
+    pending,
+    canEdit: true,
+    fixedSubjects: ['Maths'],
+    groups: [
+      {
+        choiceGroupId: 'g1',
+        name: 'Second language',
+        summary: 'Choose 1 of Hindi, Punjabi',
+        min: 1,
+        max: 1,
+        options: [
+          { subjectOfferingId: 'hin', subjectName: 'Hindi' },
+          { subjectOfferingId: 'pun', subjectName: 'Punjabi' },
+        ],
+        pickedIds: [],
+        satisfied: false,
+      },
+    ],
+  });
+
+  it('Home alerts the parent about a child with a choice to make, and only that child (SCH-PSC-02)', async () => {
+    portal('/parent', {}, [{ ...kid(RIYA, 'Riya Sharma', '00001'), subjectChoicePending: true }, kid(ARJUN, 'Arjun Sharma', '00002')]);
+    const alerts = await screen.findByRole('list', { name: /choices waiting/i });
+    expect(within(alerts).getAllByRole('alert')).toHaveLength(1);
+    expect(alerts).toHaveTextContent('Choose subjects for Riya Sharma');
+    expect(within(alerts).getByRole('link', { name: 'Choose Subjects' })).toHaveAttribute('href', `/parent/subjects?child=${RIYA}`);
+  });
+
+  it('Home shows no alert when every choice is made (SCH-PSC-03)', async () => {
+    portal('/parent');
+    await screen.findByLabelText('Selected child');
+    expect(screen.queryByRole('list', { name: /choices waiting/i })).not.toBeInTheDocument();
+  });
+
+  it('the choice page saves the pick, with the always-taken subjects left alone (SCH-PSC-04)', async () => {
+    const api = portal(`/parent/subjects?child=${RIYA}`, {
+      [`GET ${API}/parent/children/${RIYA}/subject-choice`]: { data: choice(true) },
+      [`PUT ${API}/parent/children/${RIYA}/subject-choice`]: { data: choice(false) },
+    });
+    const user = userEvent.setup();
+    expect(await screen.findByRole('heading', { name: /choose subjects for riya sharma/i })).toBeInTheDocument();
+    const save = screen.getByRole('button', { name: 'Save Subjects' });
+    expect(save).toBeDisabled();
+    await user.click(screen.getByRole('radio', { name: 'Punjabi' }));
+    expect(save).toBeEnabled();
+    await user.click(save);
+    await waitFor(() => expect(api.calls.some((c) => c.method === 'PUT' && JSON.stringify(c.body) === JSON.stringify({ subjectOfferingIds: ['pun'] }))).toBe(true));
+  });
+});
 
 describe('Parent portal (Module 4, Part 4)', () => {
   it('Home has a hero greeting and quick links like the other portals; the switcher shows both children and switching changes the card', async () => {

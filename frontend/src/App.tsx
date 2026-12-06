@@ -27,6 +27,7 @@ import { RequestsPage } from '@/features/people/requests-page';
 import { PeopleSettingsPage } from '@/features/people/settings-page';
 import { ParentLayout } from '@/features/parent/parent-layout';
 import { ParentChildPage, ParentDocumentsPage, ParentHomePage } from '@/features/parent/parent-pages';
+import { ParentSubjectChoicePage } from '@/features/parent/subject-choice';
 import { ParentRequestsPage } from '@/features/parent/parent-requests-page';
 import { AllocationPage } from '@/features/spaces/allocation-page';
 import { SpaceAttentionPage } from '@/features/spaces/attention-page';
@@ -162,6 +163,7 @@ const router = createBrowserRouter([
                   { index: true, element: <ParentHomePage /> },
                   { path: 'children/:studentId', element: <ParentChildPage /> },
                   { path: 'documents', element: <ParentDocumentsPage /> },
+                  { path: 'subjects', element: <ParentSubjectChoicePage /> },
                   { path: 'requests', element: <ParentRequestsPage /> },
                   { path: 'fees', element: <ParentFeesPage /> },
                   { path: 'timetable', element: <ParentTimetablePage /> },

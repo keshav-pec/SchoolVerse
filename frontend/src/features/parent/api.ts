@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import type { ParentChildrenDTO, ParentStudentSummaryDTO, StudentChangeRequestDTO, StudentDocumentDTO } from '@shared';
+import type { ParentChildrenDTO, ParentStudentSummaryDTO, ParentSubjectChoiceDTO, StudentChangeRequestDTO, StudentDocumentDTO } from '@shared';
 import { api } from '@/lib/api';
 import { messageFor } from '@/lib/errors';
 
@@ -12,6 +12,9 @@ export const useParentChildren = () =>
 
 export const useParentChild = (studentId: string | undefined) =>
   useQuery({ queryKey: [...P, 'child', studentId], queryFn: () => api.get<ParentStudentSummaryDTO>(`/parent/children/${studentId}`), enabled: !!studentId, retry: false, staleTime: 0 });
+
+export const useParentSubjectChoice = (studentId: string | undefined) =>
+  useQuery({ queryKey: [...P, 'subject-choice', studentId], queryFn: () => api.get<ParentSubjectChoiceDTO>(`/parent/children/${studentId}/subject-choice`), enabled: !!studentId, retry: false, staleTime: 0 });
 
 export const useParentDocuments = (studentId: string | undefined) =>
   useQuery({ queryKey: [...P, 'documents', studentId], queryFn: () => api.get<StudentDocumentDTO[]>(`/parent/children/${studentId}/documents`), enabled: !!studentId, retry: false, staleTime: 0 });

@@ -238,7 +238,7 @@ test.describe('lifecycle and parents', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Kabir Bhatia' })).toBeVisible();
     family.second = page.url().split('/students/')[1]!.split('?')[0];
 
-    await page.getByRole('tab', { name: /parent access/i }).click();
+    await page.getByRole('tab', { name: /parents & guardians/i }).click();
     const access = page.getByRole('list', { name: 'Parent access' });
     await expect(access.getByTestId('has-login')).toHaveText(/Gagan already has a login/);
     await access.getByRole('button', { name: 'Invite Gagan Bhatia' }).click();

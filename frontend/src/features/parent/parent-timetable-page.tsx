@@ -10,12 +10,14 @@ import { ChildSwitcher, useChildSelection } from './parent-layout';
 
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const mondayOf = (date: string) => addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7));
+/** The Monday of the week to show: on a Sunday the week just ended is over, so the coming week is shown. */
+const weekToShow = (date: string) => (new Date(`${date}T00:00:00Z`).getUTCDay() === 0 ? addDays(date, 1) : mondayOf(date));
 
 /** `/parent/timetable`: the child's day and week, with changes marked and a short note ("Maths today is taken by Mr. Rao"). Read-only. */
 export function ParentTimetablePage() {
   const { query, children: kids, selectedId, select } = useChildSelection();
   const today = todayIso();
-  const monday = mondayOf(today);
+  const monday = weekToShow(today);
   const [tab, setTab] = useState<'today' | 'week'>('today');
   const q = useEffective(selectedId ? { studentId: selectedId } : null, tab === 'today' ? { from: today, to: today } : { from: monday, to: addDays(monday, 5) });
   if (query.isLoading) return <Skeleton className="h-40 rounded-card" role="status" aria-label="Loading" />;

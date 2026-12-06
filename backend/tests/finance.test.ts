@@ -935,7 +935,7 @@ describe('student account, explanation and aging (FEE-12 to 14)', () => {
     await enrolled(t);
     const today = new Date().toISOString().slice(0, 10);
     await issueMonth(t);
-    await FeeDocument.updateMany({ tenantId: t.tenantId }, { $set: { issueDate: today } }); // the bill was issued "this month", whenever the test runs
+    await mongoose.connection.db!.collection('fee_documents').updateMany({ tenantId: t.tenantId }, { $set: { issueDate: today } }); // the bill was issued "this month", whenever the test runs
     const pulse = await getOk<FinancePulseDTO>(t, `/pulse?locationId=${t.moh.locationId}`);
     expect(pulse.month).toBe(today.slice(0, 7));
     expect(pulse.billCount).toBe(1);

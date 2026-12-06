@@ -11,11 +11,13 @@ import { todayIso } from '../timetable/ops/views-page';
 
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const mondayOf = (date: string) => addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7));
+/** The Monday of the week to show: on a Sunday the week just ended is over, so the coming week is shown. */
+const weekToShow = (date: string) => (new Date(`${date}T00:00:00Z`).getUTCDay() === 0 ? addDays(date, 1) : mondayOf(date));
 
 /** `/me/timetable`: a teacher's own timetable, mobile first. Today comes first, then the week. Read-only. */
 export function MyTimetablePage() {
   const today = todayIso();
-  const monday = mondayOf(today);
+  const monday = weekToShow(today);
   const [tab, setTab] = useState<'today' | 'week'>('today');
   const q = useEffective({ employeeId: 'me' }, tab === 'today' ? { from: today, to: today } : { from: monday, to: addDays(monday, 5) });
   return (

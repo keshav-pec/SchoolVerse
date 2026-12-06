@@ -1,5 +1,5 @@
 import { Router, type RequestHandler } from 'express';
-import { createStudentChangeRequestSchema, uuidSchema } from '@shared';
+import { createStudentChangeRequestSchema, saveParentSubjectChoiceSchema, uuidSchema } from '@shared';
 import { z } from 'zod';
 import { AppError } from '../../core/errors';
 import { created, ok } from '../../core/http';
@@ -9,6 +9,7 @@ import { limiter } from '../../platform/identity/rate-limit';
 import { contextOf } from '../../platform/rbac/tenant-context';
 import * as changes from './change-request.service';
 import * as documents from './document.service';
+import * as choice from './parent-choice.service';
 import * as parent from './parent.service';
 
 /**
@@ -33,6 +34,14 @@ parentRouter.get('/parent/children', async (req, res) => {
 
 parentRouter.get('/parent/children/:studentId', validate({ params: childParams }), async (req, res) => {
   ok(res, await parent.getChild(contextOf(req), req.params.studentId as string));
+});
+
+parentRouter.get('/parent/children/:studentId/subject-choice', validate({ params: childParams }), async (req, res) => {
+  ok(res, await choice.getChoice(contextOf(req), req.params.studentId as string));
+});
+
+parentRouter.put('/parent/children/:studentId/subject-choice', limiter(20), validate({ params: childParams, body: saveParentSubjectChoiceSchema }), async (req, res) => {
+  ok(res, await choice.saveChoice(contextOf(req), req.params.studentId as string, req.body.subjectOfferingIds));
 });
 
 parentRouter.get('/parent/children/:studentId/documents', validate({ params: childParams }), async (req, res) => {

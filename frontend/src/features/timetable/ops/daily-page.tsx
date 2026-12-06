@@ -87,9 +87,9 @@ export function DailyPage() {
               </Card>
             )}
 
-            <div role="tablist" aria-label="Daily Operations" className="flex gap-1 overflow-x-auto border-b border-line">
+            <div role="tablist" aria-label="Daily Operations" className="flex gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden shadow-[inset_0_-1px_0_var(--color-line)]">
               {TABS.map((t) => (
-                <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={cn('-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-semibold', tab === t.id ? 'border-brand text-brand' : 'border-transparent text-muted hover:text-ink')}>
+                <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={cn('shrink-0 border-b-2 px-3 py-2 text-sm font-semibold', tab === t.id ? 'border-brand text-brand' : 'border-transparent text-muted hover:text-ink')}>
                   {t.label}
                 </button>
               ))}

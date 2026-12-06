@@ -51,7 +51,7 @@ import { ACTION_FOR_TARGET, assertStudentTransition, availableActions } from './
 import { toAddressDTO, toAdmissionDTO, toDirectoryDTO, toExternalIdDTO, toFacultySummaryDTO } from './mappers';
 import { isOpenOn } from './rules';
 import { admissionNumberTaken, getEffectiveSettings, resolveAdmissionNumber } from './settings.service';
-import { checkCurrentSelection, initializeMandatoryInTx, toSubjectDTOs } from './subject.service';
+import { checkCurrentSelection, initializeMandatoryInTx, toSubjectDTOs, undecidedGroups } from './subject.service';
 import {
   Student,
   StudentAdmission,
@@ -108,7 +108,14 @@ export async function completenessOf(ctx: ServiceContext, student: StudentDoc, h
   else if (!links.some((l) => l.isPrimary)) missing.push({ item: 'PRIMARY_GUARDIAN', message: 'No primary guardian is chosen.' });
   if (enrollment) {
     const selection = await checkCurrentSelection(ctx, enrollment, h.today, db);
-    if (!selection.valid) missing.push({ item: 'SUBJECT_CHOICE', message: selection.problems[0]?.message ?? 'The subject choice is not complete.' });
+    if (!selection.valid) {
+      const undecided = undecidedGroups(selection);
+      const onlyUndecided = selection.problems.every((p) => p.code === 'GROUP_TOO_FEW' && undecided.some((g) => g.choiceGroupId === p.choiceGroupId));
+      missing.push({
+        item: 'SUBJECT_CHOICE',
+        message: onlyUndecided ? `No subject choice yet for ${undecided.map((g) => g.name).join(', ')}. Waiting for the parent to choose.` : selection.problems[0]?.message ?? 'The subject choice is not complete.',
+      });
+    }
   }
   return missing;
 }

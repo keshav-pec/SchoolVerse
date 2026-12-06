@@ -17,6 +17,7 @@ import { formatSize } from '@/components/sv/documents';
 import { useDocumentDownload } from '../students/tabs/documents-tab';
 import { useParentChild, useParentDocuments, wasSeen } from './api';
 import { ChildSwitcher, useChildSelection } from './parent-layout';
+import { SubjectChoiceAlerts } from './subject-choice';
 
 function Tile({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
   return (
@@ -234,6 +235,8 @@ export function ParentHomePage() {
           <CampusScene className="mx-auto hidden max-w-[340px] lg:-my-5 lg:block" />
         </div>
       </motion.section>
+
+      <SubjectChoiceAlerts kids={children} />
 
       {query.isLoading ? (
         <Skeleton className="h-40 rounded-card" role="status" aria-label="Loading" />

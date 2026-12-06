@@ -60,6 +60,9 @@ export type UploadStudentDocumentFields = z.output<typeof uploadStudentDocumentF
 
 // ───────────────────────────────────────────────────────────── parent change requests
 
+/** The subjects a parent picks inside the class's choices. Everything else stays as it is. */
+export const saveParentSubjectChoiceSchema = z.object({ subjectOfferingIds: z.array(z.string().uuid()).max(50) }).strict();
+
 const nameValueSchema = z.object({ legalFirstName: personNameSchema, legalMiddleName: optionalText(100), legalLastName: z.string().trim().max(100) }).strict();
 const dobValueSchema = z.object({ dateOfBirth: dateOfBirthValueSchema }).strict();
 const contactValueSchema = z

@@ -173,6 +173,11 @@ export async function checkCurrentSelection(ctx: ServiceContext, enrollment: Stu
   return checkSubjectSelection({ ...rules.check, programme, selected: rows.map((r) => r.subjectOfferingId), addMandatory: false });
 }
 
+/** Choices still to make: groups with fewer picks than the class asks for. "Take all of…" groups are not a choice. */
+export function undecidedGroups(selection: SubjectSelectionResultDTO) {
+  return selection.groups.filter((g) => g.ruleType !== 'REQUIRED_ALL' && g.picked < g.min);
+}
+
 export async function validateSelection(ctx: ServiceContext, enrollmentId: string, subjectOfferingIds: string[]): Promise<SubjectSelectionResultDTO> {
   const enrollment = await loadEnrollment(ctx, enrollmentId);
   const [rules, programme] = await Promise.all([loadClassRules(ctx, enrollment.classOfferingId), loadCheckProgramme(ctx, enrollment.programmeId)]);
@@ -203,7 +208,7 @@ function failWith(result: SubjectSelectionResultDTO): never {
  * Saves a valid choice: the listed subjects plus the mandatory ones. Subjects the student already has stay as they are,
  * new ones start today (or when the enrollment starts), and ones left out end the day before. History is kept.
  */
-export async function saveSelection(ctx: ServiceContext, enrollmentId: string, subjectOfferingIds: string[]): Promise<StudentSubjectsDTO> {
+export async function saveSelection(ctx: ServiceContext, enrollmentId: string, subjectOfferingIds: string[], source: 'ADMIN_SELECTED' | 'PARENT_SELECTED' = 'ADMIN_SELECTED'): Promise<StudentSubjectsDTO> {
   await withTransaction(async (db) => {
     const enrollment = await loadEnrollment(ctx, enrollmentId, db);
     assertStudentWritable(await loadStudent(ctx, enrollment.studentId, db));
@@ -233,7 +238,7 @@ export async function saveSelection(ctx: ServiceContext, enrollmentId: string, s
             studentId: enrollment.studentId,
             enrollmentId,
             subjectOfferingId: id,
-            source: 'ADMIN_SELECTED',
+            source,
             isMandatory: result.mandatoryOfferingIds.includes(id),
             effectiveFrom: start,
             createdBy: ctx.userId,
@@ -246,7 +251,7 @@ export async function saveSelection(ctx: ServiceContext, enrollmentId: string, s
         entityType: 'subject_enrollment',
         entityId: row!._id,
         action: 'subject_enrollment.created',
-        changes: [{ field: 'subjectOfferingId', from: null, to: id }, { field: 'source', from: null, to: 'ADMIN_SELECTED' }],
+        changes: [{ field: 'subjectOfferingId', from: null, to: id }, { field: 'source', from: null, to: source }],
         studentId: enrollment.studentId,
         metadata: { enrollmentId, subjectName: rules.subjectName.get(id) },
       });

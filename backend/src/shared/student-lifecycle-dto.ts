@@ -73,6 +73,8 @@ export interface ParentChildDTO {
   relationshipType: RelationshipType;
   canSeeAcademics: boolean;
   canSeeFees: boolean;
+  /** True while the child still has a subject choice to make (Hindi or Punjabi, an optional subject, and so on). */
+  subjectChoicePending: boolean;
 }
 
 export interface ParentChildrenDTO {
@@ -91,6 +93,31 @@ export interface ParentStudentSummaryDTO {
   subjects: { subjectOfferingId: string; subjectName: string; isMandatory: boolean }[];
   primaryGuardianName: string | null;
   campusName: string | null;
+}
+
+/** One choice the class asks for, e.g. "Language: pick 1 of Hindi, Punjabi". */
+export interface ParentChoiceGroupDTO {
+  choiceGroupId: string;
+  name: string;
+  summary: string;
+  min: number;
+  max: number;
+  options: { subjectOfferingId: string; subjectName: string }[];
+  pickedIds: string[];
+  satisfied: boolean;
+}
+
+export interface ParentSubjectChoiceDTO {
+  studentId: string;
+  className: string | null;
+  /** The day the class starts for this child. */
+  startsOn: string | null;
+  pending: boolean;
+  /** A parent can choose while a choice is missing, or until the class has started. */
+  canEdit: boolean;
+  groups: ParentChoiceGroupDTO[];
+  /** Subjects the child takes whatever is chosen. */
+  fixedSubjects: string[];
 }
 
 // ───────────────────────────────────────────────────────────── documents

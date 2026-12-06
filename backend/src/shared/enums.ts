@@ -682,7 +682,7 @@ export const ENROLLMENT_STATUS_LABELS: Record<EnrollmentStatus, string> = {
 export const ENROLLMENT_OUTCOMES = ['PROMOTED', 'REPEATED', 'PASSED_OUT'] as const;
 export type EnrollmentOutcome = (typeof ENROLLMENT_OUTCOMES)[number];
 
-export const SUBJECT_ENROLLMENT_SOURCES = ['AUTO_MANDATORY', 'ADMIN_SELECTED', 'MIGRATED', 'PROGRAMME_DERIVED'] as const;
+export const SUBJECT_ENROLLMENT_SOURCES = ['AUTO_MANDATORY', 'ADMIN_SELECTED', 'PARENT_SELECTED', 'MIGRATED', 'PROGRAMME_DERIVED'] as const;
 export type SubjectEnrollmentSource = (typeof SUBJECT_ENROLLMENT_SOURCES)[number];
 
 export const TRANSFER_EVENT_TYPES = ['SECTION', 'LOCATION'] as const;

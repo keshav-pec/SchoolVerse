@@ -482,7 +482,7 @@ describe('Views, My Timetable and the parent timetable (TT-43)', () => {
   });
 
   it('the parent timetable asks for the chosen child only and shows the short note', async () => {
-    const kid: ParentChildDTO = { studentId: KID, fullName: 'Riya Sharma', displayName: 'Riya Sharma', admissionNumber: 'GPS/2026/00001', classSection: classSection('A'), status: 'ACTIVE', relationshipType: 'Mother', canSeeAcademics: true, canSeeFees: false };
+    const kid: ParentChildDTO = { studentId: KID, fullName: 'Riya Sharma', displayName: 'Riya Sharma', admissionNumber: 'GPS/2026/00001', classSection: classSection('A'), status: 'ACTIVE', relationshipType: 'Mother', canSeeAcademics: true, canSeeFees: false, subjectChoicePending: false };
     const mock = mockApi('PARENT', {
       [`GET ${API}/parent/children`]: { data: { children: [kid] } },
       [`GET ${API}/schedule/effective`]: { data: { ...schedule([item(E1, { state: 'SUBSTITUTED', note: 'Mathematics today is taken by Meena Rao' })]), target: { kind: 'student', id: KID, label: 'Riya Sharma' } } },

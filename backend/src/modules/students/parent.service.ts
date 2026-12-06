@@ -5,6 +5,7 @@ import { todayFor } from '../staff/status';
 import { displayNameOf, fullNameOf, hydrateStudents } from './directory';
 import { loadStudent } from './guards';
 import { toDirectoryDTO } from './mappers';
+import { hasPendingChoice } from './parent-choice.service';
 import { assertParentCanAccess, assertParentRole, parentLinksFor } from './parent-access';
 import { liveSubjectRows, toSubjectDTOs } from './subject.service';
 import { Student, type StudentDoc } from './student.models';
@@ -23,6 +24,14 @@ export async function listChildren(ctx: ServiceContext): Promise<ParentChildrenD
   for (const l of found.links) if (l.canSeeAcademics || l.canSeeFees) byStudent.set(l.studentId, l);
   const students = await Student.find({ tenantId: ctx.tenantId, _id: { $in: [...byStudent.keys()] } }).lean<StudentDoc[]>();
   const h = await hydrateStudents(ctx, students);
+  const today = h.today;
+  const pendingIds = new Set<string>();
+  await Promise.all(
+    students.map(async (s) => {
+      const e = h.placements.get(s._id)?.enrollment;
+      if (e && e.state === 'OPEN' && byStudent.get(s._id)?.canSeeAcademics && (await hasPendingChoice(ctx, e, today))) pendingIds.add(s._id);
+    }),
+  );
   const children: ParentChildDTO[] = students
     .map((s) => {
       const dir = toDirectoryDTO(s, h);
@@ -37,6 +46,7 @@ export async function listChildren(ctx: ServiceContext): Promise<ParentChildrenD
         relationshipType: link.relationshipType,
         canSeeAcademics: link.canSeeAcademics,
         canSeeFees: link.canSeeFees,
+        subjectChoicePending: pendingIds.has(s._id),
       };
     })
     .sort((a, b) => a.fullName.localeCompare(b.fullName, 'en', { sensitivity: 'base' }));

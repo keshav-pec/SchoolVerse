@@ -485,8 +485,8 @@ export async function issuesCsv(ctx: ServiceContext, importId: string): Promise<
 }
 
 export function templateCsv(): string {
-  const header = ['Student Name', 'Date of Birth', 'Gender', 'Admission No', 'Admission Date', 'Class', 'Section', 'Roll No', 'Father Name', 'Father Mobile', 'Father Email', 'Subjects'];
-  const example = ['Riya Sharma', '2014-05-20', 'Female', 'GPS/2019/00123', '2019-04-01', 'VI', 'A', '12', 'Rajesh Sharma', '+91 98765 43210', 'rajesh.sharma@example.com', 'Punjabi'];
+  const header = ['Student Name', 'Date of Birth', 'Gender', 'Admission No', 'Admission Date', 'Class', 'Section', 'Roll No', 'Parent Name', 'Relationship', 'Parent Mobile', 'Parent Email'];
+  const example = ['Riya Sharma', '2014-05-20', 'Female', 'GPS/2019/00123', '2019-04-01', 'VI', 'A', '12', 'Rajesh Sharma', 'Father', '+91 98765 43210', 'rajesh.sharma@example.com'];
   return `\uFEFF${toCsv(header, [example])}`;
 }
 

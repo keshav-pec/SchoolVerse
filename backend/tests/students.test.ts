@@ -22,6 +22,8 @@ import type {
   StudentHistoryDTO,
   StudentSubjectsDTO,
   SubjectSelectionResultDTO,
+  ParentChildrenDTO,
+  ParentSubjectChoiceDTO,
 } from '@shared';
 import { addDays } from '../src/core/dates';
 import { SKIP_TENANT_SCOPE } from '../src/db/plugins/tenant-scope';
@@ -33,6 +35,7 @@ import { Student, StudentAdmission, StudentEnrollment, StudentGuardianLink, Stud
 import { SecurityEvent } from '../src/platform/identity/security-event.model';
 import {
   API,
+  activatedParent,
   addStudent,
   app,
   createMoreSubjects,
@@ -639,6 +642,42 @@ describe('subjects (Module 4, Part 1)', () => {
     expect(saved.subjects.map((s) => s.subjectName).sort()).toEqual(['Computer Science', 'Hindi', 'Mathematics', 'Science']);
     expect(saved.choicePending).toBe(false);
     expect(saved.subjects.filter((s) => s.source === 'ADMIN_SELECTED')).toHaveLength(2);
+  });
+
+  it('parent subject choice: the parent is alerted, chooses inside the class rules, and the office alert clears (SCH-PSC-01)', async () => {
+    const t = await studentSchool();
+    const { o } = await withElectives(t);
+    const email = 'psc.parent@greenfield.demo';
+    const r = await addStudent(t, { guardian: { legalFirstName: 'Priya', legalLastName: 'Sharma', phone: '+919000111222', email, relationshipType: 'Mother' } });
+    const id = r.student.studentId;
+    const parent = await activatedParent(t, id, email);
+
+    // The office sees who has not chosen, naming the choices.
+    const attention = await get<StudentAttentionDTO>(t.agent, '/students/attention');
+    const item = attention.groups.find((g) => g.key === 'SUBJECTS')!.items.find((i) => i.studentId === id)!;
+    expect(item.message).toBe('No subject choice yet for Second language, Activity. Waiting for the parent to choose.');
+
+    // The parent's Home flags the child and the choice lists both groups.
+    expect((await parent.agent.get(`${API}/parent/children`).expect(200)).body.data as ParentChildrenDTO).toMatchObject({ children: [{ subjectChoicePending: true }] });
+    const before = (await parent.agent.get(`${API}/parent/children/${id}/subject-choice`).expect(200)).body.data as ParentSubjectChoiceDTO;
+    expect(before).toMatchObject({ pending: true, canEdit: true });
+    expect(before.groups.map((g) => g.name)).toEqual(['Second language', 'Activity']);
+
+    // Wrong picks are refused, and a subject outside the choices cannot be slipped in.
+    expectError(await parent.agent.put(`${API}/parent/children/${id}/subject-choice`).send({ subjectOfferingIds: [o.HIN, o.PUN, o.CS] }), 422, 'SUBJECT_CHOICE_INVALID');
+    expectError(await parent.agent.put(`${API}/parent/children/${id}/subject-choice`).send({ subjectOfferingIds: [o.HIN, o.CS, o.PHY] }), 400, 'VALIDATION_FAILED');
+
+    const saved = (await parent.agent.put(`${API}/parent/children/${id}/subject-choice`).send({ subjectOfferingIds: [o.PUN, o.CS] }).expect(200)).body.data as ParentSubjectChoiceDTO;
+    expect(saved.pending).toBe(false);
+    expect(saved.groups.map((g) => g.pickedIds)).toEqual([[o.PUN], [o.CS]]);
+    expect(await StudentSubjectEnrollment.countDocuments({ tenantId: t.tenantId, enrollmentId: r.enrollment!.enrollmentId, source: 'PARENT_SELECTED' })).toBe(2);
+    expect((await parent.agent.get(`${API}/parent/children`).expect(200)).body.data.children[0].subjectChoicePending).toBe(false);
+    const after = await get<StudentAttentionDTO>(t.agent, '/students/attention');
+    expect(after.groups.find((g) => g.key === 'SUBJECTS')!.items.find((i) => i.studentId === id)).toBeUndefined();
+
+    // Once classes have started and nothing is missing, the school changes it, not the parent.
+    expect((await parent.agent.get(`${API}/parent/children/${id}/subject-choice`).expect(200)).body.data.canEdit).toBe(false);
+    expectError(await parent.agent.put(`${API}/parent/children/${id}/subject-choice`).send({ subjectOfferingIds: [o.HIN, o.CS] }), 403, 'FORBIDDEN');
   });
 
   it('QA E8: picking two of a choose-one group is blocked, in plain words', async () => {

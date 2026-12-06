@@ -23,7 +23,7 @@ const SYNONYMS: Record<ImportField, string[]> = {
   guardianName: ['parent name', 'father name', 'mother name', 'guardian name', 'father', 'mother', 'parent', 'father guardian name', 'name of parent', 'fathers name', 'mothers name'],
   guardianPhone: ['father mobile', 'parent mobile', 'mobile', 'phone', 'parent phone', 'contact', 'guardian phone', 'mother mobile', 'father phone', 'contact no', 'mobile no', 'mobile number', 'phone number', 'parent contact'],
   guardianEmail: ['parent email', 'email', 'father email', 'guardian email', 'e mail', 'mother email', 'email id', 'parent email id'],
-  guardianRelationship: ['relationship', 'relation', 'parent relation'],
+  guardianRelationship: ['relationship', 'relation', 'parent relation', 'relationship with student', 'parent guardian relationship', 'guardian relationship'],
   subjects: ['subjects', 'electives', 'optional subjects', 'subject choice', 'subject choices', 'elective subjects'],
 };
 
