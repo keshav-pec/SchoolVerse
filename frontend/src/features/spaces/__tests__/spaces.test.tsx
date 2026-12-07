@@ -188,7 +188,7 @@ describe('Space Setup workspace (Module 5, Part 2)', () => {
     });
     renderWorkspace(`/spaces?room=${A.spaceId}`);
     expect(await screen.findByRole('heading', { level: 1, name: 'Rooms' })).toBeInTheDocument();
-    expect(await screen.findByLabelText('Name')).toBeDisabled();
+    expect(await screen.findByLabelText(/^name\*?$/i)).toBeDisabled();
     expect(screen.queryByRole('button', { name: /build campus structure/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /more actions/i })).not.toBeInTheDocument();
@@ -301,7 +301,7 @@ describe('Room inspector (Module 5, Part 2)', () => {
     });
     renderInspector(A.spaceId);
     const user = userEvent.setup();
-    const name = await screen.findByLabelText('Name');
+    const name = await screen.findByLabelText(/^name\*?$/i);
     await user.clear(name);
     await user.type(name, 'Room 101 Annex');
     await user.tab();

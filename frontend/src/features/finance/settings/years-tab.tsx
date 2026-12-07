@@ -44,7 +44,7 @@ export function YearsTab() {
             <HelpHeading title="Add a financial year" help={<p>A year runs from April to March. Write it like 2026-27. The 12 months are made for you.</p>} />
           </CardHeader>
           <div className="flex flex-wrap items-end gap-3">
-            <TextField label="Year" value={value} onChange={(e) => setCode(e.target.value)} hint="Example: 2026-27." maxLength={7} containerClassName="w-48" />
+            <TextField label="Year" required value={value} onChange={(e) => setCode(e.target.value)} hint="Example: 2026-27." maxLength={7} containerClassName="w-48" />
             <Button
               loading={add.isPending}
               loadingText="Adding…"

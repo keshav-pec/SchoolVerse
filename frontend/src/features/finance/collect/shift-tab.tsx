@@ -116,7 +116,7 @@ function SupervisorPanel() {
               ))}
             </ul>
             <div className="grid gap-3 sm:grid-cols-2">
-              <ComboboxField label="Deposited into" value={bankId} onChange={setBankId} placeholder="Choose…" searchPlaceholder="Search accounts…" options={(banks.data ?? []).filter((b) => b.status === 'ACTIVE').map((b) => ({ value: b.bankAccountId, label: b.label, hint: b.accountNumberMasked }))} />
+              <ComboboxField label="Deposited into" required value={bankId} onChange={setBankId} placeholder="Choose…" searchPlaceholder="Search accounts…" options={(banks.data ?? []).filter((b) => b.status === 'ACTIVE').map((b) => ({ value: b.bankAccountId, label: b.label, hint: b.accountNumberMasked }))} />
               <TextField label="Deposit slip number" value={reference} onChange={(e) => setReference(e.target.value)} hint="Optional." maxLength={60} />
             </div>
             <Button

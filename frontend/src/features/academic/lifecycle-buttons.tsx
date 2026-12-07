@@ -132,11 +132,11 @@ export function LifecycleButtons({ session, validationErrors, only }: { session:
         }}
       >
         <div className="grid gap-3">
-          <TextField label="New session name" value={clone.name} onChange={(e) => setClone({ ...clone, name: e.target.value })} />
-          <TextField label="Code" value={clone.code} onChange={(e) => setClone({ ...clone, code: e.target.value.toUpperCase() })} />
+          <TextField label="New session name" required value={clone.name} onChange={(e) => setClone({ ...clone, name: e.target.value })} />
+          <TextField label="Code" required value={clone.code} onChange={(e) => setClone({ ...clone, code: e.target.value.toUpperCase() })} />
           <div className="grid grid-cols-2 gap-3">
-            <TextField type="date" label="Start date" value={clone.startDate} onChange={(e) => setClone({ ...clone, startDate: e.target.value })} />
-            <TextField type="date" label="End date" value={clone.endDate} onChange={(e) => setClone({ ...clone, endDate: e.target.value })} />
+            <TextField type="date" label="Start date" required value={clone.startDate} onChange={(e) => setClone({ ...clone, startDate: e.target.value })} />
+            <TextField type="date" label="End date" required value={clone.endDate} onChange={(e) => setClone({ ...clone, endDate: e.target.value })} />
           </div>
         </div>
       </ConfirmDialog>

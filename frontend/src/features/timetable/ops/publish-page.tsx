@@ -152,7 +152,7 @@ function Review({ versionId, planId }: { versionId: string; planId: string | und
               </h2>
               {v.unplacedCount > 0 && <p className="text-sm text-muted">{v.unplacedCount} periods are not placed yet.</p>}
               <div className="grid gap-3 sm:grid-cols-[14rem_1fr] sm:items-end">
-                <TextField label="Starts on" type="date" min={todayIso()} value={startsOn} onChange={(e) => e.target.value && setStartsOn(e.target.value)} labelAside={<InfoTip label="About the start day">{DAILY_TIPS.startsOn}</InfoTip>} />
+                <TextField label="Starts on" required type="date" min={todayIso()} value={startsOn} onChange={(e) => e.target.value && setStartsOn(e.target.value)} labelAside={<InfoTip label="About the start day">{DAILY_TIPS.startsOn}</InfoTip>} />
                 <p className="text-sm text-muted" data-testid="starts-note">
                   {later && running ? `The current timetable runs until ${formatDateOnly(addDay(startsOn, -1))}.` : later ? `It starts on ${formatDateOnly(startsOn)}.` : 'It is used from today.'}
                 </p>

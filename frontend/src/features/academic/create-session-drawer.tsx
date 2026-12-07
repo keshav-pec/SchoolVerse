@@ -41,6 +41,7 @@ function LocationBoardRow({ location, entry, onChange }: { location: MasterLocat
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <ComboboxField
             label="Board"
+            required
             value={entry.boardId}
             onChange={(v) => onChange({ boardId: v, boardRuleVersionId: '' })}
             placeholder="Choose…"
@@ -49,6 +50,7 @@ function LocationBoardRow({ location, entry, onChange }: { location: MasterLocat
           />
           <ComboboxField
             label="Rule version"
+            required
             value={entry.boardRuleVersionId}
             onChange={(v) => onChange({ boardRuleVersionId: v })}
             hint={published.length === 0 && !versions.isLoading ? 'This board has no published rule version yet.' : undefined}
@@ -196,6 +198,7 @@ export function CreateSessionDrawer({ open, onOpenChange, sessions, onCreated }:
               {mode === 'CLONE' && (
                 <ComboboxField
                   label="Session to clone"
+                  required
                   value={cloneId}
                   onChange={setCloneId}
                   hint={sessions.length === 0 ? 'There is no earlier session to clone.' : undefined}

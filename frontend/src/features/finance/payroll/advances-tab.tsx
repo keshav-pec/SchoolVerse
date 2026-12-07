@@ -51,7 +51,7 @@ function NewAdvance({ onClose }: { onClose: () => void }) {
         <div className="grid gap-3 sm:grid-cols-3">
           <MoneyField label="Amount" required value={amount} onChange={setAmount} />
           <TextField label="Paid back in (months)" type="number" min={1} max={60} required value={parts} onChange={(e) => setParts(e.target.value)} />
-          <ComboboxField label="First recovery" value={start} onChange={setStart} searchPlaceholder="Search months…" options={monthOptions().reverse()} />
+          <ComboboxField label="First recovery" required value={start} onChange={setStart} searchPlaceholder="Search months…" options={monthOptions().reverse()} />
         </div>
         {amount ? <ImpactPreview title="Recovery plan" lines={[{ label: 'Each month', value: formatMoney(Math.ceil(amount / n)) }, { label: 'From', value: monthName(start) }]} note="Taken from the salary each month until it is paid back." /> : null}
         <TextareaField label="Why?" required value={reason} onChange={(e) => setReason(e.target.value)} hint="Example: Medical emergency." maxLength={200} />

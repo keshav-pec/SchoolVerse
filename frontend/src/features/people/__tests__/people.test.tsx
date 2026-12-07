@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Route, Routes } from 'react-router';
 import { EMPLOYEE_CATEGORY_LABELS, ROLE_LABELS, type ProfileChangeRequestDTO } from '@shared';
 import { MyProfilePage } from '@/features/me/my-profile-page';
@@ -10,6 +10,7 @@ import { API, Ready, mockApi, pickOption, renderWithApp } from '@/test/utils';
 import { AddEmployeeDrawer } from '../add-employee-drawer';
 import { ColleaguesPage } from '../colleagues-page';
 import { EmployeePage } from '../employee-page';
+import { PeoplePage } from '../people-page';
 import { AcademicTab } from '../tabs/academic-tab';
 import { AccountTab } from '../tabs/account-tab';
 import { PersonalTab } from '../tabs/personal-tab';
@@ -406,6 +407,57 @@ describe('Faculty sees no admin controls (RBAC)', () => {
     mockApi('SCHOOL_ADMIN', {});
     renderWithApp(routes, { route: '/people' });
     expect(await screen.findByText('Directory for admins')).toBeInTheDocument();
+  });
+});
+
+describe('List and Grid views', () => {
+  afterEach(() => localStorage.clear());
+
+  it('Faculty & Staff starts as the full list; Grid shows a photo card per person that opens their record, and the choice is remembered', async () => {
+    const user = userEvent.setup();
+    mockApi('SCHOOL_ADMIN', {
+      [`GET ${API}/employees`]: { data: { items: [employeeProfile()], page: 1, pageSize: 20, total: 1 } },
+      [`GET ${API}/departments`]: { data: [] },
+      [`GET ${API}/designations`]: { data: [] },
+      [`GET ${API}/master/locations`]: { data: [] },
+    });
+    const first = renderWithApp(<Ready><PeoplePage /></Ready>, { route: '/people' });
+    const table = await screen.findByRole('table', { name: 'Faculty and staff' });
+    expect(within(table).getByRole('columnheader', { name: 'Department' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(screen.getByRole('button', { name: 'Grid' }));
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    const card = within(screen.getByRole('list', { name: 'Faculty and staff' })).getByRole('listitem');
+    expect(within(card).getByRole('link', { name: 'Priya Sharma' })).toHaveAttribute('href', `/people/${EMPLOYEE_ID}`);
+    expect(card).toHaveTextContent(/FAC-001 · PGT/);
+    expect(card).toHaveTextContent('Academics');
+    expect(card).toHaveTextContent('Mohali Campus');
+    // The status is an icon right after the name; the word is its name and hover hint.
+    expect(within(card).getByRole('img', { name: /active/i })).toHaveAttribute('title', expect.stringMatching(/active/i));
+    first.unmount();
+
+    renderWithApp(<Ready><PeoplePage /></Ready>, { route: '/people' });
+    expect(await screen.findByRole('list', { name: 'Faculty and staff' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Grid' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('Colleagues starts as photo cards; List shows every field in columns, and neither view links to full records', async () => {
+    const user = userEvent.setup();
+    mockApi('FACULTY', {
+      [`GET ${API}/employees`]: { data: { items: [{ ...employeeProfile({ fullName: 'Rohan Gill', displayName: 'Rohan Gill', officialPhone: '+919876543210' }), personal: undefined }], page: 1, pageSize: 12, total: 1 } },
+    });
+    renderWithApp(<Ready><ColleaguesPage /></Ready>);
+    const card = within(await screen.findByRole('list', { name: 'Colleagues' })).getByRole('listitem');
+    expect(card).toHaveTextContent('Rohan Gill');
+    expect(within(card).getByRole('link', { name: 'priya@greenfield.demo' })).toHaveAttribute('href', 'mailto:priya@greenfield.demo');
+    expect(screen.getByRole('button', { name: 'Grid' })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(screen.getByRole('button', { name: 'List' }));
+    const table = screen.getByRole('table', { name: 'Colleagues' });
+    for (const name of ['Name', 'Department', 'Email', 'Phone', 'Location']) expect(within(table).getByRole('columnheader', { name })).toBeInTheDocument();
+    expect(within(table).getByRole('row', { name: /rohan gill/i })).toHaveTextContent('Mohali Campus');
+    expect(screen.queryByRole('link', { name: /rohan gill/i })).not.toBeInTheDocument();
   });
 });
 

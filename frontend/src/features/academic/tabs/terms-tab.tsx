@@ -104,10 +104,11 @@ export function TermsTab({ session, readOnly }: { session: AcademicSessionDTO; r
             </div>
           </CardHeader>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <TextField label="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Term 1" />
-            <TextField label="Code" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })} placeholder="T1" hint="Short label shown on the timeline." />
+            <TextField label="Name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Term 1" />
+            <TextField label="Code" required value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })} placeholder="T1" hint="Short label shown on the timeline." />
             <ComboboxField
               label="Type"
+              required
               labelAside={
                 <InfoTip label="About term types">
                   <ul>
@@ -125,8 +126,8 @@ export function TermsTab({ session, readOnly }: { session: AcademicSessionDTO; r
               options={TERM_TYPES.map((t) => ({ value: t, label: TERM_TYPE_LABELS[t] }))}
               searchPlaceholder="Search types…"
             />
-            <TextField type="date" label="Start date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
-            <TextField type="date" label="End date" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} />
+            <TextField type="date" label="Start date" required value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
+            <TextField type="date" label="End date" required value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} />
             <ComboboxField
               label="Applies to"
               labelAside={<InfoTip label="About applies to">Keep “All locations” unless one campus has different term dates from the others.</InfoTip>}

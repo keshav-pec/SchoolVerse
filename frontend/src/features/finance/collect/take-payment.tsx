@@ -103,7 +103,7 @@ export function OpenShiftStep() {
         <Alert tone="warning">There is no cash account yet. Ask the accountant to add one in Finance Settings → Bank & Cash.</Alert>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
-          <MoneyField label="Cash in the drawer now" value={float} onChange={setFloat} hint="Enter 0 if the drawer is empty." />
+          <MoneyField label="Cash in the drawer now" required value={float} onChange={setFloat} hint="Enter 0 if the drawer is empty." />
           {accounts.length > 1 && (
             <ComboboxField label="Cash box" value={cashId} onChange={setCashId} placeholder="Choose…" searchPlaceholder="Search cash boxes…" options={accounts.map((a) => ({ value: a.cashAccountId, label: a.label }))} />
           )}
@@ -374,7 +374,7 @@ export function TakePayment() {
                     <div className="grid gap-3 sm:grid-cols-3">
                       <TextField label="Date paid" type="date" required value={paidOn} max={todayLocal()} onChange={(e) => setPaidOn(e.target.value)} />
                       <TextField label="Reference (UTR)" required value={reference} onChange={(e) => setReference(e.target.value)} hint="From the parent’s payment screen." maxLength={60} />
-                      <ComboboxField label="Into bank account" value={bank} onChange={setBankId} searchPlaceholder="Search accounts…" options={activeBanks.map((b) => ({ value: b.bankAccountId, label: b.label, hint: b.accountNumberMasked }))} />
+                      <ComboboxField label="Into bank account" required value={bank} onChange={setBankId} searchPlaceholder="Search accounts…" options={activeBanks.map((b) => ({ value: b.bankAccountId, label: b.label, hint: b.accountNumberMasked }))} />
                     </div>
                   </>
                 )}

@@ -76,11 +76,12 @@ function PeriodRow({ period, others, canEdit }: { period: BellPeriodDTO; others:
   return (
     <div className={cn('rounded-xl border bg-white p-3', problem ? 'border-danger bg-danger-soft/40' : 'border-line')}>
       <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[minmax(0,1.4fr)_7rem_7rem_minmax(0,1fr)_auto]">
-        <TextField label="Name" value={name} disabled={!canEdit} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name.trim() !== period.periodName && commit({ periodName: name.trim() })} containerClassName="col-span-2 sm:col-span-1" />
-        <TextField label="From" type="time" value={start} disabled={!canEdit} onChange={(e) => setStart(e.target.value)} onBlur={() => start !== period.start && commit({ start })} aria-invalid={!!problem || undefined} />
-        <TextField label="To" type="time" value={end} disabled={!canEdit} onChange={(e) => setEnd(e.target.value)} onBlur={() => end !== period.end && commit({ end })} aria-invalid={!!problem || undefined} />
+        <TextField label="Name" required value={name} disabled={!canEdit} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name.trim() !== period.periodName && commit({ periodName: name.trim() })} containerClassName="col-span-2 sm:col-span-1" />
+        <TextField label="From" required type="time" value={start} disabled={!canEdit} onChange={(e) => setStart(e.target.value)} onBlur={() => start !== period.start && commit({ start })} aria-invalid={!!problem || undefined} />
+        <TextField label="To" required type="time" value={end} disabled={!canEdit} onChange={(e) => setEnd(e.target.value)} onBlur={() => end !== period.end && commit({ end })} aria-invalid={!!problem || undefined} />
         <ComboboxField
           label="Kind"
+          required
           value={type}
           disabled={!canEdit}
           onChange={(v) => {
@@ -138,10 +139,10 @@ function InsertPeriod({ schedule, before, after, onClose }: { schedule: BellSche
       <div className="space-y-3">
         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} hint="Optional. Example: Zero Period." />
         <div className="grid grid-cols-2 gap-3">
-          <TextField label="From" type="time" value={start} onChange={(e) => setStart(e.target.value)} />
-          <TextField label="To" type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
+          <TextField label="From" required type="time" value={start} onChange={(e) => setStart(e.target.value)} />
+          <TextField label="To" required type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
         </div>
-        <ComboboxField label="Kind" value={type} onChange={(v) => setType(v as PeriodType)} options={typeOptions} searchPlaceholder="Search kinds…" />
+        <ComboboxField label="Kind" required value={type} onChange={(v) => setType(v as PeriodType)} options={typeOptions} searchPlaceholder="Search kinds…" />
         {problem && <p className="text-sm font-semibold text-danger" role="alert">{problem}</p>}
       </div>
     </Modal>
@@ -251,8 +252,8 @@ function NameModal({ schedule, mode, onClose }: { schedule: BellScheduleDTO; mod
       }
     >
       <div className="space-y-3">
-        <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} />
-        <ComboboxField label="Kind" value={kind} onChange={setKind} options={kindOptions} searchPlaceholder="Search kinds…" />
+        <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} />
+        <ComboboxField label="Kind" required value={kind} onChange={setKind} options={kindOptions} searchPlaceholder="Search kinds…" />
       </div>
     </Modal>
   );
@@ -344,7 +345,7 @@ function WhoUsesWhich({ plan, schedules, assignments, canEdit }: { plan: Timetab
       {canEdit && list.length > 0 && (
         <div className="space-y-3 rounded-xl border border-line bg-canvas/60 p-3">
           <div className="flex flex-wrap items-end gap-3">
-            <ComboboxField label="Apply these Daily Periods" value={template} onChange={setTemplate} options={options} placeholder="Choose Daily Periods" searchPlaceholder="Search Daily Periods…" containerClassName="min-w-56 flex-1" />
+            <ComboboxField label="Apply these Daily Periods" required value={template} onChange={setTemplate} options={options} placeholder="Choose Daily Periods" searchPlaceholder="Search Daily Periods…" containerClassName="min-w-56 flex-1" />
             <Button variant="outline" onClick={() => setPicked(list.map((c) => c.classOfferingId))}>
               Select All
             </Button>
@@ -385,8 +386,8 @@ function WhoUsesWhich({ plan, schedules, assignments, canEdit }: { plan: Timetab
               </ul>
             )}
             <div className="grid gap-3 sm:grid-cols-2">
-              <ComboboxField label="Section" value={sectionId} onChange={setSectionId} options={sectionOptions} placeholder="Choose section" searchPlaceholder="Search sections…" />
-              <ComboboxField label="Daily Periods" value={sectionTemplate} onChange={setSectionTemplate} options={options} placeholder="Choose Daily Periods" searchPlaceholder="Search Daily Periods…" />
+              <ComboboxField label="Section" required value={sectionId} onChange={setSectionId} options={sectionOptions} placeholder="Choose section" searchPlaceholder="Search sections…" />
+              <ComboboxField label="Daily Periods" required value={sectionTemplate} onChange={setSectionTemplate} options={options} placeholder="Choose Daily Periods" searchPlaceholder="Search Daily Periods…" />
             </div>
             <Button disabled={!sectionId || !sectionTemplate} loading={apply.isPending} loadingText="Saving…" onClick={() => apply.mutate({ bellScheduleId: sectionTemplate, scope: 'SECTION', sectionOfferingIds: [sectionId] })}>
               Save For This Section

@@ -268,7 +268,7 @@ describe('School Week and Daily Periods (TT-03 to 05)', () => {
     const mock = mockApi('SCHOOL_ADMIN', base());
     renderAt('/timetable/setup?tab=periods');
     const user = userEvent.setup();
-    const rows = await screen.findAllByLabelText('To');
+    const rows = await screen.findAllByLabelText(/^to\*?$/i);
     const first = rows[0] as HTMLInputElement;
     await user.clear(first);
     await user.type(first, '09:00');
@@ -283,7 +283,7 @@ describe('School Week and Daily Periods (TT-03 to 05)', () => {
     const mock = mockApi('SCHOOL_ADMIN', base({ [`PATCH ${API}/bell-schedule-periods/p3`]: { data: { ...regular.periods[2]!, end: '10:20' } } }));
     renderAt('/timetable/setup?tab=periods');
     const user = userEvent.setup();
-    const ends = await screen.findAllByLabelText('To');
+    const ends = await screen.findAllByLabelText(/^to\*?$/i);
     await user.clear(ends[2]!);
     await user.type(ends[2]!, '10:20');
     await user.tab();

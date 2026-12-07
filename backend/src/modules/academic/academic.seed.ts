@@ -97,13 +97,12 @@ export async function seedAcademicDemo(ctx: ServiceContext, locations: { mohaliI
     return offerings;
   };
 
-  /** Class VI: a "Core" group, then Language 1 (Punjabi / Hindi / Urdu) and Language 2 — all data, no Punjab branch in the code. */
+  /** Class VI: Language 1 (Punjabi / Hindi / Urdu) and Language 2 — all data, no Punjab branch in the code. Mandatory subjects never sit in a choice group. */
   const seedLanguageGroups = async (classOfferingId: string) => {
     const offerings = await listSubjectOfferings(ctx, classOfferingId);
     const idOf = (code: string) => offerings.find((o) => o.subjectCode === code)!.subjectOfferingId;
     const group = (name: string, ruleType: string, codes: string[]) =>
       createChoiceGroup(ctx, classOfferingId, createChoiceGroupSchema.parse({ name, ruleType, subjectOfferingIds: codes.map(idOf) }));
-    await group('Core', 'REQUIRED_ALL', ['MATH', 'SCI', 'SST', 'PE']);
     await group('Language 1', 'CHOOSE_ONE', ['PUN', 'HIN', 'URD']);
     await group('Language 2', 'REQUIRED_ALL', ['ENG']);
   };

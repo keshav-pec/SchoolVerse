@@ -50,7 +50,28 @@ function ProgrammeForm({ sessionId, locationId, programme, onDone }: { sessionId
   // Only subjects shown in the list count. Changing the class range hides subjects of other classes, so their old rules are dropped.
   const shown = new Set(subjectQueries.flatMap((q) => (q.data ?? []).filter((o) => o.status === 'ACTIVE' || rules[o.subjectOfferingId]).map((o) => o.subjectOfferingId)));
   const sentRules = kind === 'STREAM' ? Object.entries(rules).filter(([id]) => shown.has(id)).map(([subjectOfferingId, requirement]) => ({ subjectOfferingId, requirement })) : [];
-  const choiceCount = sentRules.filter((r) => r.requirement === 'CHOICE').length;
+  // One row per subject, whichever classes teach it: Physics in Class 11 and Class 12 is listed once, and its choice applies to both.
+  const subjectRows = useMemo(() => {
+    const rows = new Map<string, { key: string; name: string; offeringIds: string[] }>();
+    for (const o of subjectQueries.flatMap((q) => q.data ?? [])) {
+      if (o.status !== 'ACTIVE' && !rules[o.subjectOfferingId]) continue;
+      const key = o.subjectId ?? o.subjectCode;
+      const row = rows.get(key) ?? { key, name: o.subjectName, offeringIds: [] };
+      row.offeringIds.push(o.subjectOfferingId);
+      rows.set(key, row);
+    }
+    return [...rows.values()];
+  }, [subjectQueries, rules]);
+  const choiceCount = subjectRows.filter((row) => row.offeringIds.some((id) => rules[id] === 'CHOICE')).length;
+  const setRowRule = (offeringIds: string[], value: string) =>
+    setRules((cur) => {
+      const next = { ...cur };
+      for (const id of offeringIds) {
+        if (value) next[id] = value as ProgrammeRequirement;
+        else delete next[id];
+      }
+      return next;
+    });
 
   const save = useAcademicMutation(
     (_: void) => {
@@ -95,9 +116,10 @@ function ProgrammeForm({ sessionId, locationId, programme, onDone }: { sessionId
   const fields = (
     <>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Science" />
+        <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} placeholder="Science" />
         <TextField
           label="Code"
+          required
           value={code}
           onChange={(e) => setCode(e.target.value.toUpperCase())}
           placeholder="SCI"
@@ -106,6 +128,7 @@ function ProgrammeForm({ sessionId, locationId, programme, onDone }: { sessionId
         />
         <ComboboxField
           label="Kind"
+          required
           labelAside={
             <InfoTip label="About programme kinds">
               <ul>
@@ -119,8 +142,8 @@ function ProgrammeForm({ sessionId, locationId, programme, onDone }: { sessionId
           options={PROGRAMME_KINDS.map((k) => ({ value: k, label: k === 'STREAM' ? 'Stream' : 'Flexible combination' }))}
           searchPlaceholder="Search kinds…"
         />
-        <ComboboxField label="From class" value={from} onChange={setFromId} options={classOptions} searchPlaceholder="Search classes…" hint="First class this programme covers." />
-        <ComboboxField label="To class" value={to} onChange={setToId} options={classOptions} searchPlaceholder="Search classes…" hint="Last class this programme covers." />
+        <ComboboxField label="From class" required value={from} onChange={setFromId} options={classOptions} searchPlaceholder="Search classes…" hint="First class this programme covers." />
+        <ComboboxField label="To class" required value={to} onChange={setToId} options={classOptions} searchPlaceholder="Search classes…" hint="Last class this programme covers." />
       </div>
 
       {kind === 'STREAM' && (
@@ -128,7 +151,7 @@ function ProgrammeForm({ sessionId, locationId, programme, onDone }: { sessionId
           <legend className="mb-2 flex items-center gap-1.5 text-sm font-semibold">
             Subjects
             <InfoTip label="About subject requirements">
-              <p>For each subject, choose how it fits this stream:</p>
+              <p>For each subject, choose how it fits this stream. A subject taught in several of these classes is listed once, and your choice applies to all of them.</p>
               <ul>
                 <li><b>Required</b>: every student in the stream studies it.</li>
                 <li><b>Choice</b>: students pick from these. Set how many below.</li>
@@ -138,36 +161,31 @@ function ProgrammeForm({ sessionId, locationId, programme, onDone }: { sessionId
             </InfoTip>
           </legend>
           <ul className="grid gap-2 sm:grid-cols-2">
-            {subjectQueries.flatMap((q, i) =>
-              (q.data ?? [])
-                .filter((o) => o.status === 'ACTIVE' || rules[o.subjectOfferingId])
-                .map((o) => (
-                  <li key={o.subjectOfferingId} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-1.5 text-sm">
-                    <span>
-                      {o.subjectName} <span className="text-muted">({inRange[i]?.displayName})</span>
-                    </span>
-                    <Combobox
-                      aria-label={`Requirement for ${o.subjectName}`}
-                      className="h-8 w-40 rounded-md px-2"
-                      value={rules[o.subjectOfferingId] ?? ''}
-                      onChange={(v) => setRules((cur) => {
-                        const next = { ...cur };
-                        if (v) next[o.subjectOfferingId] = v as ProgrammeRequirement;
-                        else delete next[o.subjectOfferingId];
-                        return next;
-                      })}
-                      options={REQUIREMENT_OPTIONS}
-                      searchPlaceholder="Search…"
-                    />
-                  </li>
-                )),
-            )}
+            {subjectRows.map((row) => {
+              const values = [...new Set(row.offeringIds.map((id) => rules[id] ?? ''))];
+              return (
+                <li key={row.key} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-1.5 text-sm">
+                  <span>
+                    {row.name}
+                    {values.length > 1 && <span className="block text-xs text-muted">Differs by class. A new choice sets all.</span>}
+                  </span>
+                  <Combobox
+                    aria-label={`Requirement for ${row.name}`}
+                    className="h-8 w-40 rounded-md px-2"
+                    value={values.find(Boolean) ?? ''}
+                    onChange={(v) => setRowRule(row.offeringIds, v)}
+                    options={REQUIREMENT_OPTIONS}
+                    searchPlaceholder="Search…"
+                  />
+                </li>
+              );
+            })}
           </ul>
           {subjectQueries.length === 0 && <p className="text-sm text-muted">No classes in this range at this location yet.</p>}
           {choiceCount > 0 && (
             <div className="mt-3 flex gap-3">
-              <TextField containerClassName="w-32" label="Choose at least" type="number" min={0} value={choice.min} onChange={(e) => setChoice({ ...choice, min: e.target.value })} />
-              <TextField containerClassName="w-32" label="Choose at most" type="number" min={0} max={choiceCount} value={choice.max} onChange={(e) => setChoice({ ...choice, max: e.target.value })} />
+              <TextField containerClassName="w-32" label="Choose at least" required type="number" min={0} value={choice.min} onChange={(e) => setChoice({ ...choice, min: e.target.value })} />
+              <TextField containerClassName="w-32" label="Choose at most" required type="number" min={0} max={choiceCount} value={choice.max} onChange={(e) => setChoice({ ...choice, max: e.target.value })} />
             </div>
           )}
         </fieldset>
@@ -210,7 +228,7 @@ function ProgrammeForm({ sessionId, locationId, programme, onDone }: { sessionId
                 <p><b>1.</b> Give it a name and short code, e.g. Science / SCI.</p>
                 <p><b>2.</b> Choose the kind: a fixed stream, or a flexible combination.</p>
                 <p><b>3.</b> Pick the classes it covers, usually Class 11 to Class 12.</p>
-                <p><b>4.</b> For a stream, mark each subject as Required, Choice or Optional.</p>
+                <p><b>4.</b> For a stream, mark each subject as Required, Choice or Optional. A subject taught in more than one class is listed once.</p>
               </>
             }
           />
@@ -274,7 +292,8 @@ export function ProgrammesTab({ sessionId, locationId, readOnly, status }: TabPr
               ) : (
                 <dl className="mt-3 space-y-1.5 text-sm">
                   {REQUIREMENTS.map((r) => {
-                    const items = p.subjectRules.filter((s) => s.requirement === r);
+                    // The programme keeps one rule per class; show each subject once.
+                    const items = [...new Map(p.subjectRules.filter((s) => s.requirement === r).map((s) => [s.subjectId, s])).values()];
                     if (items.length === 0) return null;
                     return (
                       <div key={r} className="flex gap-2">

@@ -130,19 +130,19 @@ function BulkDialog({ kind, ids, onClose, onDone }: { kind: Kind; ids: string[];
           {kind === 'type' && <ComboboxField label="New type" required value={typeId} onChange={setTypeId} options={typeOptions} placeholder="Choose…" searchPlaceholder="Search types…" hint="Rooms take this type’s settings. Indoor rooms cannot become outdoor spaces." />}
           {kind === 'capacity' && (
             <>
-              <ComboboxField label="Which number" value={capField} onChange={setCapField} options={CAPACITY_FIELDS} searchPlaceholder="Search…" />
+              <ComboboxField label="Which number" required value={capField} onChange={setCapField} options={CAPACITY_FIELDS} searchPlaceholder="Search…" />
               <TextField label="Number" required inputMode="numeric" value={capText} onChange={(e) => setCapText(e.target.value)} hint="A whole number above zero. Example: 40." />
             </>
           )}
           {kind === 'features' && (
             <>
-              <ComboboxField label="What to do" value={mode} onChange={setMode} options={ADD_REMOVE} searchPlaceholder="Search…" />
+              <ComboboxField label="What to do" required value={mode} onChange={setMode} options={ADD_REMOVE} searchPlaceholder="Search…" />
               <CheckGroup legend="Features" options={SPACE_FEATURES} selected={features} onChange={setFeatures} />
             </>
           )}
           {kind === 'tags' && (
             <>
-              <ComboboxField label="What to do" value={mode} onChange={setMode} options={ADD_REMOVE} searchPlaceholder="Search…" />
+              <ComboboxField label="What to do" required value={mode} onChange={setMode} options={ADD_REMOVE} searchPlaceholder="Search…" />
               <CheckGroup legend="Suitable for" options={SPACE_SUITABILITY_TAGS} selected={tags} onChange={setTags} />
             </>
           )}

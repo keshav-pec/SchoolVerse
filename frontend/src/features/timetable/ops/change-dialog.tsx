@@ -175,7 +175,7 @@ export function OneDayDialog({ planId, locationId, lesson, dayLessons, initial =
       }
     >
       <div className="space-y-3">
-        {!onlyType && <ComboboxField label="What happens" value={type} onChange={(v) => setType(v as OverrideType)} options={TYPES.map((t) => ({ value: t.id, label: t.label }))} searchPlaceholder="Search…" />}
+        {!onlyType && <ComboboxField label="What happens" required value={type} onChange={(v) => setType(v as OverrideType)} options={TYPES.map((t) => ({ value: t.id, label: t.label }))} searchPlaceholder="Search…" />}
         {type === 'SUBSTITUTE_FACULTY' && (
           <>
             {picks.length > 0 && (
@@ -190,7 +190,7 @@ export function OneDayDialog({ planId, locationId, lesson, dayLessons, initial =
               </div>
             )}
             {suggestedTeachers.data?.[0]?.message && <Alert tone="warning">{suggestedTeachers.data[0].message}</Alert>}
-            <ComboboxField label="Teacher" value={teacher} onChange={setTeacher} options={(teachers.data ?? []).map((t) => ({ value: t.employeeId, label: t.fullName, hint: t.employeeCode }))} placeholder="Choose…" searchPlaceholder="Search teachers…" />
+            <ComboboxField label="Teacher" required value={teacher} onChange={setTeacher} options={(teachers.data ?? []).map((t) => ({ value: t.employeeId, label: t.fullName, hint: t.employeeCode }))} placeholder="Choose…" searchPlaceholder="Search teachers…" />
           </>
         )}
         {type === 'ROOM_CHANGE' && (
@@ -206,16 +206,17 @@ export function OneDayDialog({ planId, locationId, lesson, dayLessons, initial =
                 ))}
               </div>
             )}
-            <ComboboxField label="Room" value={room} onChange={setRoom} options={(rooms.data?.items ?? []).map((r) => ({ value: r.spaceId, label: r.spaceName }))} placeholder="Choose…" searchPlaceholder="Search rooms…" />
+            <ComboboxField label="Room" required value={room} onChange={setRoom} options={(rooms.data?.items ?? []).map((r) => ({ value: r.spaceId, label: r.spaceName }))} placeholder="Choose…" searchPlaceholder="Search rooms…" />
           </>
         )}
-        {type === 'SPECIAL_ACTIVITY' && <TextField label="Activity" value={activity} onChange={(e) => setActivity(e.target.value)} hint="Example: Quiz Hour, Sports Practice." />}
+        {type === 'SPECIAL_ACTIVITY' && <TextField label="Activity" required value={activity} onChange={(e) => setActivity(e.target.value)} hint="Example: Quiz Hour, Sports Practice." />}
         {type === 'SUBJECT_CHANGE' && (
-          <ComboboxField label="Subject" value={subject} onChange={setSubject} options={(needs.data?.items ?? []).map((i) => ({ value: i.subjectOfferingId, label: i.subjectName }))} placeholder="Choose…" searchPlaceholder="Search subjects…" />
+          <ComboboxField label="Subject" required value={subject} onChange={setSubject} options={(needs.data?.items ?? []).map((i) => ({ value: i.subjectOfferingId, label: i.subjectName }))} placeholder="Choose…" searchPlaceholder="Search subjects…" />
         )}
         {type === 'COMBINED_CLASS' && (
           <ComboboxField
             label="Join this lesson"
+            required
             value={other}
             onChange={setOther}
             options={dayLessons.filter((l) => l.entryId !== lesson.entryId && (lesson.start === undefined || l.start === undefined || (l.start < (lesson.end ?? 0) && lesson.start < (l.end ?? 0)))).map((l) => ({ value: l.entryId, label: l.label, hint: l.when }))}
@@ -228,7 +229,7 @@ export function OneDayDialog({ planId, locationId, lesson, dayLessons, initial =
         {clash && <ClashNote clash={clash} onPick={take} />}
         {overridable && clash && (
           <div className="space-y-2 rounded-xl border border-line p-3">
-            <TextField label="Allow it anyway: why?" value={allowReason} onChange={(e) => setAllowReason(e.target.value)} hint="Only people with permission can do this. The reason is written down." />
+            <TextField label="Allow it anyway: why?" required value={allowReason} onChange={(e) => setAllowReason(e.target.value)} hint="Only people with permission can do this. The reason is written down." />
             <Button type="button" variant="outline" size="sm" disabled={!allowReason.trim() || busy} onClick={() => void save({ rule: clash.blockers[0]!.rule, reason: allowReason.trim() })}>
               Allow Anyway
             </Button>

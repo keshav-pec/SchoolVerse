@@ -67,7 +67,7 @@ function ManualEntry({ onClose }: { onClose: () => void }) {
         </div>
         {lines.map((l, i) => (
           <div key={i} className="grid items-end gap-2 sm:grid-cols-[1fr_140px_140px_40px]">
-            <ComboboxField label="Account" value={l.accountId} onChange={(v) => setLines(lines.map((x, j) => (j === i ? { ...x, accountId: v } : x)))} placeholder="Choose…" searchPlaceholder="Search accounts…" options={accounts} />
+            <ComboboxField label="Account" required value={l.accountId} onChange={(v) => setLines(lines.map((x, j) => (j === i ? { ...x, accountId: v } : x)))} placeholder="Choose…" searchPlaceholder="Search accounts…" options={accounts} />
             <MoneyField label="Debit" value={l.debit} onChange={(v) => setLines(lines.map((x, j) => (j === i ? { ...x, debit: v } : x)))} />
             <MoneyField label="Credit" value={l.credit} onChange={(v) => setLines(lines.map((x, j) => (j === i ? { ...x, credit: v } : x)))} />
             <Button size="icon-sm" variant="ghost" disabled={lines.length <= 2} onClick={() => setLines(lines.filter((_, j) => j !== i))} aria-label={`Remove line ${i + 1}`}>

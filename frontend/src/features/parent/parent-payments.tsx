@@ -73,6 +73,7 @@ export function ReportPayment({ kids }: { kids: ParentFeeSummaryDTO['children'] 
           {kids.length > 1 && (
             <ComboboxField
               label="For which child?"
+              required
               value={studentId}
               onChange={(v) => {
                 setStudentId(v);
@@ -87,6 +88,7 @@ export function ReportPayment({ kids }: { kids: ParentFeeSummaryDTO['children'] 
             <TextField label="Date you paid" type="date" required value={paidOn} max={todayLocal()} onChange={(e) => setPaidOn(e.target.value)} />
             <ComboboxField
               label="How did you pay?"
+              required
               value={method}
               onChange={setMethod}
               searchPlaceholder="Search…"

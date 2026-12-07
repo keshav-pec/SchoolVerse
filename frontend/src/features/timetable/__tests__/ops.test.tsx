@@ -275,7 +275,7 @@ describe('Review And Publish (TT-34 to 37)', () => {
     expect(publish).toBeDisabled();
     await user.click(screen.getByLabelText(/I know 2 periods are not placed and there are 6 warnings/));
     expect(publish).toBeEnabled();
-    fireEvent.change(screen.getByLabelText('Starts on'), { target: { value: '2099-01-01' } });
+    fireEvent.change(screen.getByLabelText(/^starts on/i), { target: { value: '2099-01-01' } });
     expect(await screen.findByTestId('starts-note')).toHaveTextContent('The current timetable runs until');
     await user.click(publish);
     await waitFor(() => expect(mock.callsTo('/publish', 'POST')).toHaveLength(1));

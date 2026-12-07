@@ -89,6 +89,7 @@ export function MoveTo({ cell, grid, open, onClose }: { cell: GridCellDTO; grid:
       <div className="grid gap-3 sm:grid-cols-2">
         <ComboboxField
           label="Day"
+          required
           value={day}
           onChange={(v) => {
             setDay(v as Weekday);
@@ -98,7 +99,7 @@ export function MoveTo({ cell, grid, open, onClose }: { cell: GridCellDTO; grid:
           options={grid.days.map((d) => ({ value: d.weekday, label: d.label }))}
           searchPlaceholder="Search days…"
         />
-        <ComboboxField label="Period" value={periodId} onChange={setPeriodId} options={periods.map((p) => ({ value: p.periodId, label: p.periodName, hint: `${p.start}–${p.end}` }))} searchPlaceholder="Search periods…" />
+        <ComboboxField label="Period" required value={periodId} onChange={setPeriodId} options={periods.map((p) => ({ value: p.periodId, label: p.periodName, hint: `${p.start}–${p.end}` }))} searchPlaceholder="Search periods…" />
       </div>
     </Modal>
   );

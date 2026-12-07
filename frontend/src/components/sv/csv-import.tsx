@@ -31,7 +31,7 @@ export function CsvFileField({ id, hint, onFile }: { id: string; hint: ReactNode
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className="text-sm font-semibold">
-        CSV file
+        CSV file<span aria-hidden="true" className="ml-0.5 text-danger">*</span>
       </label>
       <input
         id={id}

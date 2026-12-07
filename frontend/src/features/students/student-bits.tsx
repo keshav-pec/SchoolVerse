@@ -5,7 +5,7 @@ import {
   type StudentStatus,
 } from '@shared';
 import { CircleCheck, CircleSlash, DoorOpen, FilePen, GraduationCap, Hourglass, PauseCircle } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { Badge, StatusIcon } from '@/components/ui/badge';
 
 type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'brand';
 const META: Record<StudentStatus, { tone: Tone; Icon: ComponentType<{ 'aria-hidden'?: boolean }> }> = {
@@ -28,6 +28,12 @@ export function StudentStatusPill({ status }: { status: StudentStatus }) {
       {STUDENT_STATUS_LABELS[status]}
     </Badge>
   );
+}
+
+/** Icon-only status for the grid cards; the word stays as its accessible name and hover hint. */
+export function StudentStatusIcon({ status }: { status: StudentStatus }) {
+  const { tone, Icon } = META[status];
+  return <StatusIcon tone={tone} label={STUDENT_STATUS_LABELS[status]} icon={<Icon aria-hidden />} data-status={status} />;
 }
 
 /** "VIII-A · Roll 17", or what is still missing. */

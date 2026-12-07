@@ -297,6 +297,10 @@ test.describe('lifecycle and parents', () => {
     await page.goto('/my-students');
     await expect(page.getByRole('heading', { name: /my students/i, level: 1 })).toBeVisible();
     await expect(page.getByText(/\b8-[A-C]\b/).first()).toBeVisible();
+    // Photo cards by default; List shows the same students in columns.
+    await expect(page.getByRole('list', { name: 'My students' }).getByRole('listitem').first()).toBeVisible();
+    await page.getByRole('group', { name: 'Show as' }).getByRole('button', { name: 'List' }).click();
+    await expect(page.getByRole('table', { name: 'My students' }).getByRole('columnheader', { name: 'Subjects you teach' })).toBeVisible();
     await page.goto(`/students/${outside}`);
     await expect(page.getByRole('heading', { name: 'Not found' })).toBeVisible();
   });
@@ -454,6 +458,11 @@ test.describe('visual', () => {
       await expect(page.getByLabel('Student summary')).toBeVisible();
       await noOverflow('list');
       await shot('list');
+      await page.getByRole('group', { name: 'Show as' }).getByRole('button', { name: 'Grid' }).click();
+      await expect(page.getByRole('list', { name: 'Students' }).getByRole('listitem').first()).toBeVisible();
+      await noOverflow('grid');
+      await shot('grid');
+      await page.getByRole('group', { name: 'Show as' }).getByRole('button', { name: 'List' }).click();
 
       await page.getByRole('button', { name: /^add student$/i }).click();
       await expect(page.getByRole('dialog', { name: /add student/i })).toBeVisible();

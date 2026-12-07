@@ -10,15 +10,15 @@ import { StudentContextProvider, useStudentContext } from './context';
 /** "2026-27 · Mohali Campus": pick the year and campus once. Every Students screen follows it. */
 export function ContextBar({ extra }: { extra?: ReactNode }) {
   const ctx = useStudentContext();
-  if (ctx.loading) return <Skeleton className="mb-4 h-11 rounded-xl" />;
+  if (ctx.loading) return <Skeleton className="mb-3 h-10 rounded-xl" />;
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-white px-3 py-2" role="group" aria-label="School year and campus">
+    <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-white px-3 py-1" role="group" aria-label="School year and campus">
       <span className="flex items-center gap-2 text-sm font-semibold text-ink">
         <CalendarDays className="size-4 text-brand" aria-hidden="true" />
         <span className="sr-only">School year</span>
         <Combobox
           aria-label="School year"
-          className="h-9 w-40"
+          className="h-8 w-40"
           value={ctx.sessionId ?? ''}
           onChange={ctx.setSessionId}
           options={ctx.sessions.map((s) => ({ value: s.academicSessionId, label: s.code || s.name, hint: s.isCurrent ? 'Current' : undefined }))}
@@ -31,7 +31,7 @@ export function ContextBar({ extra }: { extra?: ReactNode }) {
         <span className="sr-only">Campus</span>
         <Combobox
           aria-label="Campus"
-          className="h-9 w-52"
+          className="h-8 w-52"
           value={ctx.locationId ?? ''}
           onChange={ctx.setLocationId}
           options={ctx.locations.map((l) => ({ value: l.locationId, label: l.displayName, hint: l.locationCode }))}

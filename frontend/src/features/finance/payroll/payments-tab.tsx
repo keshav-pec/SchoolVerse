@@ -167,7 +167,7 @@ function RunPayments({ run }: { run: PayrollRunDTO }) {
       {run.payoutStatus !== 'PAID' && (
         <Can permission="payroll:disbursement:manage">
           <div className="flex flex-wrap items-end gap-2 rounded-xl border border-dashed border-line p-3">
-            <ComboboxField label="Pay from" value={chosen} onChange={setBankId} placeholder="Choose…" searchPlaceholder="Search accounts…" options={(banks.data ?? []).filter((b) => b.status === 'ACTIVE').map((b) => ({ value: b.bankAccountId, label: b.label, hint: b.accountNumberMasked }))} containerClassName="w-72" />
+            <ComboboxField label="Pay from" required value={chosen} onChange={setBankId} placeholder="Choose…" searchPlaceholder="Search accounts…" options={(banks.data ?? []).filter((b) => b.status === 'ACTIVE').map((b) => ({ value: b.bankAccountId, label: b.label, hint: b.accountNumberMasked }))} containerClassName="w-72" />
             <Button disabled={!chosen} loading={build.isPending} loadingText="Making…" onClick={() => build.mutate(chosen)}>
               Create Payment Batch
             </Button>
@@ -197,8 +197,8 @@ function FullFinalCard() {
         <HelpHeading title="Full & final settlement" help={<p>For someone who has left: last salary, leave encashment, bonus and gratuity, less any advance still owed. Steps: Prepare, Review, Approve, Statement, Pay, Verify.</p>} />
       </CardHeader>
       <div className="grid gap-3 sm:grid-cols-3">
-        <ComboboxField label="Who has left?" value={employeeId} onChange={setEmployeeId} placeholder="Choose…" searchPlaceholder="Search people…" options={[...new Map((comp.data ?? []).map((c) => [c.employeeId, { value: c.employeeId, label: c.employeeName, hint: c.employeeCode }])).values()]} />
-        <TextField label="Last working day" type="date" value={lastDay} onChange={(e) => setLastDay(e.target.value)} />
+        <ComboboxField label="Who has left?" required value={employeeId} onChange={setEmployeeId} placeholder="Choose…" searchPlaceholder="Search people…" options={[...new Map((comp.data ?? []).map((c) => [c.employeeId, { value: c.employeeId, label: c.employeeName, hint: c.employeeCode }])).values()]} />
+        <TextField label="Last working day" required type="date" value={lastDay} onChange={(e) => setLastDay(e.target.value)} />
         <TextField label="Leave days to pay" type="number" min={0} value={leaveDays} onChange={(e) => setLeaveDays(e.target.value)} />
         <MoneyField label="Pay per leave day" value={leaveRate} onChange={setLeaveRate} />
         <MoneyField label="Bonus" value={bonus} onChange={setBonus} hint="Optional." />

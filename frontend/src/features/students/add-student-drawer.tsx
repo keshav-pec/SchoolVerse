@@ -513,7 +513,7 @@ function AddStudentForm({ onClose, presetParent }: { onClose: () => void; preset
                 searchPlaceholder="Search…"
               />
               {form.rollMode === 'TYPED' && (
-                <TextField label="Roll number to use" value={form.rollNumber} error={errors.rollNumber} onChange={(e) => set('rollNumber', e.target.value)} />
+                <TextField label="Roll number to use" required value={form.rollNumber} error={errors.rollNumber} onChange={(e) => set('rollNumber', e.target.value)} />
               )}
             </div>
           )}

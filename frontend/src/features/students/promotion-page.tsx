@@ -170,7 +170,7 @@ export function PromotionPage() {
           <ArrowRight className="size-4 text-muted" aria-hidden="true" />
         </div>
         <label htmlFor="promotion-to-year" className="text-sm font-semibold text-ink">
-          To school year
+          To school year<span aria-hidden="true" className="ml-0.5 text-danger">*</span>
         </label>
         <div className="w-48">
           <Combobox

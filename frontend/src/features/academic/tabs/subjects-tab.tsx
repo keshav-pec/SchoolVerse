@@ -248,6 +248,7 @@ function Offerings({ classOfferingId, sessionId, locationId, readOnly, draft, on
             <ComboboxField
               containerClassName="w-52"
               label="Offering type"
+              required
               labelAside={<InfoTip label="About offering types"><OfferingTypeHelp /></InfoTip>}
               value={type}
               onChange={(v) => setType(v as SubjectOfferingType)}

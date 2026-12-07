@@ -19,7 +19,7 @@ import { assignmentStatus, latest, todayFor } from '../staff/status';
 import { recordStudentAudit } from './audit';
 import { assertStudentWritable, loadEnrollment, loadStudent } from './guards';
 import { dayBefore, endPatch } from './rows';
-import { checkSubjectSelection, UNDECIDED_CODES, type CheckGroup, type CheckOffering, type CheckProgramme, type SubjectCheckInput } from './rules';
+import { checkSubjectSelection, rulesForClass, UNDECIDED_CODES, type CheckGroup, type CheckOffering, type CheckProgramme, type SubjectCheckInput } from './rules';
 import { StudentSubjectEnrollment, type StudentEnrollmentDoc, type StudentSubjectEnrollmentDoc } from './student.models';
 
 /** SPM-17 to SPM-19 — a student's subjects inside one enrollment, checked against the Module 2 rules. */
@@ -326,9 +326,10 @@ export async function previewProgramme(ctx: ServiceContext, enrollment: StudentE
   let noLongerValid: string[] = [];
   let added: string[] = [];
   if (programme && programme.kind === 'STREAM') {
-    const inRules = new Set(programme.subjectRules.map((r) => r.subjectOfferingId));
+    const classRules = rulesForClass(programme, rules.check.offerings).subjectRules;
+    const inRules = new Set(classRules.map((r) => r.subjectOfferingId));
     noLongerValid = current.filter((id) => !mandatory.includes(id) && !inRules.has(id));
-    added = programme.subjectRules.filter((r) => r.requirement === 'REQUIRED' && !current.includes(r.subjectOfferingId)).map((r) => r.subjectOfferingId);
+    added = classRules.filter((r) => r.requirement === 'REQUIRED' && !current.includes(r.subjectOfferingId)).map((r) => r.subjectOfferingId);
   }
   const kept = current.filter((id) => !noLongerValid.includes(id));
   const after = checkSubjectSelection({ ...rules.check, programme, selected: [...kept, ...added], addMandatory: true });

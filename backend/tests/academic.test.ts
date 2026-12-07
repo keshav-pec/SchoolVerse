@@ -845,7 +845,11 @@ async function class6() {
   const o = { ...core, ...languages } as Record<string, string>;
   const group = async (body: Record<string, unknown>) => (await t.agent.post(`${url}/choice-groups`).send(body).expect(201)).body.data as ChoiceGroupDTO;
   const post = (path: string, body: Record<string, unknown>) => t.agent.post(`${url}/${path}`).send(body);
-  return { ...t, more, url, classOfferingId: g!.classOfferingId, o, group, post };
+  /** Mandatory subjects cannot join a choice group, so tests that group them first make them something else. */
+  const setType = async (offeringType: string, ...codes: string[]) => {
+    for (const code of codes) await t.agent.patch(`${API}/subject-offerings/${o[code]}`).send({ offeringType }).expect(200);
+  };
+  return { ...t, more, url, classOfferingId: g!.classOfferingId, o, group, post, setType };
 }
 
 const validate = async (t: DraftSession) => (await t.agent.post(`${t.sessionUrl}/validate`).expect(200)).body.data as ValidationResultDTO;
@@ -854,6 +858,8 @@ const find = (r: ValidationResultDTO, code: string) => r.issues.filter((i) => i.
 describe('subject choice groups (AS-08)', () => {
   it('QA 9: a language group is just data — Core, Language 1 (choose one of Punjabi / Hindi / Urdu), Language 2', async () => {
     const t = await class6();
+    await t.setType('ELECTIVE', 'MATH', 'SCI');
+    await t.setType('LANGUAGE', 'ENG');
     const core = await t.group({ name: 'Core', ruleType: 'REQUIRED_ALL', subjectOfferingIds: [t.o.MATH!, t.o.SCI!] });
     const lang1 = await t.group({ name: 'Language 1', ruleType: 'CHOOSE_ONE', subjectOfferingIds: [t.o.PUN!, t.o.HIN!, t.o.URD!] });
     const lang2 = await t.group({ name: 'Language 2', ruleType: 'REQUIRED_ALL', subjectOfferingIds: [t.o.ENG!] });
@@ -876,6 +882,7 @@ describe('subject choice groups (AS-08)', () => {
 
   it('QA 10: CHOOSE_ONE and CHOOSE_N take their numbers from the rule type; bad numbers are refused', async () => {
     const t = await class6();
+    await t.setType('ELECTIVE', 'MATH', 'SCI', 'ENG');
     const two = [t.o.PUN!, t.o.HIN!, t.o.URD!];
 
     const chooseN = await t.group({ name: 'Electives', ruleType: 'CHOOSE_N', min: 1, max: 2, subjectOfferingIds: two });
@@ -927,6 +934,21 @@ describe('subject choice groups (AS-08)', () => {
     expect(groups.map((g) => [g.name, g.subjects.map((s) => s.subjectCode)])).toEqual([[group.name, ['HIN']]]);
     expect(groups.some((g) => g.choiceGroupId === solo.choiceGroupId)).toBe(false);
     expect((await t.agent.get(`${t.url}/constraints`).expect(200)).body.data).toEqual([]);
+  });
+
+  it('a mandatory subject cannot be part of a choice rule, on add or on edit', async () => {
+    const t = await class6();
+    const refused = expectError(await t.post('choice-groups', { name: 'Mixed', ruleType: 'CHOOSE_ONE', subjectOfferingIds: [t.o.MATH!, t.o.HIN!, t.o.SCI!] }), 400, 'MANDATORY_IN_CHOICE_GROUP');
+    expect(refused.message).toBe('Mathematics, Science are mandatory subjects. Mandatory subjects cannot be part of a choice rule.');
+    expect(refused.details.subjectOfferingIds).toEqual([t.o.MATH, t.o.SCI]);
+    expect(refused.details.fields.subjectOfferingIds).toContain('Mathematics, Science');
+    expect(await SubjectChoiceGroup.countDocuments({ tenantId: t.tenantId })).toBe(0);
+    // "Take all" is no exception.
+    expectError(await t.post('choice-groups', { name: 'Core', ruleType: 'REQUIRED_ALL', subjectOfferingIds: [t.o.ENG!] }), 400, 'MANDATORY_IN_CHOICE_GROUP');
+
+    const languages = await t.group({ name: 'Languages', ruleType: 'CHOOSE_ONE', subjectOfferingIds: [t.o.HIN!, t.o.PUN!] });
+    const edit = expectError(await t.agent.patch(`${API}/choice-groups/${languages.choiceGroupId}`).send({ subjectOfferingIds: [t.o.HIN!, t.o.ENG!] }), 400, 'MANDATORY_IN_CHOICE_GROUP');
+    expect(edit.message).toBe('English is a mandatory subject. Mandatory subjects cannot be part of a choice rule.');
   });
 
   it('groups are hard-deleted only in DRAFT', async () => {
@@ -998,7 +1020,10 @@ describe('impossible rules are detected (AS-14)', () => {
     await t.group({ name: 'Compulsory languages', ruleType: 'REQUIRED_ALL', subjectOfferingIds: [t.o.PUN!, t.o.URD!] });
     await t.post('constraints', { type: 'EXCLUDES', subjectOfferingId: t.o.PUN!, otherSubjectOfferingId: t.o.URD! }).expect(201);
     await t.post('constraints', { type: 'REQUIRES', subjectOfferingId: t.o.HIN!, otherSubjectOfferingId: t.o.ENG! }).expect(201);
+    // Grouped while elective, then made mandatory afterwards: saving refuses this, so only the check can catch it.
+    await t.setType('ELECTIVE', 'MATH', 'SCI');
     await t.group({ name: 'Core extras', ruleType: 'OPTIONAL', max: 1, subjectOfferingIds: [t.o.MATH!, t.o.SCI!] });
+    await t.setType('MANDATORY', 'MATH', 'SCI');
     await t.agent.patch(`${API}/subject-offerings/${t.o.ENG}`).send({ status: 'INACTIVE' }).expect(200);
 
     const result = await validate(t);
@@ -1155,6 +1180,18 @@ describe('programmes and flexible combinations (AS-10, AS-11)', () => {
     // A range that includes both classes accepts a Class 12 subject too.
     await stream([rule(s.o11.ENG), rule(s.o12.PHY)]).expect(201);
     expectError(await stream([rule(s.o11.ENG)]), 409, 'PROGRAMME_CODE_TAKEN');
+  });
+
+  it('a subject taught in two classes of the range counts as one choice', async () => {
+    const s = await senior();
+    const choices = [
+      { subjectOfferingId: s.o11.PHY, requirement: 'CHOICE' },
+      { subjectOfferingId: s.o12.PHY, requirement: 'CHOICE' },
+      { subjectOfferingId: s.o11.MATH, requirement: 'CHOICE' },
+    ];
+    // Physics (XI and XII) and Maths are two subjects to choose from, not three.
+    expect(expectError(await s.create({ name: 'S', code: 'X2', kind: 'STREAM', subjectRules: choices, choiceMin: 1, choiceMax: 3 }), 400, 'VALIDATION_FAILED').details.fields.choiceMax).toMatch(/only 2 subjects/i);
+    await s.create({ name: 'S', code: 'X2', kind: 'STREAM', subjectRules: choices, choiceMin: 1, choiceMax: 2 }).expect(201);
   });
 
   it('a stream that uses a deactivated subject is caught by validation', async () => {
@@ -1831,8 +1868,8 @@ describe('the PRD §23 demo dataset', () => {
     for (const location of [moh, chd]) expect((await context(location, { classId: classId('G08') })).sections.map((s: { sectionCode: string }) => s.sectionCode)).toEqual(['A', 'B', 'C']);
 
     const g6 = (await context(moh, { classId: classId('G06') })) as AcademicContextDTO;
+    // Mandatory subjects never sit in a choice group, so there is no "Core" group.
     expect(g6.choiceGroups.map((g) => `${g.name}: ${g.summary}`)).toEqual([
-      'Core: Take all of Mathematics, Science, Social Science, Physical Education',
       'Language 1: Choose 1 of Punjabi, Hindi, Urdu',
       'Language 2: Take all of English',
     ]);

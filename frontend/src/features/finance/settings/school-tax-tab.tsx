@@ -65,7 +65,7 @@ function SchoolForm({ entity, profile }: { entity: LegalEntityDTO; profile: TaxP
       </CardHeader>
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField label="Legal name" required value={name} onChange={(e) => setName(e.target.value)} disabled={!canEdit} maxLength={150} />
-        <ComboboxField label="Kind of organisation" value={legalForm} onChange={(v) => setLegalForm(v as LegalForm)} disabled={!canEdit} options={LEGAL_FORMS.map((f) => ({ value: f, label: FORM_LABELS[f] }))} searchPlaceholder="Search…" />
+        <ComboboxField label="Kind of organisation" required value={legalForm} onChange={(v) => setLegalForm(v as LegalForm)} disabled={!canEdit} options={LEGAL_FORMS.map((f) => ({ value: f, label: FORM_LABELS[f] }))} searchPlaceholder="Search…" />
         <ComboboxField label="State" required value={stateCode} onChange={setStateCode} disabled={!canEdit} placeholder="Choose…" searchPlaceholder="Search states…" options={GST_STATE_OPTIONS} hint="Needed so tax can be worked out." />
         <TextField label="PAN" value={pan} onChange={(e) => setPan(e.target.value)} disabled={!canEdit} placeholder={entity.pan ?? 'ABCDE1234F'} hint={entity.pan ? `Saved as ${entity.pan}. Type a new one only to change it.` : 'Optional.'} maxLength={10} error={fields.pan} />
         <TextareaField containerClassName="sm:col-span-2" label="Address" value={address} onChange={(e) => setAddress(e.target.value)} disabled={!canEdit} hint="Optional. Printed on bills." maxLength={300} />
@@ -189,7 +189,7 @@ function AddTaxCode({ open, onClose }: { open: boolean; onClose: () => void }) {
       <div className="space-y-3">
         <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} hint="Example: GST 12%." maxLength={100} />
         <TextField label="Short code" required value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} hint="Capital letters, numbers or underscores. Example: GST_12." maxLength={24} />
-        <ComboboxField label="Kind" value={category} onChange={(v) => setCategory(v as TaxCategory)} options={TAX_CATEGORIES.map((c) => ({ value: c, label: TAX_CATEGORY_LABELS[c] ?? c }))} searchPlaceholder="Search…" />
+        <ComboboxField label="Kind" required value={category} onChange={(v) => setCategory(v as TaxCategory)} options={TAX_CATEGORIES.map((c) => ({ value: c, label: TAX_CATEGORY_LABELS[c] ?? c }))} searchPlaceholder="Search…" />
         {category === 'TAXABLE' && <TextField label="Tax rate (%)" required value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" hint="Example: 18 for 18%." />}
         <TextField label="HSN / SAC code" value={hsn} onChange={(e) => setHsn(e.target.value)} hint="Optional." maxLength={12} />
         <TextField label="Note" value={note} onChange={(e) => setNote(e.target.value)} hint="Optional." maxLength={200} />

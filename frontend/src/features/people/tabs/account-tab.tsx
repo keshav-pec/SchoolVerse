@@ -201,6 +201,7 @@ function RoleDialog({ user, onClose }: { user: UserDTO; onClose: () => void }) {
     >
       <ComboboxField
         label="Role"
+        required
         value={role}
         onChange={(v) => setRole(v as ProvisionableRole)}
         hint={ROLE_NOTE}

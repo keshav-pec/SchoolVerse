@@ -196,6 +196,7 @@ function BuilderBody({ plan: initial, onClose }: { plan: FeePlanDTO | null; onCl
             </div>
             <ComboboxField
               label="Which students?"
+              required
               value={studentType}
               onChange={(v) => setStudentType(v as FeeStudentType)}
               options={STUDENT_TYPES.map((t) => ({ value: t, label: t === 'ALL' ? 'All students' : t === 'NEW' ? 'New students only' : 'Existing students only' }))}
@@ -237,6 +238,7 @@ function BuilderBody({ plan: initial, onClose }: { plan: FeePlanDTO | null; onCl
                 <MoneyField label="Amount" required value={r.amount} onChange={(v) => setRows(rows.map((x) => (x.key === r.key ? { ...x, amount: v } : x)))} />
                 <ComboboxField
                   label="How often"
+                  required
                   value={r.frequency}
                   onChange={(v) => setRows(rows.map((x) => (x.key === r.key ? { ...x, frequency: v as FeeFrequency } : x)))}
                   options={FEE_FREQUENCIES.map((f) => ({ value: f, label: FREQUENCY_LABELS[f] ?? f }))}
@@ -244,13 +246,14 @@ function BuilderBody({ plan: initial, onClose }: { plan: FeePlanDTO | null; onCl
                 />
                 <ComboboxField
                   label="If a student joins part-way"
+                  required
                   value={r.proration}
                   onChange={(v) => setRows(rows.map((x) => (x.key === r.key ? { ...x, proration: v as ProrationMethod } : x)))}
                   options={PRORATION_METHODS.map((m) => ({ value: m, label: PRORATION_LABELS[m] ?? m }))}
                   searchPlaceholder="Search…"
                 />
-                <TextField label="Due on day" type="number" min={1} max={28} value={r.dueDay} onChange={(e) => setRows(rows.map((x) => (x.key === r.key ? { ...x, dueDay: e.target.value } : x)))} hint="Day of the month, 1 to 28." />
-                <TextField label="Grace days" type="number" min={0} max={90} value={r.graceDays} onChange={(e) => setRows(rows.map((x) => (x.key === r.key ? { ...x, graceDays: e.target.value } : x)))} hint="Days after the due date before it counts as late." />
+                <TextField label="Due on day" required type="number" min={1} max={28} value={r.dueDay} onChange={(e) => setRows(rows.map((x) => (x.key === r.key ? { ...x, dueDay: e.target.value } : x)))} hint="Day of the month, 1 to 28." />
+                <TextField label="Grace days" required type="number" min={0} max={90} value={r.graceDays} onChange={(e) => setRows(rows.map((x) => (x.key === r.key ? { ...x, graceDays: e.target.value } : x)))} hint="Days after the due date before it counts as late." />
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="flex items-center gap-2 text-sm">

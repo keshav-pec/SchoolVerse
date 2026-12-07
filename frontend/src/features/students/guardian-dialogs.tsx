@@ -253,7 +253,7 @@ export function EditGuardianDialog({ link, onClose }: { link: GuardianLinkDTO; o
       }}
     >
       <div className="space-y-4">
-        <ComboboxField label="Relationship" value={relationship} onChange={setRelationship} options={RELATIONSHIP_TYPES.map((r) => ({ value: r, label: r }))} searchPlaceholder="Search…" />
+        <ComboboxField label="Relationship" required value={relationship} onChange={setRelationship} options={RELATIONSHIP_TYPES.map((r) => ({ value: r, label: r }))} searchPlaceholder="Search…" />
         <FlagsFields flags={flags} onChange={setFlags} />
       </div>
     </ConfirmDialog>

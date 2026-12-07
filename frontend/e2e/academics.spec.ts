@@ -51,6 +51,8 @@ test('admin builds a session end to end: create → classes and sections → sub
   await page.getByRole('tab', { name: /^subjects$/i }).click();
   await page.getByLabel('Mathematics', { exact: true }).check();
   await page.getByLabel('English', { exact: true }).check();
+  // Choice groups take electives only: a mandatory subject is refused there.
+  await chooseOption(page.getByRole('combobox', { name: /^offering type/i }), 'Elective');
   await page.getByRole('button', { name: /add 2 subjects/i }).click();
   await expect(page.getByRole('list', { name: /subject offerings/i })).toContainText('Mathematics');
 
@@ -63,8 +65,8 @@ test('admin builds a session end to end: create → classes and sections → sub
 
   // Terms.
   await page.getByRole('tab', { name: /^terms$/i }).click();
-  await page.getByLabel('Name', { exact: true }).fill('Term 1');
-  await page.getByLabel('Code', { exact: true }).fill('T1');
+  await page.getByLabel(/^Name\*?$/).fill('Term 1');
+  await page.getByLabel(/^Code\*?$/).fill('T1');
   await page.getByLabel('Start date').fill('2028-04-01');
   await page.getByLabel('End date').fill('2028-09-30');
   await page.getByRole('button', { name: /add term/i }).click();
@@ -130,8 +132,8 @@ test('admin gives each section its own subjects, then edits a programme', async 
   await page.getByRole('tab', { name: /^programmes$/i }).click();
   await page.getByRole('button', { name: 'Edit Junior Mix' }).click();
   const edit = page.getByRole('dialog', { name: /edit junior mix/i });
-  await expect(edit.getByLabel('Code', { exact: true })).toBeDisabled();
-  await edit.getByLabel('Name', { exact: true }).fill('Junior Combination');
+  await expect(edit.getByLabel(/^Code\*?$/)).toBeDisabled();
+  await edit.getByLabel(/^Name\*?$/).fill('Junior Combination');
   await edit.getByRole('button', { name: /save changes/i }).click();
   await expect(edit).toHaveCount(0);
   await expect(page.getByRole('list', { name: 'Programmes' })).toContainText('Junior Combination');

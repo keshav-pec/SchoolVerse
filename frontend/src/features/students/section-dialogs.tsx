@@ -102,7 +102,7 @@ export function ChangeSectionDialog({ student, onClose }: { student: StudentAdmi
         {existing && <TextareaField label="Reason" required value={reason} onChange={(e) => setReason(e.target.value)} hint="Example: Parent request, or balancing sections." className="min-h-20" />}
         <div className="grid gap-4 sm:grid-cols-2">
           <ComboboxField label="Roll number" labelAside={<InfoTip label="About the roll number">{ROLL_NUMBER_HELP}</InfoTip>} value={rollMode} onChange={setRollMode} options={ROLL_OPTIONS} searchPlaceholder="Search…" />
-          {rollMode === 'TYPED' && <TextField label="Roll number to use" value={typedRoll} onChange={(e) => setTypedRoll(e.target.value)} />}
+          {rollMode === 'TYPED' && <TextField label="Roll number to use" required value={typedRoll} onChange={(e) => setTypedRoll(e.target.value)} />}
         </div>
       </div>
     </ConfirmDialog>
@@ -133,6 +133,7 @@ export function RollNumberDialog({ assignment, onClose }: { assignment: SectionA
       <div className="space-y-4">
         <ComboboxField
           label="Roll number"
+          required
           value={mode}
           onChange={setMode}
           options={[
@@ -142,7 +143,7 @@ export function RollNumberDialog({ assignment, onClose }: { assignment: SectionA
           ]}
           searchPlaceholder="Search…"
         />
-        {mode === 'TYPED' && <TextField label="Roll number to use" value={typed} onChange={(e) => setTyped(e.target.value)} />}
+        {mode === 'TYPED' && <TextField label="Roll number to use" required value={typed} onChange={(e) => setTyped(e.target.value)} />}
       </div>
     </ConfirmDialog>
   );

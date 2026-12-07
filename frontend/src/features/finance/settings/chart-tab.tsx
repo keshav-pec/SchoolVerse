@@ -148,6 +148,7 @@ function AddAccount({ open, onClose, accounts }: { open: boolean; onClose: () =>
         <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} hint="Example: Sports Fee Income." maxLength={100} />
         <ComboboxField
           label="Kind"
+          required
           value={type}
           onChange={(v) => {
             setType(v as AccountType);

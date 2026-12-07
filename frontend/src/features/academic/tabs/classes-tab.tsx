@@ -180,8 +180,8 @@ function ClassRow({ schoolClass, readOnly, draft, queryKey }: { schoolClass: Cla
             }
           }}
         >
-          <TextField label="Display name" value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} hint="Class VIII, Standard 8…" />
-          <TextField label="Display code" value={form.displayCode} onChange={(e) => setForm({ ...form, displayCode: e.target.value })} hint="Short form used in section names." labelAside={<InfoTip label="About the display code">A short form of the class name. It starts each section’s name: code “8” with section A shows as 8-A.</InfoTip>} />
+          <TextField label="Display name" required value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} hint="Class VIII, Standard 8…" />
+          <TextField label="Display code" required value={form.displayCode} onChange={(e) => setForm({ ...form, displayCode: e.target.value })} hint="Short form used in section names." labelAside={<InfoTip label="About the display code">A short form of the class name. It starts each section’s name: code “8” with section A shows as 8-A.</InfoTip>} />
           <TextField label="Medium" value={form.medium} onChange={(e) => setForm({ ...form, medium: e.target.value })} hint="Teaching language, e.g. English." labelAside={<InfoTip label="About medium">The language this class is taught in, such as English or Hindi. Leave it empty if every class uses the same language.</InfoTip>} />
           <TextField label="Capacity" type="number" min={1} value={form.capacity} onChange={(e) => setForm({ ...form, capacity: e.target.value })} hint="Most students allowed." labelAside={<InfoTip label="About capacity">The most students this class can take across all its sections. Leave it empty if there’s no limit.</InfoTip>} />
           {error && <Alert tone="danger" className="sm:col-span-4">{error}</Alert>}

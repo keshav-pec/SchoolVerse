@@ -63,11 +63,11 @@ function AddGroup({ plan, teachers, onClose }: { plan: TimetablePlanDTO; teacher
     >
       <div className="space-y-3">
         <TextField label="Group name" value={name} onChange={(e) => setName(e.target.value)} placeholder="French – Class 8" required />
-        <ComboboxField label="Kind" value={kind} onChange={(v) => setKind(v as TeachingGroupKind)} options={TEACHING_GROUP_KINDS.map((k) => ({ value: k, label: KIND_LABELS[k] }))} searchPlaceholder="Search kinds…" />
+        <ComboboxField label="Kind" required value={kind} onChange={(v) => setKind(v as TeachingGroupKind)} options={TEACHING_GROUP_KINDS.map((k) => ({ value: k, label: KIND_LABELS[k] }))} searchPlaceholder="Search kinds…" />
         <ComboboxField label="Class" value={classId} onChange={(v) => { setClassId(v); setSubjectId(''); setPool([]); }} options={(classes.data ?? []).map((c) => ({ value: c.classOfferingId, label: c.displayName }))} placeholder="Choose class" searchPlaceholder="Search classes…" required={!activity} />
         {!activity && <ComboboxField label="Subject" value={subjectId} onChange={setSubjectId} options={(subjects.data ?? []).map((s) => ({ value: s.subjectOfferingId, label: s.subjectName, hint: s.offeringType === 'MANDATORY' ? 'Everyone' : 'Choice' }))} placeholder={classId ? 'Choose subject' : 'Choose a class first'} searchPlaceholder="Search subjects…" disabled={!classId} required />}
         <fieldset className="space-y-2">
-          <legend className="text-sm font-semibold">Students come from these sections</legend>
+          <legend className="text-sm font-semibold">Students come from these sections{!activity && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}</legend>
           <div className="flex gap-2">
             <Button variant="outline" size="sm" disabled={!classId} onClick={() => setPool((sections.data ?? []).map((s) => s.sectionOfferingId))}>
               Select All

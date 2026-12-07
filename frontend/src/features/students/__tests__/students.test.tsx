@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Route, Routes } from 'react-router';
 import type { StudentAttentionDTO, StudentSubjectsDTO, AcademicSessionDTO, ImportDTO, MasterLocationDTO, ParentAccessDTO, PromotionReadinessDTO, PromotionRowDTO, TransferCertificateDTO } from '@shared';
 import { RequireStudentAdmin } from '@/routes/guards';
@@ -293,6 +293,7 @@ describe('Change Section and the subject checker (Module 4, Part 2)', () => {
 // ───────────────────────────────────────────────────────────── list, profile, access
 
 describe('Student list and profile (Module 4, Part 2)', () => {
+  afterEach(() => localStorage.clear()); // List / Grid choice
   it('shows the empty state with "Add Your First Student" when there are no students', async () => {
     mockApi('SCHOOL_ADMIN', {
       ...schoolHandlers(),
@@ -334,6 +335,31 @@ describe('Student list and profile (Module 4, Part 2)', () => {
     const items = within(strip).getAllByText(/attention|active students|new this year/i);
     expect(items[0]).toHaveTextContent(/need attention/i);
     expect(within(strip).getAllByRole('link')[0]).toHaveAttribute('href', '/students/attention');
+  });
+
+  it('Grid shows a photo card per student with class, parent and status, and the card opens the student', async () => {
+    const user = userEvent.setup();
+    mockApi('SCHOOL_ADMIN', {
+      ...schoolHandlers(),
+      [`GET ${API}/students`]: { data: { items: [directoryRow()], page: 1, pageSize: 20, total: 1 } },
+      [`GET ${API}/students/attention`]: { data: { counts: { activeStudents: 1, newThisYear: 0, needsAttention: 0, followUp: 0, portalActivationPercent: null, withdrawalsThisYear: 0 }, groups: [] } },
+    });
+    renderWithApp(
+      <Ready>
+        <StudentContextProvider>
+          <StudentsPage />
+        </StudentContextProvider>
+      </Ready>,
+      { route: '/students' },
+    );
+    expect(await screen.findByRole('table', { name: 'Students' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Grid' }));
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    const card = within(screen.getByRole('list', { name: 'Students' })).getByRole('listitem');
+    expect(within(card).getByRole('link', { name: 'Riya Sharma' })).toHaveAttribute('href', `/students/${STUDENT_ID}`);
+    expect(card).toHaveTextContent(/viii-a · roll 17/i);
+    expect(card).toHaveTextContent('Parent: Priya Sharma');
+    expect(within(card).getByRole('img', { name: 'Active' })).toHaveAttribute('data-status', 'ACTIVE');
   });
 
   it('the profile says what is still to do, with a Fix button; a missing section also turns Roll Number off with its reason', async () => {
@@ -416,6 +442,7 @@ describe('Student list and profile (Module 4, Part 2)', () => {
 });
 
 describe('Faculty access (Module 4, Part 2)', () => {
+  afterEach(() => localStorage.clear()); // List / Grid choice
   const facultyStudent = {
     studentId: STUDENT_ID,
     admissionNumber: 'GPS/2026/00001',
@@ -480,6 +507,25 @@ describe('Faculty access (Module 4, Part 2)', () => {
     expect(await screen.findByText('Riya Sharma')).toBeInTheDocument();
     expect(screen.getByText('Maths')).toBeInTheDocument();
     expect(screen.getByText(/viii-a · roll 17/i)).toBeInTheDocument();
+  });
+
+  it('My Students starts as photo cards; List shows admission no., class and subjects in columns', async () => {
+    const user = userEvent.setup();
+    mockApi('FACULTY', { [`GET ${API}/students`]: { data: { items: [facultyStudent], page: 1, pageSize: 24, total: 1 } } });
+    renderWithApp(
+      <Ready>
+        <MyStudentsPage />
+      </Ready>,
+    );
+    const card = within(await screen.findByRole('list', { name: 'My students' })).getByRole('listitem');
+    expect(within(card).getByRole('link', { name: 'Riya Sharma' })).toHaveAttribute('href', `/students/${STUDENT_ID}`);
+    expect(screen.getByRole('button', { name: 'Grid' })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(screen.getByRole('button', { name: 'List' }));
+    const row = within(screen.getByRole('table', { name: 'My students' })).getByRole('row', { name: /riya sharma/i });
+    expect(row).toHaveTextContent('GPS/2026/00001');
+    expect(row).toHaveTextContent(/viii-a · roll 17/i);
+    expect(row).toHaveTextContent('Maths');
   });
 });
 

@@ -17,7 +17,7 @@ import {
   UserCheck,
   UserX,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { Badge, StatusIcon } from '@/components/ui/badge';
 
 type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'brand';
 type Meta = { label: string; tone: Tone; Icon: ComponentType<{ 'aria-hidden'?: boolean }> };
@@ -54,6 +54,12 @@ export function EmployeeStatusPill({ status }: { status: EmployeeStatus }) {
       {label}
     </Badge>
   );
+}
+
+/** Icon-only status for the grid cards; the word stays as its accessible name and hover hint. */
+export function EmployeeStatusIcon({ status }: { status: EmployeeStatus }) {
+  const { label, tone, Icon } = EMPLOYEE_META[status];
+  return <StatusIcon tone={tone} label={label} icon={<Icon aria-hidden />} data-status={status} />;
 }
 
 export function AssignmentStatusChip({ status }: { status: AssignmentStatus }) {

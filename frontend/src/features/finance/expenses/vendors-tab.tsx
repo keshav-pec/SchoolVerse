@@ -178,7 +178,7 @@ function PayDialog({ vendor, onClose }: { vendor: VendorDTO; onClose: () => void
         <div className="grid gap-3 sm:grid-cols-3">
           <ComboboxField label="Paid from" required value={bankId} onChange={setBankId} placeholder="Choose…" searchPlaceholder="Search accounts…" options={(banks.data ?? []).filter((b) => b.status === 'ACTIVE').map((b) => ({ value: b.bankAccountId, label: b.label, hint: b.accountNumberMasked }))} />
           <TextField label="Bank reference" required value={reference} onChange={(e) => setReference(e.target.value)} maxLength={60} />
-          <TextField label="Paid on" type="date" value={paidOn} max={todayLocal()} onChange={(e) => setPaidOn(e.target.value)} />
+          <TextField label="Paid on" required type="date" value={paidOn} max={todayLocal()} onChange={(e) => setPaidOn(e.target.value)} />
         </div>
         {pay.error && <ErrorBanner error={pay.error} />}
       </div>

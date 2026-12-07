@@ -75,6 +75,7 @@ export function DocumentsTab({ student, readOnly }: { student: StudentAdminProfi
                 typeField={
                   <ComboboxField
                     label="Type"
+                    required
                     value={type}
                     onChange={(v) => setType(v as StudentDocumentType)}
                     options={STUDENT_DOCUMENT_TYPES.map((t) => ({ value: t, label: STUDENT_DOCUMENT_TYPE_LABELS[t], hint: completeness?.missing.some((m) => m.documentType === t) ? 'Missing' : undefined }))}

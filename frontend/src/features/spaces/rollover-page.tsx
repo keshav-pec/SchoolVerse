@@ -161,8 +161,8 @@ export function RolloverPage() {
         <div className="space-y-4">
           <Card className="p-4 sm:p-5">
             <div className="grid gap-3 sm:grid-cols-2">
-              <ComboboxField label="From" value={fromId} onChange={(v) => set('from', v)} options={sessionOptions} searchPlaceholder="Search years…" placeholder="Choose…" />
-              <ComboboxField label="To" value={toId} onChange={(v) => set('to', v)} options={toOptions} searchPlaceholder="Search years…" placeholder="Choose…" />
+              <ComboboxField label="From" required value={fromId} onChange={(v) => set('from', v)} options={sessionOptions} searchPlaceholder="Search years…" placeholder="Choose…" />
+              <ComboboxField label="To" required value={toId} onChange={(v) => set('to', v)} options={toOptions} searchPlaceholder="Search years…" placeholder="Choose…" />
             </div>
             <p className="mt-3 flex items-center gap-2 text-[13px] text-muted">
               <Info className="size-4 shrink-0 text-brand" aria-hidden="true" /> {ROLLOVER_NOTE} Campus: {ctx.location?.displayName}.

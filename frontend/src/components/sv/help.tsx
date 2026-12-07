@@ -11,14 +11,14 @@ import { cn } from '@/lib/utils';
  */
 export function TabIntro({ title, need, children, className }: { title: string; need?: 'required' | 'optional'; children: ReactNode; className?: string }) {
   return (
-    <aside aria-label={`About ${title}`} className={cn('flex gap-3 rounded-xl border border-brand/15 bg-brand-soft/60 px-4 py-3 text-sm', className)}>
+    <aside aria-label={`About ${title}`} className={cn('flex gap-2.5 rounded-xl border border-brand/15 bg-brand-soft/60 px-3.5 py-2 text-sm', className)}>
       <Lightbulb className="mt-0.5 size-[18px] shrink-0 text-brand" aria-hidden="true" />
-      <div className="min-w-0 space-y-1">
+      <div className="min-w-0 space-y-0.5">
         <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
           {title}
           {need && <Badge tone={need === 'required' ? 'brand' : 'neutral'}>{need === 'required' ? 'Required' : 'Optional'}</Badge>}
         </p>
-        <div className="space-y-1 text-ink/80">{children}</div>
+        <div className="space-y-0.5 text-ink/80">{children}</div>
       </div>
     </aside>
   );

@@ -23,11 +23,12 @@ import { Combobox } from '@/components/ui/combobox';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Avatar } from '@/components/ui/avatar';
 import { Can } from '@/components/sv/can';
-import { EmployeeStatusPill } from '@/components/sv/employee-status';
+import { EmployeeStatusIcon, EmployeeStatusPill } from '@/components/sv/employee-status';
 import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
 import { PageHeader } from '@/components/sv/page-header';
 import { Pager } from '@/components/sv/pager';
+import { PeopleGrid, PeopleGridSkeleton, PersonTile, useViewMode, ViewToggle } from '@/components/sv/people-grid';
 import { useListParams } from '@/hooks/use-list-params';
 import { cn } from '@/lib/utils';
 import { useActiveLocations } from '../academic/api';
@@ -152,12 +153,38 @@ function PeopleTable({ items, dimmed }: { items: EmployeeDirectoryDTO[]; dimmed?
   );
 }
 
+/** Photo cards: the face first, then name, code, role and status. Every column is still in the List view. */
+function PeopleCards({ items, dimmed }: { items: EmployeeDirectoryDTO[]; dimmed?: boolean }) {
+  return (
+    <PeopleGrid label="Faculty and staff" dimmed={dimmed} className="p-4">
+      {items.map((e) => (
+        <PersonTile
+          key={e.employeeId}
+          name={e.fullName}
+          title={e.displayName}
+          to={`/people/${e.employeeId}`}
+          subtitle={
+            <>
+              <span className="font-mono font-semibold">{e.employeeCode}</span> · {e.designation.name}
+            </>
+          }
+          status={<EmployeeStatusIcon status={e.status} />}
+        >
+          <p className="truncate">{e.department.name}</p>
+          {e.primaryLocation && <p className="truncate">{e.primaryLocation.displayName}</p>}
+        </PersonTile>
+      ))}
+    </PeopleGrid>
+  );
+}
+
 /** `/people`: the directory for School Admins. Filters live in the URL, so a filtered view can be shared or bookmarked. */
 export function PeoplePage() {
   const { params, setParam, page, search, setSearch, clearAll: clear } = useListParams();
   const [adding, setAdding] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [view, setView] = useViewMode('people');
   const departments = useDepartments();
   const designations = useDesignations();
   const locations = useActiveLocations();
@@ -215,7 +242,7 @@ export function PeoplePage() {
       {header}
       <Card className="p-0">
         <div className="space-y-3 border-b border-line p-4">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
             <div className="relative sm:col-span-2 lg:col-span-1">
               <Search
                 className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted"
@@ -253,6 +280,7 @@ export function PeoplePage() {
             >
               <ListFilter /> More Filters{moreCount > 0 ? ` (${moreCount})` : ''}
             </Button>
+            <ViewToggle view={view} onChange={setView} />
           </div>
           {showMore && (
             <div id="more-filters" className="grid gap-3 sm:grid-cols-3">
@@ -282,7 +310,7 @@ export function PeoplePage() {
         </div>
 
         {list.isLoading ? (
-          <ListSkeleton />
+          view === 'grid' ? <PeopleGridSkeleton label="Loading staff" className="p-4" /> : <ListSkeleton />
         ) : list.isError ? (
           <ErrorState
             error={list.error}
@@ -315,7 +343,11 @@ export function PeoplePage() {
           />
         ) : (
           <>
-            <PeopleTable items={list.data!.items} dimmed={list.isFetching} />
+            {view === 'grid' ? (
+              <PeopleCards items={list.data!.items} dimmed={list.isFetching} />
+            ) : (
+              <PeopleTable items={list.data!.items} dimmed={list.isFetching} />
+            )}
             <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-3 text-sm text-muted">
               <p aria-live="polite">
                 {total} {total === 1 ? 'person' : 'people'}

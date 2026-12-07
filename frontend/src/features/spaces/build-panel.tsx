@@ -163,7 +163,7 @@ function BuildingTab({ tree, locationId, onCreated }: { tree: SpaceTreeDTO; loca
         <div className="grid gap-3 sm:grid-cols-2">
           <TextField label="Building name" required value={name} onChange={(e) => setName(e.target.value)} hint="Example: Main Academic Block." containerClassName="sm:col-span-2" />
           <TextField label="Code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} hint="Optional. We make one for you." />
-          <ComboboxField label="Kind of building" value={type} onChange={setType} options={BUILDING_TYPES.map((t) => ({ value: t, label: BUILDING_TYPE_LABELS[t] }))} searchPlaceholder="Search…" />
+          <ComboboxField label="Kind of building" required value={type} onChange={setType} options={BUILDING_TYPES.map((t) => ({ value: t, label: BUILDING_TYPE_LABELS[t] }))} searchPlaceholder="Search…" />
         </div>
       )}
       <TextareaField

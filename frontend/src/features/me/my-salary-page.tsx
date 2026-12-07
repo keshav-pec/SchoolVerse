@@ -100,6 +100,7 @@ function TaxForm({ current }: { current: TaxDeclarationDTO | null }) {
       <div className="grid gap-3 sm:grid-cols-3">
         <ComboboxField
           label="Tax regime"
+          required
           value={regime}
           onChange={setRegime}
           searchPlaceholder="Search…"
@@ -108,7 +109,7 @@ function TaxForm({ current }: { current: TaxDeclarationDTO | null }) {
             { value: 'OLD', label: 'Old regime' },
           ]}
         />
-        <MoneyField label="Expected tax this year" value={yearly} onChange={setYearly} />
+        <MoneyField label="Expected tax this year" required value={yearly} onChange={setYearly} />
         <MoneyField label="Already deducted elsewhere" value={deducted} onChange={setDeducted} hint="Optional. Example: by a previous employer." />
       </div>
       <Button className="mt-3 min-h-11" disabled={yearly === null} loading={save.isPending} loadingText="Saving…" onClick={() => save.mutate()}>

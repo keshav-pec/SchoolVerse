@@ -126,7 +126,7 @@ export function ExpensePanel() {
             options={(categories.data ?? []).filter((c) => c.status === 'ACTIVE').map((c) => ({ value: c.categoryId, label: c.name, hint: c.accountName ?? undefined }))}
           />
           <TextField label="Date" type="date" required value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value)} />
-          <ComboboxField label="Vendor" value={vendorId} onChange={setVendorId} placeholder="No vendor" searchPlaceholder="Search vendors…" options={[{ value: '', label: 'No vendor' }, ...(vendors.data ?? []).filter((v) => v.status === 'ACTIVE').map((v) => ({ value: v.vendorId, label: v.name, hint: v.gstin ?? undefined }))]} hint={mode === 'UNPAID' ? 'Needed when it is not paid yet.' : 'Optional.'} />
+          <ComboboxField label="Vendor" required={mode === 'UNPAID'} value={vendorId} onChange={setVendorId} placeholder="No vendor" searchPlaceholder="Search vendors…" options={[{ value: '', label: 'No vendor' }, ...(vendors.data ?? []).filter((v) => v.status === 'ACTIVE').map((v) => ({ value: v.vendorId, label: v.name, hint: v.gstin ?? undefined }))]} hint={mode === 'UNPAID' ? 'Needed when it is not paid yet.' : 'Optional.'} />
           <TextField label="What for?" value={description} onChange={(e) => setDescription(e.target.value)} hint="Optional. Example: Electricity bill October." maxLength={150} />
           <div className="space-y-1.5">
             <label htmlFor="expense-photo" className="text-sm font-semibold text-ink">
@@ -149,6 +149,7 @@ export function ExpensePanel() {
         {mode !== 'UNPAID' && (
           <ComboboxField
             label={mode === 'BANK' ? 'Bank account' : 'Cash box'}
+            required
             value={account}
             onChange={setFrom}
             searchPlaceholder="Search…"
@@ -163,7 +164,7 @@ export function ExpensePanel() {
         {gst && (
           <section aria-label="GST on this purchase" className="space-y-3 rounded-xl border border-line p-3">
             <div className="flex flex-wrap items-end gap-3">
-              <TextField label="GST rate %" value={rate} onChange={(e) => setRate(e.target.value)} containerClassName="w-28" inputMode="decimal" />
+              <TextField label="GST rate %" required value={rate} onChange={(e) => setRate(e.target.value)} containerClassName="w-28" inputMode="decimal" />
               <p className="pb-2 text-sm">
                 GST {formatMoney(taxPaise)} · total {formatMoney((amount ?? 0) + taxPaise)}
               </p>

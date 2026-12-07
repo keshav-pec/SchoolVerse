@@ -126,7 +126,7 @@ function SaveIndicator({ state, onReload }: { state: SaveState; onReload: () => 
 // ───────────────────────────────────────────────────────────── small controls
 
 /** A text box that saves when you leave it (or press Enter). */
-function AutosaveText({ id, label, value, onSave, disabled, hint, error, labelAside, inputMode, placeholder, bare }: { id?: string; label: string; value: string; onSave: (next: string) => void; disabled?: boolean; hint?: ReactNode; error?: string; labelAside?: ReactNode; inputMode?: 'numeric'; placeholder?: string; bare?: boolean }) {
+function AutosaveText({ id, label, value, onSave, disabled, hint, error, labelAside, inputMode, placeholder, bare, required }: { id?: string; label: string; value: string; onSave: (next: string) => void; disabled?: boolean; hint?: ReactNode; error?: string; labelAside?: ReactNode; inputMode?: 'numeric'; placeholder?: string; bare?: boolean; required?: boolean }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   if (bare)
@@ -155,6 +155,7 @@ function AutosaveText({ id, label, value, onSave, disabled, hint, error, labelAs
     <TextField
       id={id}
       label={label}
+      required={required}
       hint={hint}
       error={error}
       labelAside={labelAside}
@@ -452,6 +453,7 @@ export function Inspector({ spaceId, onClose }: { spaceId: string; onClose: () =
         <AutosaveText
           id={nameId}
           label="Name"
+          required
           value={space.spaceName}
           disabled={!canEdit}
           onSave={(next) => {
@@ -461,7 +463,7 @@ export function Inspector({ spaceId, onClose }: { spaceId: string; onClose: () =
         />
 
         <div ref={typeRef}>
-          <FieldShell id="space-type" label="Type" labelAside={<InfoTip label="About the room type">{SPACE_TYPE_HELP}</InfoTip>}>
+          <FieldShell id="space-type" label="Type" required labelAside={<InfoTip label="About the room type">{SPACE_TYPE_HELP}</InfoTip>}>
             <Combobox
               id="space-type"
               value={space.type.spaceTypeId}
@@ -497,7 +499,7 @@ export function Inspector({ spaceId, onClose }: { spaceId: string; onClose: () =
           }
         />
 
-        <FieldShell id="space-status" label="Status" labelAside={<InfoTip label="About status">{STATUS_HELP}</InfoTip>}>
+        <FieldShell id="space-status" label="Status" required labelAside={<InfoTip label="About status">{STATUS_HELP}</InfoTip>}>
           <Combobox id="space-status" value={space.status} disabled={!canEdit} onChange={(v) => v !== space.status && void setStatus(v as SpaceStatus)} options={statusOptions} searchPlaceholder="Search…" />
         </FieldShell>
 

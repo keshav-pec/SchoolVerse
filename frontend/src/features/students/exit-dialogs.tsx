@@ -381,6 +381,7 @@ export function ReadmitDialog({ student, onClose }: { student: StudentAdminProfi
         </div>
         <ComboboxField
           label="Admission number"
+          required
           value={chosenPolicy}
           onChange={(v) => setPolicy(v as 'KEEP_OLD' | 'ISSUE_NEW')}
           options={[

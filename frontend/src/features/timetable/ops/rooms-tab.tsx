@@ -62,8 +62,8 @@ export function RoomsTab({ planId, locationId, date }: { planId: string; locatio
       <Card className="space-y-3 p-4 sm:p-5">
         <h2 className="text-lg font-bold">Room Cannot Be Used</h2>
         <div className="grid gap-3 sm:grid-cols-3">
-          <ComboboxField label="Room" value={roomId} onChange={setRoomId} options={(rooms.data?.items ?? []).map((r) => ({ value: r.spaceId, label: r.spaceName }))} placeholder="Choose…" searchPlaceholder="Search rooms…" />
-          <TextField label="From" type="date" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} />
+          <ComboboxField label="Room" required value={roomId} onChange={setRoomId} options={(rooms.data?.items ?? []).map((r) => ({ value: r.spaceId, label: r.spaceName }))} placeholder="Choose…" searchPlaceholder="Search rooms…" />
+          <TextField label="From" required type="date" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} />
           <TextField label="To (optional)" type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
         </div>
         <p className="text-[13px] text-muted">The weekly timetable is not changed. Mark the room closed in Space Setup if it is closed for the whole day.</p>

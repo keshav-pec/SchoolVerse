@@ -143,6 +143,7 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
               <div className="mt-5">
                 <PasswordField
                   label="Password"
+                  required
                   autoComplete="current-password"
                   autoFocus
                   value={password}

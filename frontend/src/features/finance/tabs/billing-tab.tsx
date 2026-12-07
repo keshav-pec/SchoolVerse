@@ -117,8 +117,8 @@ export function BillingTab() {
           <HelpHeading title="Bill run" help={<p>Pick the month and the classes. <b>Check</b> looks at every student without making any bill. You issue the bills only after you have seen the result.</p>} />
         </CardHeader>
         <div className="grid gap-3 sm:grid-cols-2">
-          <ComboboxField label="Month" value={periodKey} onChange={setPeriod} options={periods.length ? periods : [{ value: periodKey, label: monthLabel(periodKey) }]} searchPlaceholder="Search months…" hint={year ? `Financial year ${year.code}.` : 'Add a financial year in Settings first.'} />
-          <TextField label="Bill date" type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />
+          <ComboboxField label="Month" required value={periodKey} onChange={setPeriod} options={periods.length ? periods : [{ value: periodKey, label: monthLabel(periodKey) }]} searchPlaceholder="Search months…" hint={year ? `Financial year ${year.code}.` : 'Add a financial year in Settings first.'} />
+          <TextField label="Bill date" required type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />
         </div>
         <fieldset className="mt-3 space-y-2">
           <legend className="text-sm font-semibold">Which classes?</legend>
@@ -365,7 +365,7 @@ function LateFeeDrawer({ open, onClose }: { open: boolean; onClose: () => void }
     <Drawer open={open} onOpenChange={(o) => !o && onClose()}>
       <DrawerContent title="Late fee preview" description="See which overdue bills would get a late fee, before anything is charged.">
         <DrawerBody className="space-y-4">
-          <TextField label="Count late fees up to" type="date" value={asOf} onChange={(e) => { setAsOf(e.target.value); setPreview(null); setDone(null); }} />
+          <TextField label="Count late fees up to" required type="date" value={asOf} onChange={(e) => { setAsOf(e.target.value); setPreview(null); setDone(null); }} />
           <Button
             variant="secondary"
             loading={look.isPending}

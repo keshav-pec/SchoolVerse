@@ -115,9 +115,9 @@ export function SubstitutionsTab({ planId, locationId, date }: { planId: string;
           Teacher Absent <InfoTip label="About substitutes">{DAILY_TIPS.substitute}</InfoTip>
         </h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <ComboboxField label="Teacher" value={employeeId} onChange={setEmployeeId} options={(teachers.data ?? []).map((t) => ({ value: t.employeeId, label: t.fullName, hint: t.employeeCode }))} placeholder="Choose…" searchPlaceholder="Search teachers…" />
-          <TextField label={range ? 'From' : 'Date'} type="date" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} />
-          {range && <TextField label="To" type="date" value={to || from} min={from} onChange={(e) => setTo(e.target.value)} />}
+          <ComboboxField label="Teacher" required value={employeeId} onChange={setEmployeeId} options={(teachers.data ?? []).map((t) => ({ value: t.employeeId, label: t.fullName, hint: t.employeeCode }))} placeholder="Choose…" searchPlaceholder="Search teachers…" />
+          <TextField label={range ? 'From' : 'Date'} required type="date" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} />
+          {range && <TextField label="To" required type="date" value={to || from} min={from} onChange={(e) => setTo(e.target.value)} />}
         </div>
         <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
           <label className="flex items-center gap-2">
@@ -129,8 +129,8 @@ export function SubstitutionsTab({ planId, locationId, date }: { planId: string;
         </div>
         {partial && (
           <div className="grid max-w-md grid-cols-2 gap-3">
-            <TextField label="From time" type="time" value={start} onChange={(e) => setStart(e.target.value)} />
-            <TextField label="To time" type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
+            <TextField label="From time" required type="time" value={start} onChange={(e) => setStart(e.target.value)} />
+            <TextField label="To time" required type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
           </div>
         )}
         <p className="text-[13px] text-muted">The weekly timetable is not changed.</p>

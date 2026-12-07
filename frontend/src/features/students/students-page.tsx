@@ -14,6 +14,7 @@ import { ErrorState } from '@/components/sv/error-state';
 import { PageHeader } from '@/components/sv/page-header';
 import { TabIntro } from '@/components/sv/help';
 import { Pager } from '@/components/sv/pager';
+import { PeopleGrid, PeopleGridSkeleton, PersonTile, useViewMode, ViewToggle } from '@/components/sv/people-grid';
 import { useListParams } from '@/hooks/use-list-params';
 import { cn } from '@/lib/utils';
 import { useClassOfferings, useSections } from '../academic/api';
@@ -21,7 +22,7 @@ import { useAttention, useStudents, type StudentListParams } from './api';
 import { useStudentContext } from './context';
 import { STUDENTS_INTRO } from './help-copy';
 import { AddStudentDrawer } from './add-student-drawer';
-import { placementText, StudentStatusPill } from './student-bits';
+import { placementText, StudentStatusIcon, StudentStatusPill } from './student-bits';
 
 const PAGE_SIZE = 20;
 
@@ -105,41 +106,63 @@ function StudentTable({ items, dimmed }: { items: StudentDirectoryDTO[]; dimmed?
   );
 }
 
+/** Photo cards: the face first, then name, class and status. Every column is still in the List view. */
+function StudentCards({ items, dimmed }: { items: StudentDirectoryDTO[]; dimmed?: boolean }) {
+  return (
+    <PeopleGrid label="Students" dimmed={dimmed} className="p-4">
+      {items.map((s) => (
+        <PersonTile
+          key={s.studentId}
+          name={s.fullName}
+          title={s.displayName}
+          to={`/students/${s.studentId}`}
+          subtitle={<span className="font-mono font-semibold">{s.admissionNumber ?? 'No admission no.'}</span>}
+          status={<StudentStatusIcon status={s.status} />}
+          footer={s.classSection && !s.classSection.sectionId ? <span className="text-xs font-semibold text-warning">No section</span> : undefined}
+        >
+          <p className="truncate font-semibold text-ink">{placementText(s.classSection, s.rollNumber)}</p>
+          <p className="truncate">{s.primaryGuardianName ? `Parent: ${s.primaryGuardianName}` : 'No parent yet'}</p>
+        </PersonTile>
+      ))}
+    </PeopleGrid>
+  );
+}
+
 /** Things to fix come before the big numbers. */
 function SummaryStrip({ academicSessionId, locationId }: { academicSessionId?: string; locationId?: string }) {
   const q = useAttention({ academicSessionId, locationId }, Boolean(academicSessionId));
   if (!q.data) return null;
   const { needsAttention, activeStudents, newThisYear, portalActivationPercent, withdrawalsThisYear } = q.data.counts;
   return (
-    <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5" aria-label="Student summary">
+    <div className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-5" aria-label="Student summary">
       <Link
         to="/students/attention"
         className={cn(
-          'col-span-2 flex items-center gap-3 rounded-card border p-3.5 transition-colors lg:col-span-1',
+          'col-span-2 flex items-center gap-2.5 rounded-xl border px-3 py-2 transition-colors lg:col-span-1',
           needsAttention > 0 ? 'border-warning/40 bg-warning-soft hover:bg-warning-soft/70' : 'border-line bg-white hover:bg-canvas',
         )}
       >
-        <ListChecks className={cn('size-6', needsAttention > 0 ? 'text-warning' : 'text-success')} aria-hidden="true" />
+        <ListChecks className={cn('size-5 shrink-0', needsAttention > 0 ? 'text-warning' : 'text-success')} aria-hidden="true" />
         <span>
-          <span className="block text-2xl leading-none font-extrabold">{needsAttention}</span>
-          <span className="text-sm text-muted">{needsAttention === 0 ? 'Nothing needs attention' : 'Need attention. See what to fix'}</span>
+          <span className="block text-xl leading-tight font-extrabold">{needsAttention}</span>
+          <span className="block text-xs leading-snug text-muted">{needsAttention === 0 ? 'Nothing needs attention' : 'Need attention. See what to fix'}</span>
         </span>
       </Link>
-      <div className="rounded-card border border-line bg-white p-3.5">
-        <span className="block text-2xl leading-none font-extrabold">{activeStudents}</span>
-        <span className="text-sm text-muted">Active students</span>
+      <div className="rounded-xl border border-line bg-white px-3 py-2">
+        <span className="block text-xl leading-tight font-extrabold">{activeStudents}</span>
+        <span className="block text-xs text-muted">Active students</span>
       </div>
-      <div className="rounded-card border border-line bg-white p-3.5">
-        <span className="block text-2xl leading-none font-extrabold">{newThisYear}</span>
-        <span className="text-sm text-muted">New this year</span>
+      <div className="rounded-xl border border-line bg-white px-3 py-2">
+        <span className="block text-xl leading-tight font-extrabold">{newThisYear}</span>
+        <span className="block text-xs text-muted">New this year</span>
       </div>
-      <div className="rounded-card border border-line bg-white p-3.5">
-        <span className="block text-2xl leading-none font-extrabold">{portalActivationPercent === null ? '—' : `${portalActivationPercent}%`}</span>
-        <span className="text-sm text-muted">Have a parent login</span>
+      <div className="rounded-xl border border-line bg-white px-3 py-2">
+        <span className="block text-xl leading-tight font-extrabold">{portalActivationPercent === null ? '—' : `${portalActivationPercent}%`}</span>
+        <span className="block text-xs text-muted">Have a parent login</span>
       </div>
-      <Link to="/students/exits" className="rounded-card border border-line bg-white p-3.5 hover:bg-canvas">
-        <span className="block text-2xl leading-none font-extrabold">{withdrawalsThisYear}</span>
-        <span className="text-sm text-muted">Leaving or left this year</span>
+      <Link to="/students/exits" className="rounded-xl border border-line bg-white px-3 py-2 hover:bg-canvas">
+        <span className="block text-xl leading-tight font-extrabold">{withdrawalsThisYear}</span>
+        <span className="block text-xs text-muted">Leaving or left this year</span>
       </Link>
     </div>
   );
@@ -152,6 +175,7 @@ export function StudentsPage() {
   const ctx = useStudentContext();
   const { params, setParam, page, search, setSearch, clearAll } = useListParams();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [view, setView] = useViewMode('students');
 
   const locationParam = params.get('locationId') ?? '';
   const effectiveLocation = locationParam === 'ALL' ? undefined : locationParam || ctx.locationId;
@@ -194,14 +218,14 @@ export function StudentsPage() {
           </Can>
         }
       />
-      <TabIntro title="About students" className="mb-4">
+      <TabIntro title="About students" className="mb-3">
         {STUDENTS_INTRO}
       </TabIntro>
       <SummaryStrip academicSessionId={ctx.sessionId} locationId={effectiveLocation} />
 
       <Card className="p-0">
         <div className="space-y-3 border-b border-line p-4">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
             <div className="relative sm:col-span-2 lg:col-span-1">
               <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted" aria-hidden="true" />
               <Input
@@ -244,6 +268,7 @@ export function StudentsPage() {
             >
               <ListFilter /> More Filters{moreCount > 0 ? ` (${moreCount})` : ''}
             </Button>
+            <ViewToggle view={view} onChange={setView} />
           </div>
           {showMore && (
             <div id="more-filters" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -280,7 +305,7 @@ export function StudentsPage() {
         </div>
 
         {list.isLoading || ctx.loading ? (
-          <ListSkeleton />
+          view === 'grid' ? <PeopleGridSkeleton label="Loading students" className="p-4" /> : <ListSkeleton />
         ) : list.isError ? (
           <ErrorState error={list.error} onRetry={() => void list.refetch()} retrying={list.isFetching} />
         ) : total === 0 && !hasFilters ? (
@@ -309,7 +334,11 @@ export function StudentsPage() {
           />
         ) : (
           <>
-            <StudentTable items={list.data!.items} dimmed={list.isFetching} />
+            {view === 'grid' ? (
+              <StudentCards items={list.data!.items} dimmed={list.isFetching} />
+            ) : (
+              <StudentTable items={list.data!.items} dimmed={list.isFetching} />
+            )}
             <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-3 text-sm text-muted">
               <p aria-live="polite">
                 {total} {total === 1 ? 'student' : 'students'}

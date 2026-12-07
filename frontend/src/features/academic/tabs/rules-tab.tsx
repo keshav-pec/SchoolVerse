@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { ArrowRight, Plus, Trash2 } from 'lucide-react';
 import { CHOICE_RULE_TYPES, CHOICE_RULE_TYPE_LABELS, type ChoiceRuleType, type ConstraintType, type SubjectOfferingDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -17,7 +17,12 @@ import type { TabProps } from '../session-page';
 import { HelpHeading, TabIntro } from '@/components/sv/help';
 import { StatusToggle } from '../status-toggle';
 
-function GroupForm({ classOfferingId, offerings }: { classOfferingId: string; offerings: SubjectOfferingDTO[] }) {
+/** "Mathematics is a mandatory subject" / "Mathematics, Science are mandatory subjects". */
+function mandatoryText(names: string[]) {
+  return names.length === 1 ? `${names[0]} is a mandatory subject` : `${names.join(', ')} are mandatory subjects`;
+}
+
+function GroupForm({ classOfferingId, offerings, onGoTo }: { classOfferingId: string; offerings: SubjectOfferingDTO[]; onGoTo?: (tab: string) => void }) {
   const [name, setName] = useState('');
   const [ruleType, setRuleType] = useState<ChoiceRuleType>('CHOOSE_ONE');
   const [min, setMin] = useState('1');
@@ -34,6 +39,8 @@ function GroupForm({ classOfferingId, offerings }: { classOfferingId: string; of
       }),
     { quiet: true, success: 'Choice group added.' },
   );
+  // Every student already studies a mandatory subject, so it cannot also be a choice. The server refuses it too.
+  const mandatoryPicked = offerings.filter((o) => o.offeringType === 'MANDATORY' && picked.includes(o.subjectOfferingId)).map((o) => o.subjectName);
 
   return (
     <Card>
@@ -44,9 +51,10 @@ function GroupForm({ classOfferingId, offerings }: { classOfferingId: string; of
         </div>
       </CardHeader>
       <div className="grid gap-3 sm:grid-cols-2">
-        <TextField label="Group name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Language 1" hint="A name staff will recognise, e.g. Second language." />
+        <TextField label="Group name" required value={name} onChange={(e) => setName(e.target.value)} placeholder="Language 1" hint="A name staff will recognise, e.g. Second language." />
         <ComboboxField
           label="How many can a student take?"
+          required
           labelAside={<InfoTip label="About the choice types"><RuleTypeHelp /></InfoTip>}
           hint={RULE_TYPE_HINTS[ruleType]}
           value={ruleType}
@@ -54,23 +62,36 @@ function GroupForm({ classOfferingId, offerings }: { classOfferingId: string; of
           options={CHOOSE_RULE_OPTIONS.map((t) => ({ value: t, label: CHOICE_RULE_TYPE_LABELS[t] }))}
           searchPlaceholder="Search rules…"
         />
-        {ruleType === 'CHOOSE_N' && <TextField label="At least" type="number" min={0} value={min} onChange={(e) => setMin(e.target.value)} hint="Fewest subjects a student must pick." />}
-        {(ruleType === 'CHOOSE_N' || ruleType === 'OPTIONAL') && <TextField label="At most" type="number" min={1} value={max} onChange={(e) => setMax(e.target.value)} hint="Most subjects a student may pick." />}
+        {ruleType === 'CHOOSE_N' && <TextField label="At least" required type="number" min={0} value={min} onChange={(e) => setMin(e.target.value)} hint="Fewest subjects a student must pick." />}
+        {(ruleType === 'CHOOSE_N' || ruleType === 'OPTIONAL') && <TextField label="At most" required type="number" min={1} value={max} onChange={(e) => setMax(e.target.value)} hint="Most subjects a student may pick." />}
       </div>
       <fieldset className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        <legend className="mb-1 text-sm font-semibold">Subjects in this group</legend>
+        <legend className="mb-1 text-sm font-semibold">Subjects in this group<span aria-hidden="true" className="ml-0.5 text-danger">*</span></legend>
         {offerings.length === 0 && <p className="text-sm text-muted sm:col-span-3">This class has no subjects yet. Add them on the Subjects tab first.</p>}
         {offerings.map((o) => (
           <label key={o.subjectOfferingId} className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm">
             <input type="checkbox" className="accent-[var(--color-brand)]" checked={picked.includes(o.subjectOfferingId)} onChange={() => setPicked((cur) => (cur.includes(o.subjectOfferingId) ? cur.filter((x) => x !== o.subjectOfferingId) : [...cur, o.subjectOfferingId]))} />
             {o.subjectName}
+            {o.offeringType === 'MANDATORY' && <span className="ml-auto text-xs text-muted">Mandatory</span>}
           </label>
         ))}
       </fieldset>
+      {mandatoryPicked.length > 0 && (
+        <Alert tone="danger" className="mt-3">
+          <p>
+            {mandatoryText(mandatoryPicked)}. Mandatory subjects can’t be part of a choice rule, because every student already studies them. Untick {mandatoryPicked.length === 1 ? 'it' : 'them'}, or make {mandatoryPicked.length === 1 ? 'it' : 'them'} Elective on the Subjects tab.
+          </p>
+          {onGoTo && (
+            <Button variant="outline" size="sm" className="mt-2" onClick={() => onGoTo('subjects')}>
+              Go To Subjects <ArrowRight />
+            </Button>
+          )}
+        </Alert>
+      )}
       {error && <Alert tone="danger" className="mt-3">{error}</Alert>}
       <Button
         className="mt-4"
-        disabled={!name.trim() || picked.length === 0}
+        disabled={!name.trim() || picked.length === 0 || mandatoryPicked.length > 0}
         loading={add.isPending}
         loadingText="Adding…"
         onClick={async () => {
@@ -89,7 +110,8 @@ function GroupForm({ classOfferingId, offerings }: { classOfferingId: string; of
     </Card>
   );
 }
-const CHOOSE_RULE_OPTIONS = CHOICE_RULE_TYPES;
+/** "Take all" is not offered: a subject every student takes is a Mandatory subject, not a choice. Old "take all" groups still show. */
+const CHOOSE_RULE_OPTIONS = CHOICE_RULE_TYPES.filter((t) => t !== 'REQUIRED_ALL');
 
 /** One line under the dropdown so the chosen type is explained without opening the help card. */
 const RULE_TYPE_HINTS: Record<ChoiceRuleType, string> = {
@@ -104,11 +126,11 @@ function RuleTypeHelp() {
     <>
       <p>How many subjects from this group each student takes:</p>
       <ul>
-        <li><b>Take all</b>: every subject in the group is compulsory.</li>
         <li><b>Choose one</b>: the student picks exactly one. Example: one of Hindi, Punjabi, Urdu.</li>
         <li><b>Choose a number</b>: the student picks a set number, e.g. 2 of 4 electives.</li>
         <li><b>Optional</b>: the student may pick none, or a few extras.</li>
       </ul>
+      <p>Mandatory subjects can’t be in a choice group. Every student already studies them.</p>
     </>
   );
 }
@@ -119,7 +141,7 @@ function AddGroupHelp() {
       <p><b>1.</b> Name the group, e.g. “Second language”.</p>
       <p><b>2.</b> Choose how many subjects a student takes from it.</p>
       <p><b>3.</b> Tick the subjects that belong in the group, then press Add group.</p>
-      <p>A subject should sit in only one group.</p>
+      <p>A subject should sit in only one group. Mandatory subjects can’t be in a group.</p>
     </>
   );
 }
@@ -133,16 +155,17 @@ function ConstraintForm({ classOfferingId, offerings }: { classOfferingId: strin
   const options = offerings.map((o) => ({ value: o.subjectOfferingId, label: o.subjectName }));
   return (
     <div className="mt-4 grid items-end gap-3 sm:grid-cols-[1fr_auto_1fr_auto]">
-      <ComboboxField label="Subject" value={a} onChange={setA} placeholder="Choose…" options={options} searchPlaceholder="Search subjects…" />
+      <ComboboxField label="Subject" required value={a} onChange={setA} placeholder="Choose…" options={options} searchPlaceholder="Search subjects…" />
       <ComboboxField
         label="Rule"
+        required
         labelAside={<InfoTip label="About requires and excludes"><LinkTypeHelp /></InfoTip>}
         value={type}
         onChange={(v) => setType(v as ConstraintType)}
         options={[{ value: 'REQUIRES', label: 'requires', hint: 'must also take' }, { value: 'EXCLUDES', label: 'excludes', hint: 'cannot take both' }]}
         searchPlaceholder="Search rules…"
       />
-      <ComboboxField label="Other subject" value={b} onChange={setB} placeholder="Choose…" options={options} searchPlaceholder="Search subjects…" />
+      <ComboboxField label="Other subject" required value={b} onChange={setB} placeholder="Choose…" options={options} searchPlaceholder="Search subjects…" />
       <Button
         disabled={!a || !b}
         loading={add.isPending}
@@ -174,7 +197,7 @@ function LinkTypeHelp() {
   );
 }
 
-function Rules({ classOfferingId, readOnly, draft }: { classOfferingId: string; readOnly: boolean; draft: boolean }) {
+function Rules({ classOfferingId, readOnly, draft, onGoTo }: { classOfferingId: string; readOnly: boolean; draft: boolean; onGoTo?: (tab: string) => void }) {
   const groups = useChoiceGroups(classOfferingId);
   const constraints = useConstraints(classOfferingId);
   const offerings = useSubjectOfferings(classOfferingId);
@@ -186,6 +209,7 @@ function Rules({ classOfferingId, readOnly, draft }: { classOfferingId: string; 
   if (groups.isError) return <ErrorState error={groups.error} onRetry={() => void groups.refetch()} retrying={groups.isFetching} />;
   if (constraints.isError) return <ErrorState error={constraints.error} onRetry={() => void constraints.refetch()} retrying={constraints.isFetching} />;
   const active = (offerings.data ?? []).filter((o) => o.status === 'ACTIVE');
+  const mandatoryIds = new Set((offerings.data ?? []).filter((o) => o.offeringType === 'MANDATORY').map((o) => o.subjectOfferingId));
 
   return (
     <div className="space-y-6">
@@ -204,26 +228,35 @@ function Rules({ classOfferingId, readOnly, draft }: { classOfferingId: string; 
         <p className="text-sm text-muted">Use these when students choose between subjects, such as picking one second language.</p>
         {(groups.data ?? []).length === 0 && <p className="text-sm text-muted">No choice groups yet. That’s fine if every student in this class studies all of its subjects.</p>}
         <ul className="space-y-3">
-          {(groups.data ?? []).map((g) => (
-            <li key={g.choiceGroupId} className="rounded-xl border border-line bg-white px-4 py-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="min-w-0 flex-1">
-                  <p className="font-bold">
-                    {g.name} <Badge tone="lavender" className="ml-1.5">{CHOICE_RULE_TYPE_LABELS[g.ruleType]}</Badge>
-                  </p>
-                  <p className="mt-0.5 text-sm text-ink">{g.summary}</p>
+          {(groups.data ?? []).map((g) => {
+            // A group saved before the rule, or whose subject was made mandatory later.
+            const mandatoryInGroup = g.subjects.filter((s) => mandatoryIds.has(s.subjectOfferingId)).map((s) => s.subjectName);
+            return (
+              <li key={g.choiceGroupId} className="rounded-xl border border-line bg-white px-4 py-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold">
+                      {g.name} <Badge tone="lavender" className="ml-1.5">{CHOICE_RULE_TYPE_LABELS[g.ruleType]}</Badge>
+                    </p>
+                    <p className="mt-0.5 text-sm text-ink">{g.summary}</p>
+                  </div>
+                  <StatusToggle status={g.status} label={g.name} disabled={readOnly} onToggle={() => toggle.mutate({ id: g.choiceGroupId, status: g.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' })} />
+                  {!readOnly && draft && (
+                    <Button variant="ghost" size="icon-sm" aria-label={`Delete group ${g.name}`} onClick={() => removeGroup.mutate(g.choiceGroupId)}>
+                      <Trash2 />
+                    </Button>
+                  )}
                 </div>
-                <StatusToggle status={g.status} label={g.name} disabled={readOnly} onToggle={() => toggle.mutate({ id: g.choiceGroupId, status: g.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' })} />
-                {!readOnly && draft && (
-                  <Button variant="ghost" size="icon-sm" aria-label={`Delete group ${g.name}`} onClick={() => removeGroup.mutate(g.choiceGroupId)}>
-                    <Trash2 />
-                  </Button>
+                {mandatoryInGroup.length > 0 && (
+                  <Alert tone="danger" className="mt-2">
+                    {mandatoryText(mandatoryInGroup)}. Mandatory subjects shouldn’t be part of a choice rule. Remove or turn off this group, or make {mandatoryInGroup.length === 1 ? 'the subject' : 'these subjects'} Elective on the Subjects tab.
+                  </Alert>
                 )}
-              </div>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
-        {!readOnly && <GroupForm classOfferingId={classOfferingId} offerings={active} />}
+        {!readOnly && <GroupForm classOfferingId={classOfferingId} offerings={active} onGoTo={onGoTo} />}
       </section>
 
       <section aria-label="Subject rules" className="space-y-3">
@@ -258,7 +291,7 @@ function Rules({ classOfferingId, readOnly, draft }: { classOfferingId: string; 
   );
 }
 
-export function RulesTab({ sessionId, locationId, readOnly, status }: TabProps) {
+export function RulesTab({ sessionId, locationId, readOnly, status, onGoTo }: TabProps) {
   const [classOfferingId, setClassOfferingId] = useState('');
   return (
     <div className="space-y-5">
@@ -267,7 +300,7 @@ export function RulesTab({ sessionId, locationId, readOnly, status }: TabProps) 
         <p>If every student in a class studies the same subjects, you can skip this tab for that class.</p>
       </TabIntro>
       <ClassPicker sessionId={sessionId} locationId={locationId} value={classOfferingId} onChange={setClassOfferingId}>
-        {(id) => <Rules key={id} classOfferingId={id} readOnly={readOnly} draft={status === 'DRAFT'} />}
+        {(id) => <Rules key={id} classOfferingId={id} readOnly={readOnly} draft={status === 'DRAFT'} onGoTo={onGoTo} />}
       </ClassPicker>
     </div>
   );

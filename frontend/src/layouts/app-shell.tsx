@@ -57,7 +57,6 @@ import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { Tooltip } from '@/components/ui/tooltip';
 import { usePendingRequestCount } from '@/features/people/api';
 import { useFinanceAttentionCount } from '@/features/finance/attention-page';
-import { FinanceSearch } from '@/features/finance/finance-search';
 import { useSpaceAttentionCount } from '@/features/spaces/attention';
 import { useScheduleAttentionCount } from '@/features/timetable/schedule/attention-count';
 import { useAttentionCount } from '@/features/students/api';
@@ -670,7 +669,7 @@ export function AppShell() {
             /
           </span>
           {crumbsFor(location.pathname).map((crumb, i, all) => (
-            <span key={crumb}>
+            <span key={i}>
               {i > 0 && (
                 <span className="mx-2" aria-hidden="true">
                   /
@@ -686,7 +685,6 @@ export function AppShell() {
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-3">
-          <FinanceSearch />
           <UserMenu />
         </div>
       </header>

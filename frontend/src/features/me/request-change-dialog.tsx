@@ -154,6 +154,7 @@ export function RequestChangeDialog({
           <>
             <ComboboxField
               label="ID type"
+              required
               value={values.type ?? ''}
               onChange={(type) => setValues((v) => ({ ...v, type }))}
               options={GOVERNMENT_ID_TYPES.map((t: GovernmentIdType) => ({ value: t, label: GOVERNMENT_ID_LABELS[t] }))}

@@ -56,6 +56,7 @@ export function DocumentsPanel({ documents, uploadPath, canDelete, readOnly }: P
           typeField={
             <ComboboxField
               label="Type"
+              required
               value={documentType}
               onChange={(v) => setType(v as DocumentType)}
               options={DOCUMENT_TYPES.map((t) => ({ value: t, label: DOCUMENT_TYPE_LABELS[t] }))}

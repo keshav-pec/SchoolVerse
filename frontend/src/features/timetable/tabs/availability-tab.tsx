@@ -192,7 +192,7 @@ function CopyModal({ plan, teacher, teachers, mode, onClose }: { plan: Timetable
       }
     >
       {mode === 'from-other' ? (
-        <ComboboxField label="Copy from" value={from} onChange={setFrom} options={others.map((t) => ({ value: t.employeeId, label: t.fullName, hint: t.employeeCode }))} placeholder="Choose teacher" searchPlaceholder="Search teachers…" />
+        <ComboboxField label="Copy from" required value={from} onChange={setFrom} options={others.map((t) => ({ value: t.employeeId, label: t.fullName, hint: t.employeeCode }))} placeholder="Choose teacher" searchPlaceholder="Search teachers…" />
       ) : (
         <div className="space-y-2">
           <div className="flex gap-2">

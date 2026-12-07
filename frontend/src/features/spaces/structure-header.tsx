@@ -61,7 +61,7 @@ function RenameDialog({ selection, locationId, onClose }: { selection: Extract<S
     >
       <div className="space-y-4">
         <TextField label={isFloor ? 'Floor name' : 'Building name'} required value={shownName} onChange={(e) => setName(e.target.value)} hint="Room codes and history do not change when you rename." />
-        {!isFloor && <ComboboxField label="Kind of building" value={shownType} onChange={setType} options={BUILDING_TYPES.map((t) => ({ value: t, label: BUILDING_TYPE_LABELS[t] }))} searchPlaceholder="Search…" />}
+        {!isFloor && <ComboboxField label="Kind of building" required value={shownType} onChange={setType} options={BUILDING_TYPES.map((t) => ({ value: t, label: BUILDING_TYPE_LABELS[t] }))} searchPlaceholder="Search…" />}
         {error && <Alert tone="danger">{error}</Alert>}
       </div>
     </Modal>

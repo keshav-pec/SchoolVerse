@@ -119,6 +119,7 @@ function AdjustmentForm({ documentId, onClose }: { documentId: string; onClose: 
         </p>
         <ComboboxField
           label="What do you want to do?"
+          required
           value={kind}
           onChange={(v) => {
             setKind(v as Kind);

@@ -49,6 +49,7 @@ export function ClaimDrawer({ student, open, onClose }: { student: { studentId: 
               <MoneyField label="Amount paid" required value={amount} onChange={setAmount} />
               <ComboboxField
                 label="How did they pay?"
+                required
                 value={method}
                 onChange={setMethod}
                 searchPlaceholder="Search…"

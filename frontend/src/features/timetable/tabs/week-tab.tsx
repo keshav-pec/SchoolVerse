@@ -105,19 +105,19 @@ export function WeekTab({ plan, canEdit }: { plan: TimetablePlanDTO; canEdit: bo
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <Card className="space-y-4 p-4 sm:p-5">
           <h2 className="text-lg font-bold">The school day</h2>
-          <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} hint="Example: Regular, Junior, Saturday." disabled={!canEdit} />
+          <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} hint="Example: Regular, Junior, Saturday." disabled={!canEdit} />
           <div className="grid gap-3 sm:grid-cols-3">
-            <TextField label="School starts" type="time" value={start} onChange={(e) => setStart(e.target.value)} disabled={!canEdit} />
-            <TextField label="School ends" type="time" value={end} onChange={(e) => setEnd(e.target.value)} disabled={!canEdit} />
-            <TextField label="Period length (minutes)" type="number" min={10} max={180} value={minutes} onChange={(e) => setMinutes(e.target.value)} disabled={!canEdit} />
+            <TextField label="School starts" required type="time" value={start} onChange={(e) => setStart(e.target.value)} disabled={!canEdit} />
+            <TextField label="School ends" required type="time" value={end} onChange={(e) => setEnd(e.target.value)} disabled={!canEdit} />
+            <TextField label="Period length (minutes)" required type="number" min={10} max={180} value={minutes} onChange={(e) => setMinutes(e.target.value)} disabled={!canEdit} />
           </div>
           <fieldset className="space-y-2">
             <legend className="text-sm font-semibold">Breaks</legend>
             {breaks.map((b) => (
               <div key={b.id} className="grid grid-cols-[1fr_auto_auto_auto] items-end gap-2">
-                <TextField label="Break name" value={b.name} onChange={(e) => setBreak(b.id, { name: e.target.value })} disabled={!canEdit} />
-                <TextField label="From" type="time" value={b.start} onChange={(e) => setBreak(b.id, { start: e.target.value })} disabled={!canEdit} />
-                <TextField label="To" type="time" value={b.end} onChange={(e) => setBreak(b.id, { end: e.target.value })} disabled={!canEdit} />
+                <TextField label="Break name" required value={b.name} onChange={(e) => setBreak(b.id, { name: e.target.value })} disabled={!canEdit} />
+                <TextField label="From" required type="time" value={b.start} onChange={(e) => setBreak(b.id, { start: e.target.value })} disabled={!canEdit} />
+                <TextField label="To" required type="time" value={b.end} onChange={(e) => setBreak(b.id, { end: e.target.value })} disabled={!canEdit} />
                 <Button variant="ghost" size="icon" aria-label={`Remove ${b.name || 'break'}`} disabled={!canEdit} onClick={() => setBreaks(breaks.filter((x) => x.id !== b.id))}>
                   <Trash2 />
                 </Button>
@@ -143,8 +143,8 @@ export function WeekTab({ plan, canEdit }: { plan: TimetablePlanDTO; canEdit: bo
             </label>
             {assembly && (
               <div className="grid gap-3 sm:grid-cols-2">
-                <TextField label="Assembly from" type="time" value={assemblyTime.start} onChange={(e) => setAssemblyTime({ ...assemblyTime, start: e.target.value })} />
-                <TextField label="Assembly to" type="time" value={assemblyTime.end} onChange={(e) => setAssemblyTime({ ...assemblyTime, end: e.target.value })} />
+                <TextField label="Assembly from" required type="time" value={assemblyTime.start} onChange={(e) => setAssemblyTime({ ...assemblyTime, start: e.target.value })} />
+                <TextField label="Assembly to" required type="time" value={assemblyTime.end} onChange={(e) => setAssemblyTime({ ...assemblyTime, end: e.target.value })} />
               </div>
             )}
           </fieldset>

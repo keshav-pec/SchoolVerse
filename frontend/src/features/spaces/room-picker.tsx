@@ -119,8 +119,9 @@ export function TooSmallDialog({ info, sectionLabel, roomName, onLarger, onKeep,
         {keeping ? (
           <TextareaField
             label="Why keep this room?"
+            required
             labelAside={<InfoTip label="About Keep Room Anyway">{KEEP_ROOM_HELP}</InfoTip>}
-            hint="Required. Example: Extra desks added."
+            hint="Example: Extra desks added."
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             rows={2}
@@ -260,6 +261,7 @@ export function PickRoomDialog({ target, locationId, sessionId, onClose, title }
           )}
           <ComboboxField
             label="Room"
+            required
             value={roomId}
             onChange={setRoomId}
             options={options}

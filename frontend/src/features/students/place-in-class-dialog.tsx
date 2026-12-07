@@ -57,7 +57,7 @@ export function PlaceInClassDialog({ student, onClose }: { student: StudentAdmin
           placeholder="Choose…"
           searchPlaceholder="Search classes…"
         />
-        <TextField label={needsAdmission ? 'Admission date' : 'Start date'} type="date" value={date} onChange={(e) => setDate(e.target.value)} hint="Today is filled in." />
+        <TextField label={needsAdmission ? 'Admission date' : 'Start date'} required type="date" value={date} onChange={(e) => setDate(e.target.value)} hint="Today is filled in." />
         {manual && <TextField label="Admission number" required value={number} onChange={(e) => setNumber(e.target.value.toUpperCase())} hint="Example: GPS/2026/00482. It can’t be changed later." />}
       </div>
     </ConfirmDialog>

@@ -101,7 +101,7 @@ export function DocumentUploadForm({
       </div>
       <div className="flex flex-col gap-1.5">
         <label htmlFor={fileId} className="text-sm font-semibold">
-          File
+          File<span aria-hidden="true" className="ml-0.5 text-danger">*</span>
         </label>
         <input
           ref={input}

@@ -172,7 +172,7 @@ export function AddLesson({ target, grid, sectionId, classOfferingId, sections, 
         </TabsContent>
         <TabsContent value="activity" className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
-            <ComboboxField label="Kind" value={type} onChange={(v) => setType(v as EntryType)} options={ACTIVITY_TYPES} searchPlaceholder="Search…" />
+            <ComboboxField label="Kind" required value={type} onChange={(v) => setType(v as EntryType)} options={ACTIVITY_TYPES} searchPlaceholder="Search…" />
             <TextField label="Name" hint="Optional. Example: Morning Assembly." value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <label className="flex items-center gap-2 text-sm font-semibold">

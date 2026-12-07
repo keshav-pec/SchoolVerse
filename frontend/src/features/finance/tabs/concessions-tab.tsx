@@ -256,8 +256,8 @@ function PolicyForm({ policy, onClose }: { policy: ConcessionPolicyDTO | null; o
         <TextField label="Rule name" required value={name} onChange={(e) => setName(e.target.value)} hint="Example: Sibling discount." maxLength={100} />
         {!policy && (
           <div className="grid gap-3 sm:grid-cols-2">
-            <ComboboxField label="Kind" value={type} onChange={(v) => setType(v as ConcessionType)} options={CONCESSION_TYPES.map((t) => ({ value: t, label: CONCESSION_TYPE_LABELS[t] ?? t }))} searchPlaceholder="Search…" />
-            <ComboboxField label="Discount is" value={valueType} onChange={(v) => setValueType(v as ConcessionValueType)} options={CONCESSION_VALUE_TYPES.map((t) => ({ value: t, label: t === 'PERCENT' ? 'A percentage' : 'A fixed amount' }))} searchPlaceholder="Search…" />
+            <ComboboxField label="Kind" required value={type} onChange={(v) => setType(v as ConcessionType)} options={CONCESSION_TYPES.map((t) => ({ value: t, label: CONCESSION_TYPE_LABELS[t] ?? t }))} searchPlaceholder="Search…" />
+            <ComboboxField label="Discount is" required value={valueType} onChange={(v) => setValueType(v as ConcessionValueType)} options={CONCESSION_VALUE_TYPES.map((t) => ({ value: t, label: t === 'PERCENT' ? 'A percentage' : 'A fixed amount' }))} searchPlaceholder="Search…" />
           </div>
         )}
         {valueType === 'PERCENT' ? (
@@ -282,6 +282,7 @@ function PolicyForm({ policy, onClose }: { policy: ConcessionPolicyDTO | null; o
         </fieldset>
         <ComboboxField
           label="If a student has more than one discount"
+          required
           labelAside={<InfoTip label="About stacking">{TIP_STACK}</InfoTip>}
           value={stackMode}
           onChange={(v) => setStackMode(v as StackMode)}

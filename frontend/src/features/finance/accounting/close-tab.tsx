@@ -148,7 +148,7 @@ export function CloseTab() {
             <div className="mt-4 space-y-3 border-t border-line pt-3">
               {d.state === 'OPEN' && (
                 <>
-                  {d.warnings > 0 && <TextareaField label="Why is it fine to close with the items marked “Can accept”?" value={warnReason} onChange={(e) => setWarnReason(e.target.value)} maxLength={300} />}
+                  {d.warnings > 0 && <TextareaField label="Why is it fine to close with the items marked “Can accept”?" required value={warnReason} onChange={(e) => setWarnReason(e.target.value)} maxLength={300} />}
                   {closeFlow.banner}
                   {closeFlow.errorBox}
                   {close.error && !closeFlow.error && !closeFlow.waiting && <ErrorBanner error={close.error} />}

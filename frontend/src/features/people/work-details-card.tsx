@@ -125,6 +125,7 @@ function EditDrawer({ employee, onClose }: { employee: EmployeeProfileDTO; onClo
             <div className="grid gap-5 sm:grid-cols-2">
               <ComboboxField
                 label="Department"
+                required
                 value={form.departmentId}
                 onChange={(departmentId) => setForm((f) => ({ ...f, departmentId }))}
                 options={(departments.data ?? [])
@@ -135,6 +136,7 @@ function EditDrawer({ employee, onClose }: { employee: EmployeeProfileDTO; onClo
               />
               <ComboboxField
                 label="Designation"
+                required
                 labelAside={<InfoTip label="About the designation">{DESIGNATION_HELP}</InfoTip>}
                 value={form.designationId}
                 onChange={(designationId) => setForm((f) => ({ ...f, designationId }))}

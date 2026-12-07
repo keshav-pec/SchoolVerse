@@ -76,7 +76,7 @@ function AskForAChange() {
         <p className="text-sm text-muted">The school checks every request before anything changes.</p>
       </div>
       {children.length > 1 && (
-        <ComboboxField label="Child" value={child} onChange={setStudentId} options={children.map((c) => ({ value: c.studentId, label: c.displayName || c.fullName, hint: c.classSection?.label }))} searchPlaceholder="Search…" />
+        <ComboboxField label="Child" required value={child} onChange={setStudentId} options={children.map((c) => ({ value: c.studentId, label: c.displayName || c.fullName, hint: c.classSection?.label }))} searchPlaceholder="Search…" />
       )}
       <fieldset>
         <legend className="mb-2 text-sm font-semibold">What is wrong?</legend>

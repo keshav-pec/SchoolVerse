@@ -191,6 +191,60 @@ describe('plain-language help', () => {
   });
 });
 
+describe('Subject Choice Rules: mandatory subjects', () => {
+  const offering = (id: string, name: string, offeringType: string) => ({
+    subjectOfferingId: id, classOfferingId: GO, academicSessionId: SID, locationId: LOC, subjectId: `s-${id}`, subjectCode: name.slice(0, 3).toUpperCase(), subjectName: name,
+    category: 'OTHER', offeringType, boardSubjectDefinitionId: null, boardSubjectCode: null, boardSubjectName: null, sectionOfferingIds: null, status: 'ACTIVE',
+  });
+  const subjects = [offering('o-math', 'Mathematics', 'MANDATORY'), offering('o-hin', 'Hindi', 'LANGUAGE'), offering('o-pun', 'Punjabi', 'LANGUAGE')];
+  const subject = (o: ReturnType<typeof offering>) => ({ subjectOfferingId: o.subjectOfferingId, subjectCode: o.subjectCode, subjectName: o.subjectName, status: 'ACTIVE' });
+
+  it('has no "Take all" rule, and refuses a mandatory subject in a new group with a way to fix it', async () => {
+    const onGoTo = vi.fn();
+    const mock = mockApi('SCHOOL_ADMIN', {
+      [`GET ${API}/academic-sessions/${SID}/class-offerings`]: { data: [schoolClass] },
+      [`GET ${API}/class-offerings/${GO}/choice-groups`]: { data: [] },
+      [`GET ${API}/class-offerings/${GO}/constraints`]: { data: [] },
+      [`GET ${API}/class-offerings/${GO}/subjects`]: { data: subjects },
+    });
+    const user = userEvent.setup();
+    renderWithApp(<RulesTab sessionId={SID} locationId={LOC} readOnly={false} status="DRAFT" onGoTo={onGoTo} />);
+
+    await user.click(await screen.findByRole('combobox', { name: /^how many can a student take/i }));
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose one', 'Choose a number', 'Optional']);
+    await user.keyboard('{Escape}');
+
+    await user.type(screen.getByLabelText(/^group name/i), 'Language 1');
+    await user.click(screen.getByLabelText(/^Hindi/));
+    await user.click(screen.getByLabelText(/^Mathematics/));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Mathematics is a mandatory subject. Mandatory subjects can’t be part of a choice rule');
+    expect(screen.getByRole('button', { name: /add group/i })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: /go to subjects/i }));
+    expect(onGoTo).toHaveBeenCalledWith('subjects');
+
+    // Untick it: the error goes and the group can be saved.
+    await user.click(screen.getByLabelText(/^Mathematics/));
+    await user.click(screen.getByLabelText(/^Punjabi/));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /add group/i }));
+    await waitFor(() => expect(mock.callsTo(`/class-offerings/${GO}/choice-groups`, 'POST')[0]?.body).toMatchObject({ name: 'Language 1', ruleType: 'CHOOSE_ONE', subjectOfferingIds: ['o-hin', 'o-pun'] }));
+  });
+
+  it('flags a saved group that holds a mandatory subject', async () => {
+    mockApi('SCHOOL_ADMIN', {
+      [`GET ${API}/academic-sessions/${SID}/class-offerings`]: { data: [schoolClass] },
+      [`GET ${API}/class-offerings/${GO}/choice-groups`]: {
+        data: [{ choiceGroupId: 'g1', classOfferingId: GO, academicSessionId: SID, name: 'Extras', ruleType: 'OPTIONAL', min: 0, max: 1, sequence: 1, status: 'ACTIVE', subjects: [subject(subjects[0]!), subject(subjects[1]!)], summary: 'Optionally choose up to 1 of Mathematics, Hindi' }],
+      },
+      [`GET ${API}/class-offerings/${GO}/constraints`]: { data: [] },
+      [`GET ${API}/class-offerings/${GO}/subjects`]: { data: subjects },
+    });
+    renderWithApp(<RulesTab sessionId={SID} locationId={LOC} readOnly={false} status="DRAFT" />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Mathematics is a mandatory subject. Mandatory subjects shouldn’t be part of a choice rule.');
+  });
+});
+
 describe('read-only roles', () => {
   it('Faculty sees the structure and no controls to change it', async () => {
     mockApi('FACULTY', {
@@ -449,6 +503,57 @@ describe('editing a programme', () => {
     const dialog = await screen.findByRole('dialog', { name: /edit science/i });
     await user.click(within(dialog).getByRole('button', { name: /save changes/i }));
     expect(await within(dialog).findByText(/cannot come before the first class/i)).toBeInTheDocument();
+  });
+
+  it('lists a subject taught in both classes once, without a class tag, and its choice covers both classes', async () => {
+    const user = userEvent.setup();
+    const OFF12 = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const mock = mockApi('SCHOOL_ADMIN', {
+      ...handlers(),
+      [`GET ${API}/academic-programmes`]: {
+        data: [{ ...programme, subjectRules: [...programme.subjectRules, { ...programme.subjectRules[0], subjectOfferingId: 'o12-phy' }] }],
+      },
+      [`GET ${API}/academic-sessions/${SID}/class-offerings`]: {
+        data: [{ ...schoolClass, classOfferingId: OFF, classId: G11, displayName: 'Class XI' }, { ...schoolClass, classOfferingId: OFF12, classId: G12, displayName: 'Class XII' }],
+      },
+      [`GET ${API}/class-offerings/${OFF12}/subjects`]: {
+        data: [
+          { subjectOfferingId: 'o12-phy', subjectId: 's-phy', subjectName: 'Physics', subjectCode: 'PHY', status: 'ACTIVE' },
+          { subjectOfferingId: 'o12-bio', subjectId: 's-bio', subjectName: 'Biology', subjectCode: 'BIO', status: 'ACTIVE' },
+        ],
+      },
+      [`GET ${API}/class-offerings/${OFF}/subjects`]: {
+        data: [
+          { subjectOfferingId: 'o-phy', subjectId: 's-phy', subjectName: 'Physics', subjectCode: 'PHY', status: 'ACTIVE' },
+          { subjectOfferingId: 'o-bio', subjectId: 's-bio', subjectName: 'Biology', subjectCode: 'BIO', status: 'ACTIVE' },
+        ],
+      },
+    });
+    renderWithApp(<ProgrammesTab sessionId={SID} status="DRAFT" locationId={LOC} readOnly={false} />);
+
+    // The card names Physics once, though the programme keeps a rule for each class.
+    const card = within(await screen.findByRole('list', { name: 'Programmes' }));
+    expect(card.getByText('Physics')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Edit Science' }));
+    const dialog = await screen.findByRole('dialog', { name: /edit science/i });
+    await waitFor(() => expect(within(dialog).getAllByRole('combobox', { name: /^requirement for/i })).toHaveLength(2));
+    expect(within(dialog).getByRole('combobox', { name: 'Requirement for Physics' })).toHaveTextContent(/required/i);
+    expect(within(dialog).queryByText(/class xi/i)).not.toBeInTheDocument();
+
+    await pickOption(user, within(dialog).getByRole('combobox', { name: 'Requirement for Biology' }), /choice/i);
+    await user.click(within(dialog).getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(mock.callsTo(`/academic-programmes/${PROG}`, 'PATCH')).toHaveLength(1));
+    expect(mock.callsTo(`/academic-programmes/${PROG}`, 'PATCH')[0]?.body).toMatchObject({
+      subjectRules: [
+        { subjectOfferingId: 'o-phy', requirement: 'REQUIRED' },
+        { subjectOfferingId: 'o12-phy', requirement: 'REQUIRED' },
+        { subjectOfferingId: 'o-bio', requirement: 'CHOICE' },
+        { subjectOfferingId: 'o12-bio', requirement: 'CHOICE' },
+      ],
+      choiceMin: 1,
+      choiceMax: 1,
+    });
   });
 
   it('read-only sessions have no edit button', async () => {

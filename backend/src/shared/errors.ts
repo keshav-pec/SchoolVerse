@@ -88,6 +88,7 @@ export const ERROR_CODES = {
   },
   ANOTHER_SESSION_ACTIVE: { status: 409, message: 'Another academic session is already active. Close it before activating this one.' },
   SUBJECT_IN_ANOTHER_GROUP: { status: 409, message: 'A subject can belong to only one choice group per class.' },
+  MANDATORY_IN_CHOICE_GROUP: { status: 400, message: 'Mandatory subjects cannot be part of a choice rule.' },
   CONSTRAINT_EXISTS: { status: 409, message: 'This subject rule already exists.' },
   PROGRAMME_CODE_TAKEN: { status: 409, message: 'A programme with this code already exists for this location in this session.' },
   ACADEMIC_NOT_USABLE: { status: 409, message: 'This academic record cannot be used for new assignments.' },

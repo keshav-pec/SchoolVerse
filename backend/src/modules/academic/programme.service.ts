@@ -107,8 +107,9 @@ async function checkProgramme(
   const repeated = ids.find((id, i) => ids.indexOf(id) !== i);
   if (repeated) throw AppError.validation({ subjectRules: 'Each subject can be listed only once.' });
 
+  let offerings: SubjectOfferingDoc[] = [];
   if (ids.length > 0) {
-    const offerings = await SubjectOffering.find({ tenantId: ctx.tenantId, _id: { $in: ids }, sessionId: session._id, locationId }).session(db).lean<SubjectOfferingDoc[]>();
+    offerings = await SubjectOffering.find({ tenantId: ctx.tenantId, _id: { $in: ids }, sessionId: session._id, locationId }).session(db).lean<SubjectOfferingDoc[]>();
     const classOfferings = await ClassOffering.find({ tenantId: ctx.tenantId, _id: { $in: [...new Set(offerings.map((o) => o.classOfferingId))] } })
       .session(db)
       .lean<ClassOfferingDoc[]>();
@@ -127,7 +128,9 @@ async function checkProgramme(
     }
   }
 
-  const choiceCount = shape.subjectRules.filter((r) => r.requirement === 'CHOICE').length;
+  // One subject taught in several classes of the range has one rule per class, but it is still one choice for a student.
+  const choiceIds = shape.subjectRules.filter((r) => r.requirement === 'CHOICE').map((r) => r.subjectOfferingId);
+  const choiceCount = new Set(choiceIds.map((id) => offerings.find((o) => o._id === id)?.subjectId ?? id)).size;
   if (choiceCount === 0) return { choiceMin: null, choiceMax: null };
   const choiceMin = shape.choiceMin ?? 1;
   const choiceMax = shape.choiceMax ?? choiceMin;

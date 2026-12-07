@@ -179,7 +179,7 @@ function BankForm({ bank, onClose, locations }: { bank: BankAccountDTO | null; o
         <TextField label="Name for this account" required value={label} onChange={(e) => setLabel(e.target.value)} hint="Example: Fee collection account." maxLength={80} />
         <TextField label="Bank" required value={bankName} onChange={(e) => setBankName(e.target.value)} hint="Example: State Bank of India." maxLength={100} />
         <TextField label="Account holder" value={holder} onChange={(e) => setHolder(e.target.value)} hint="Optional." maxLength={100} />
-        <ComboboxField label="Used for" value={purpose} onChange={(v) => setPurpose(v as BankPurpose)} options={BANK_PURPOSES.map((p) => ({ value: p, label: BANK_PURPOSE_LABELS[p] ?? p }))} searchPlaceholder="Search…" />
+        <ComboboxField label="Used for" required value={purpose} onChange={(v) => setPurpose(v as BankPurpose)} options={BANK_PURPOSES.map((p) => ({ value: p, label: BANK_PURPOSE_LABELS[p] ?? p }))} searchPlaceholder="Search…" />
         <TextField
           label={bank ? 'New account number' : 'Account number'}
           required={!bank}

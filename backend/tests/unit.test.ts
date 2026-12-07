@@ -740,6 +740,26 @@ describe('student rules without a database (Module 4, Part 1)', () => {
       expect(check(['p', 'u'], { programme: { ...stream, kind: 'FLEXIBLE' } }).problems.map((p) => p.code)).not.toContain('PROGRAMME_REQUIRED');
       expect(mandatoryOfferingIds(offerings, [{ id: 'g3', name: 'All', ruleType: 'REQUIRED_ALL', min: 2, max: 2, subjectOfferingIds: ['h', 'x'], active: true }])).toEqual(['m', 'e', 'h']);
     });
+
+    it('a stream that covers several classes only applies the rules for the student’s own class', () => {
+      // "h12" / "c12" stand for the same subjects in the next class of the range: not offered in this class.
+      const twoClasses: CheckProgramme = {
+        name: 'Science',
+        kind: 'STREAM',
+        subjectRules: [
+          { subjectOfferingId: 'h', requirement: 'REQUIRED' },
+          { subjectOfferingId: 'h12', requirement: 'REQUIRED' },
+          { subjectOfferingId: 'c', requirement: 'CHOICE' },
+          { subjectOfferingId: 'c12', requirement: 'CHOICE' },
+          { subjectOfferingId: 'b', requirement: 'CHOICE' },
+        ],
+        choiceMin: 1,
+        choiceMax: 1,
+      };
+      expect(check(['h', 'c'], { programme: twoClasses }).valid).toBe(true);
+      const tooFew = check(['h', 'u'], { programme: twoClasses }).problems.find((p) => p.code === 'PROGRAMME_CHOICE_TOO_FEW');
+      expect(tooFew?.subjectOfferingIds).toEqual(['c', 'b']);
+    });
   });
 });
 

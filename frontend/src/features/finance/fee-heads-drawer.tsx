@@ -109,7 +109,7 @@ function HeadForm({ head, onDone }: { head: FeeHeadDTO | null; onDone: () => voi
       <DrawerBody className="space-y-4">
         <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} hint="Example: Tuition Fee." maxLength={80} />
         {!head && <TextField label="Short code" required value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} hint="Capital letters or numbers. Example: TUITION." maxLength={20} />}
-        <ComboboxField label="Kind of fee" value={category} onChange={(v) => setCategory(v as FeeCategory)} options={FEE_CATEGORIES.map((c) => ({ value: c, label: FEE_CATEGORY_LABELS[c] ?? c }))} searchPlaceholder="Search…" />
+        <ComboboxField label="Kind of fee" required value={category} onChange={(v) => setCategory(v as FeeCategory)} options={FEE_CATEGORIES.map((c) => ({ value: c, label: FEE_CATEGORY_LABELS[c] ?? c }))} searchPlaceholder="Search…" />
         {!head && (
           <label className="flex items-start gap-3 text-sm">
             <input type="checkbox" className="mt-0.5 size-5 accent-[var(--color-brand)]" checked={deposit} onChange={(e) => { setDeposit(e.target.checked); setAccountId(''); }} />
@@ -144,6 +144,7 @@ function HeadForm({ head, onDone }: { head: FeeHeadDTO | null; onDone: () => voi
             />
             <ComboboxField
               label="Is tax added on top?"
+              required
               labelAside={<InfoTip label="About price and tax">{TIP_PRICE_INCLUDES_TAX}</InfoTip>}
               value={priceMode}
               onChange={(v) => setPriceMode(v as PriceMode)}

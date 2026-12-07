@@ -288,7 +288,7 @@ function ReplaceActions({ space, result, onDone }: { space: SpaceDTO; result: Ar
         </div>
       ) : (
         <div className="space-y-3 rounded-xl border border-line p-3">
-          <ComboboxField label="Room that takes over" value={roomId} onChange={setPicked} options={options} placeholder={data.loading ? 'Loading rooms…' : 'Choose…'} searchPlaceholder="Search rooms…" hint="The sections move today. Their old room stays in History." disabled={data.loading} />
+          <ComboboxField label="Room that takes over" required value={roomId} onChange={setPicked} options={options} placeholder={data.loading ? 'Loading rooms…' : 'Choose…'} searchPlaceholder="Search rooms…" hint="The sections move today. Their old room stays in History." disabled={data.loading} />
           {tooSmall && <TextareaField label="Keep the smaller room anyway? Why" hint="Optional. Fill this in only to move into a room with fewer seats." value={keepReason} onChange={(e) => setKeepReason(e.target.value)} rows={2} maxLength={300} />}
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => setChoosing(false)}>
@@ -497,7 +497,7 @@ export function UnavailableDialog({ space, onClose, onMakeInactive }: { space: S
           options={BLOCK_REASON_CODES.map((c) => ({ value: c, label: BLOCK_REASON_LABELS[c] }))}
           searchPlaceholder="Search reasons…"
         />
-        <ComboboxField label="What is allowed" value={blockType} onChange={setBlockType} options={BLOCK_TYPES.map((t) => ({ value: t, label: BLOCK_TYPE_LABELS[t] }))} searchPlaceholder="Search…" />
+        <ComboboxField label="What is allowed" required value={blockType} onChange={setBlockType} options={BLOCK_TYPES.map((t) => ({ value: t, label: BLOCK_TYPE_LABELS[t] }))} searchPlaceholder="Search…" />
         <TextareaField label="Note" hint="Optional. Example: Roof repair." value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={300} />
         {error && <Alert tone="danger">{error}</Alert>}
       </div>

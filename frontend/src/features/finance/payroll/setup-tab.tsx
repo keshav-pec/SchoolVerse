@@ -109,7 +109,7 @@ function StructureDialog({ components, onClose }: { components: SalaryComponentD
           <TextField label="Starts from" type="date" required value={from} onChange={(e) => setFrom(e.target.value)} />
         </div>
         <fieldset className="space-y-2">
-          <legend className="mb-1 text-sm font-semibold">Salary parts</legend>
+          <legend className="mb-1 text-sm font-semibold">Salary parts<span aria-hidden="true" className="ml-0.5 text-danger">*</span></legend>
           {active.map((c) => {
             const on = items[c.componentId] !== undefined;
             const v = items[c.componentId];
@@ -292,6 +292,7 @@ function RevisionDialog({ onClose }: { onClose: () => void }) {
         </div>
         <ComboboxField
           label="If the date is in the past"
+          required
           value={arrears}
           onChange={setArrears}
           searchPlaceholder="Search…"
@@ -381,8 +382,8 @@ function ComponentsCard() {
         <div className="mb-3 grid gap-3 rounded-xl border border-line p-3 sm:grid-cols-4">
           <TextField label="Code" required value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })} hint="Example: TA" maxLength={20} />
           <TextField label="Name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} hint="Example: Transport Allowance" maxLength={60} />
-          <ComboboxField label="Kind" value={form.type} onChange={(v) => setForm({ ...form, type: v })} searchPlaceholder="Search…" options={Object.entries(COMPONENT_TYPE_LABELS).map(([value, label]) => ({ value, label }))} />
-          <ComboboxField label="Worked out as" value={form.calc} onChange={(v) => setForm({ ...form, calc: v })} searchPlaceholder="Search…" options={Object.entries(COMPONENT_CALC_LABELS).map(([value, label]) => ({ value, label }))} />
+          <ComboboxField label="Kind" required value={form.type} onChange={(v) => setForm({ ...form, type: v })} searchPlaceholder="Search…" options={Object.entries(COMPONENT_TYPE_LABELS).map(([value, label]) => ({ value, label }))} />
+          <ComboboxField label="Worked out as" required value={form.calc} onChange={(v) => setForm({ ...form, calc: v })} searchPlaceholder="Search…" options={Object.entries(COMPONENT_CALC_LABELS).map(([value, label]) => ({ value, label }))} />
           <div className="sm:col-span-4">
             <Button size="sm" disabled={!form.code || !form.name.trim()} loading={save.isPending} loadingText="Saving…" onClick={() => save.mutate(form, { onSuccess: () => setAdding(false) })}>
               Save Part

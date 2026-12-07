@@ -61,7 +61,7 @@ export function CancelTab({ planId, locationId, day, date }: { planId: string; l
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="space-y-3 p-4 sm:p-5" aria-label="Cancel a lesson">
           <h2 className="text-lg font-bold">Cancel A Lesson</h2>
-          <ComboboxField label="Lesson" value={lessonId} onChange={setLessonId} options={live.map((l) => ({ value: l.entryId, label: l.label, hint: l.when }))} placeholder="Choose…" searchPlaceholder="Search lessons…" />
+          <ComboboxField label="Lesson" required value={lessonId} onChange={setLessonId} options={live.map((l) => ({ value: l.entryId, label: l.label, hint: l.when }))} placeholder="Choose…" searchPlaceholder="Search lessons…" />
           <TextareaField label="Reason" required value={reason} onChange={(e) => setReason(e.target.value)} rows={2} />
           <Button disabled={!lessonId || !reason.trim()} loading={busy} loadingText="Saving…" onClick={() => void run(() => ops.createOverride({ type: 'CLASS_CANCELLED', entryId: lessonId, date, reason: reason.trim() }).then(() => { setLessonId(''); setReason(''); }), 'Lesson cancelled.')}>
             Cancel Lesson
@@ -93,9 +93,9 @@ export function CancelTab({ planId, locationId, day, date }: { planId: string; l
           Swap Two Periods <InfoTip label="About swapping">{DAILY_TIPS.swap}</InfoTip>
         </h2>
         <div className="grid gap-3 sm:grid-cols-3">
-          <ComboboxField label="Section" value={swapSection} onChange={(v) => { setSwapSection(v); setA(''); setB(''); }} options={(resolution.data?.rows ?? []).map((s) => ({ value: s.sectionOfferingId, label: s.label }))} placeholder="Choose…" searchPlaceholder="Search sections…" />
-          <ComboboxField label="First period" value={a} onChange={setA} options={sectionLessons.filter((l) => l.entryId !== b).map((l) => ({ value: l.entryId, label: l.label, hint: l.when }))} placeholder="Choose…" searchPlaceholder="Search…" />
-          <ComboboxField label="Second period" value={b} onChange={setB} options={sectionLessons.filter((l) => l.entryId !== a).map((l) => ({ value: l.entryId, label: l.label, hint: l.when }))} placeholder="Choose…" searchPlaceholder="Search…" />
+          <ComboboxField label="Section" required value={swapSection} onChange={(v) => { setSwapSection(v); setA(''); setB(''); }} options={(resolution.data?.rows ?? []).map((s) => ({ value: s.sectionOfferingId, label: s.label }))} placeholder="Choose…" searchPlaceholder="Search sections…" />
+          <ComboboxField label="First period" required value={a} onChange={setA} options={sectionLessons.filter((l) => l.entryId !== b).map((l) => ({ value: l.entryId, label: l.label, hint: l.when }))} placeholder="Choose…" searchPlaceholder="Search…" />
+          <ComboboxField label="Second period" required value={b} onChange={setB} options={sectionLessons.filter((l) => l.entryId !== a).map((l) => ({ value: l.entryId, label: l.label, hint: l.when }))} placeholder="Choose…" searchPlaceholder="Search…" />
         </div>
         {a && b && (
           <p className="text-sm" data-testid="swap-preview">
@@ -111,7 +111,7 @@ export function CancelTab({ planId, locationId, day, date }: { planId: string; l
       <details className="rounded-card border border-line bg-white p-4 sm:p-5">
         <summary className="cursor-pointer text-base font-bold">More One-Day Changes</summary>
         <div className="mt-3 flex flex-wrap items-end gap-3">
-          <ComboboxField label="Lesson" containerClassName="w-72" value={moreId} onChange={setMoreId} options={live.map((l) => ({ value: l.entryId, label: l.label, hint: l.when }))} placeholder="Choose…" searchPlaceholder="Search lessons…" hint="Special activity, another subject, or joining another lesson." />
+          <ComboboxField label="Lesson" required containerClassName="w-72" value={moreId} onChange={setMoreId} options={live.map((l) => ({ value: l.entryId, label: l.label, hint: l.when }))} placeholder="Choose…" searchPlaceholder="Search lessons…" hint="Special activity, another subject, or joining another lesson." />
           <Button variant="outline" disabled={!moreId} onClick={() => setMore(live.find((l) => l.entryId === moreId) ?? null)}>
             Choose A Change
           </Button>

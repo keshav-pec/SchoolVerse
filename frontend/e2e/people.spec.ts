@@ -233,10 +233,10 @@ test.describe('sensitive data', () => {
     // ── Show asks for the password; a wrong one is refused, the right one shows the value
     await page.getByRole('button', { name: 'Show account number' }).click();
     const stepUp = page.getByRole('dialog', { name: /confirm your password/i });
-    await stepUp.getByLabel('Password', { exact: true }).fill('not-the-password-1');
+    await stepUp.getByLabel(/^Password\*?$/).fill('not-the-password-1');
     await stepUp.getByRole('button', { name: /^confirm$/i }).click();
     await expect(stepUp.getByText(/that password is not right/i)).toBeVisible();
-    await stepUp.getByLabel('Password', { exact: true }).fill(DEMO_PASSWORD);
+    await stepUp.getByLabel(/^Password\*?$/).fill(DEMO_PASSWORD);
     await stepUp.getByRole('button', { name: /^confirm$/i }).click();
     await expect(page.locator('[data-revealed]')).toHaveText(/^0{8}\d{4}$/);
     // it hides itself again
@@ -433,6 +433,14 @@ test.describe('visual', () => {
         await noOverflow('directory');
         await shot('directory');
 
+        // Grid: one photo card per person; the name opens the record. Back to List for the rest of the pass.
+        await page.getByRole('group', { name: 'Show as' }).getByRole('button', { name: 'Grid' }).click();
+        const cards = page.getByRole('list', { name: 'Faculty and staff' });
+        await expect(cards.getByRole('link', { name: /Anita Kapoor/ })).toBeVisible();
+        await noOverflow('directory-grid');
+        await shot('directory-grid');
+        await page.getByRole('group', { name: 'Show as' }).getByRole('button', { name: 'List' }).click();
+
         await page.getByRole('button', { name: /add employee/i }).click();
         await expect(page.getByRole('dialog', { name: /add employee/i })).toBeVisible();
         await noOverflow('add-employee');
@@ -496,6 +504,10 @@ test.describe('visual', () => {
         await expect(page.getByRole('list', { name: 'Colleagues' })).toBeVisible();
         await noOverflow('colleagues');
         await shot('colleagues');
+        await page.getByRole('group', { name: 'Show as' }).getByRole('button', { name: 'List' }).click();
+        await expect(page.getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true');
+        await noOverflow('colleagues-list');
+        await shot('colleagues-list');
         await context.close();
       }
     }

@@ -105,6 +105,7 @@ function GstPayments({ month }: { month: string }) {
       <div className="grid gap-3 sm:grid-cols-3">
         <ComboboxField
           label="What"
+          required
           value={f.kind}
           onChange={(v) => setF({ ...f, kind: v })}
           searchPlaceholder="Search…"
@@ -113,11 +114,11 @@ function GstPayments({ month }: { month: string }) {
             { value: 'USE_ITC', label: 'Set off with claimed ITC' },
           ]}
         />
-        <ComboboxField label="Tax" value={f.head} onChange={(v) => setF({ ...f, head: v })} searchPlaceholder="Search…" options={['CGST', 'SGST', 'IGST'].map((h) => ({ value: h, label: h }))} />
+        <ComboboxField label="Tax" required value={f.head} onChange={(v) => setF({ ...f, head: v })} searchPlaceholder="Search…" options={['CGST', 'SGST', 'IGST'].map((h) => ({ value: h, label: h }))} />
         <MoneyField label="Amount" required value={amount} onChange={setAmount} />
         {pay && <ComboboxField label="Paid from" required value={f.bankAccountId} onChange={(v) => setF({ ...f, bankAccountId: v })} placeholder="Choose…" searchPlaceholder="Search accounts…" options={(banks.data ?? []).filter((b) => b.status === 'ACTIVE').map((b) => ({ value: b.bankAccountId, label: b.label, hint: b.accountNumberMasked }))} />}
         {pay && <TextField label="Challan number" value={f.challanRef} onChange={(e) => setF({ ...f, challanRef: e.target.value })} maxLength={60} />}
-        <TextField label="Date" type="date" value={f.paidOn} max={todayLocal()} onChange={(e) => setF({ ...f, paidOn: e.target.value })} />
+        <TextField label="Date" required type="date" value={f.paidOn} max={todayLocal()} onChange={(e) => setF({ ...f, paidOn: e.target.value })} />
       </div>
       {save.error && <ErrorBanner error={save.error} className="mt-2" />}
       <Button

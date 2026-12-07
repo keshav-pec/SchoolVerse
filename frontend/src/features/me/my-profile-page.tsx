@@ -118,6 +118,8 @@ function EditDetails({ me, onClose }: { me: SelfProfileDTO; onClose: () => void 
       else setFormError(messageFor(err));
     }
   };
+  // The emergency contact is optional, but once started all three parts are needed.
+  const hasEmergencyContact = Boolean(v.ecName.trim() || v.ecRelation.trim() || v.ecPhone.trim());
 
   return (
     <form
@@ -199,18 +201,21 @@ function EditDetails({ me, onClose }: { me: SelfProfileDTO; onClose: () => void 
         <div className="grid gap-4 sm:grid-cols-3">
           <TextField
             label="Name"
+            required={hasEmergencyContact}
             value={v.ecName}
             onChange={set('ecName')}
             error={errors['emergencyContact.name']}
           />
           <TextField
             label="Relation"
+            required={hasEmergencyContact}
             value={v.ecRelation}
             onChange={set('ecRelation')}
             error={errors['emergencyContact.relation']}
           />
           <TextField
             label="Phone"
+            required={hasEmergencyContact}
             type="tel"
             value={v.ecPhone}
             onChange={set('ecPhone')}

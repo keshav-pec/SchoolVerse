@@ -123,6 +123,8 @@ function EditDrawer({
       else setFormError(messageFor(err));
     }
   };
+  // Bank details are optional, but once started all four parts are needed.
+  const bankStarted = !removeBank && Object.values(bank).some((x) => x.trim() !== '');
 
   return (
     <Drawer open onOpenChange={(open) => !open && !pending && onClose()}>
@@ -200,6 +202,7 @@ function EditDrawer({
               )}
               <TextField
                 label="Account holder name"
+                required={bankStarted}
                 value={bank.accountHolderName}
                 onChange={(e) => setBank((b) => ({ ...b, accountHolderName: e.target.value }))}
                 error={errors['bank.accountHolderName']}
@@ -207,6 +210,7 @@ function EditDrawer({
               />
               <TextField
                 label="Account number"
+                required={bankStarted}
                 inputMode="numeric"
                 autoComplete="off"
                 value={bank.accountNumber}
@@ -217,6 +221,7 @@ function EditDrawer({
               <div className="grid gap-4 sm:grid-cols-2">
                 <TextField
                   label="IFSC code"
+                  required={bankStarted}
                   autoComplete="off"
                   value={bank.ifsc}
                   onChange={(e) => setBank((b) => ({ ...b, ifsc: e.target.value }))}
@@ -225,6 +230,7 @@ function EditDrawer({
                 />
                 <TextField
                   label="Bank name"
+                  required={bankStarted}
                   value={bank.bankName}
                   onChange={(e) => setBank((b) => ({ ...b, bankName: e.target.value }))}
                   error={errors['bank.bankName']}

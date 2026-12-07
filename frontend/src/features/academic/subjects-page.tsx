@@ -55,12 +55,13 @@ function BoardCodes({ subject }: { subject: SubjectDTO }) {
         <ComboboxField
           containerClassName="w-48"
           label="Board · version"
+          required
           value={versionId || options[0]?.id || ''}
           onChange={setVersionId}
           options={options.map((o) => ({ value: o.id, label: o.label }))}
           searchPlaceholder="Search versions…"
         />
-        <TextField containerClassName="w-32" label="Code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="041" />
+        <TextField containerClassName="w-32" label="Code" required value={code} onChange={(e) => setCode(e.target.value)} placeholder="041" />
         <Button
           variant="secondary"
           disabled={!code.trim() || options.length === 0}
@@ -134,6 +135,7 @@ function SubjectDrawer({ open, onOpenChange, subject }: { open: boolean; onOpenC
             <TextField label="Short name" value={form.shortName} error={errors.shortName} onChange={(e) => setForm({ ...form, shortName: e.target.value })} />
             <ComboboxField
               label="Category"
+              required
               value={form.category}
               error={errors.category}
               onChange={(v) => setForm({ ...form, category: v as SubjectCategory })}

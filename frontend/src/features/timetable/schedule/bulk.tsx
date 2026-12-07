@@ -108,7 +108,7 @@ function MoveMany({ open, onClose, cells, grid, onDone }: { open: boolean; onClo
       }
     >
       <div className="space-y-3">
-        <ComboboxField label="Move to" value={day} onChange={(v) => setDay(v as Weekday)} options={grid.days.map((d) => ({ value: d.weekday, label: d.label }))} searchPlaceholder="Search days…" />
+        <ComboboxField label="Move to" required value={day} onChange={(v) => setDay(v as Weekday)} options={grid.days.map((d) => ({ value: d.weekday, label: d.label }))} searchPlaceholder="Search days…" />
         {preview.isLoading && <Skeleton className="h-12 rounded-xl" role="status" aria-label="Checking" />}
         {preview.data && (
           <Alert tone={all ? 'success' : good > 0 ? 'warning' : 'danger'} title={preview.data.summary}>
@@ -204,7 +204,7 @@ export function SectionActions({ action, onClose, grid, sectionId, classOffering
         }
       >
         <div className="space-y-3">
-          <ComboboxField label="Copy from" value={from} onChange={(v) => setFrom(v as Weekday)} options={grid.days.map((d) => ({ value: d.weekday, label: d.label }))} searchPlaceholder="Search days…" />
+          <ComboboxField label="Copy from" required value={from} onChange={(v) => setFrom(v as Weekday)} options={grid.days.map((d) => ({ value: d.weekday, label: d.label }))} searchPlaceholder="Search days…" />
           <div className="flex flex-wrap gap-2" role="group" aria-label="Copy to">
             {grid.days.filter((d) => d.weekday !== from).map((d) => (
               <label key={d.weekday} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm font-semibold">
@@ -255,11 +255,12 @@ export function SectionActions({ action, onClose, grid, sectionId, classOffering
       >
         <div className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
-            <ComboboxField label="Kind" value={kind} onChange={(v) => setKind(v as EntryType)} options={(['ASSEMBLY', 'LIBRARY', 'SPORTS', 'CLUB', 'HOMEROOM', 'OTHER'] as EntryType[]).map((v) => ({ value: v, label: ENTRY_TYPE_LABELS[v] }))} searchPlaceholder="Search…" />
+            <ComboboxField label="Kind" required value={kind} onChange={(v) => setKind(v as EntryType)} options={(['ASSEMBLY', 'LIBRARY', 'SPORTS', 'CLUB', 'HOMEROOM', 'OTHER'] as EntryType[]).map((v) => ({ value: v, label: ENTRY_TYPE_LABELS[v] }))} searchPlaceholder="Search…" />
             <TextField label="Name" hint="Optional." value={name} onChange={(e) => setName(e.target.value)} />
-            <ComboboxField label="Period" value={periodId} onChange={setPeriodId} options={lessonPeriods.map((p) => ({ value: p.periodId, label: p.periodName, hint: `${p.start}–${p.end}` }))} placeholder="Choose a period" searchPlaceholder="Search periods…" />
+            <ComboboxField label="Period" required value={periodId} onChange={setPeriodId} options={lessonPeriods.map((p) => ({ value: p.periodId, label: p.periodName, hint: `${p.start}–${p.end}` }))} placeholder="Choose a period" searchPlaceholder="Search periods…" />
             <ComboboxField
               label="For"
+              required
               value={scope}
               onChange={(v) => setScope(v as typeof scope)}
               options={[

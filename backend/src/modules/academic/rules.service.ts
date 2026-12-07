@@ -101,11 +101,21 @@ async function toGroupDTOs(ctx: ServiceContext, docs: SubjectChoiceGroupDoc[], d
   });
 }
 
-/** Items must be offerings of this class offering and in no other group of it. */
+/** Items must be offerings of this class offering, not mandatory, and in no other group of it. */
 async function assertGroupItems(ctx: ServiceContext, classOfferingId: string, ids: string[], exceptGroupId: string | null, db: ClientSession) {
-  const found = await SubjectOffering.find({ tenantId: ctx.tenantId, classOfferingId, _id: { $in: ids } }).select('_id').session(db).lean<{ _id: string }[]>();
+  const found = await SubjectOffering.find({ tenantId: ctx.tenantId, classOfferingId, _id: { $in: ids } }).select('_id offeringType').session(db).lean<Pick<SubjectOfferingDoc, '_id' | 'offeringType'>[]>();
   if (found.length !== ids.length) {
     throw AppError.validation({ subjectOfferingIds: 'Choose subjects that are offered for this class.' });
+  }
+  // Every student already studies a mandatory subject, so it cannot also be something they choose.
+  const mandatory = ids.filter((id) => found.find((o) => o._id === id)?.offeringType === 'MANDATORY');
+  if (mandatory.length > 0) {
+    const labels = await labelsFor(ctx, mandatory, db);
+    const names = mandatory.map((id) => labels.get(id)?.subjectName ?? id);
+    throw new AppError('MANDATORY_IN_CHOICE_GROUP', `${names.join(', ')} ${names.length === 1 ? 'is a mandatory subject' : 'are mandatory subjects'}. Mandatory subjects cannot be part of a choice rule.`, {
+      fields: { subjectOfferingIds: `Remove the mandatory subject${names.length === 1 ? '' : 's'}: ${names.join(', ')}.` },
+      subjectOfferingIds: mandatory,
+    });
   }
   const others = await SubjectChoiceGroup.find({ tenantId: ctx.tenantId, classOfferingId, ...(exceptGroupId ? { _id: { $ne: exceptGroupId } } : {}), subjectOfferingIds: { $in: ids } })
     .session(db)

@@ -154,6 +154,15 @@ export function mandatoryOfferingIds(offerings: readonly CheckOffering[], groups
   return [...ids];
 }
 
+/**
+ * A programme can cover several classes (e.g. Class 11 to 12), and it keeps one rule per class's subject.
+ * Only the rules for the subjects of the class being checked apply to a student of that class.
+ */
+export function rulesForClass(programme: CheckProgramme, offerings: readonly Pick<CheckOffering, 'id'>[]): CheckProgramme {
+  const ids = new Set(offerings.map((o) => o.id));
+  return { ...programme, subjectRules: programme.subjectRules.filter((r) => ids.has(r.subjectOfferingId)) };
+}
+
 const list = (names: string[]) => (names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 
 /**
@@ -216,7 +225,7 @@ export function checkSubjectSelection(input: SubjectCheckInput): SubjectSelectio
     }
   }
 
-  const programme = input.programme;
+  const programme = input.programme && rulesForClass(input.programme, input.offerings);
   // A flexible combination has no fixed subject list of its own: the class's groups and rules above are what applies.
   if (programme && programme.kind === 'STREAM') {
     const ruleIds = new Set(programme.subjectRules.map((r) => r.subjectOfferingId));

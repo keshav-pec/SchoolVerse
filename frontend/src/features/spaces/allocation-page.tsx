@@ -92,7 +92,7 @@ function KeepClosestDialog({ row, onClose }: { row: UnresolvedSectionDTO; onClos
         <Alert tone="warning">
           {row.section.label} has <b>{row.section.strength} students</b>, but {room.spaceName} holds <b>{room.academicCapacity ?? '?'}</b>.
         </Alert>
-        <TextareaField label="Why keep this room?" hint="Required. Example: Extra desks added." value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={300} autoFocus />
+        <TextareaField label="Why keep this room?" required hint="Example: Extra desks added." value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={300} autoFocus />
         {error && <Alert tone="danger">{error}</Alert>}
       </div>
     </Modal>
