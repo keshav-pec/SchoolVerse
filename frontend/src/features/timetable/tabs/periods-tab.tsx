@@ -19,6 +19,7 @@ import {
 } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
+import { BubbleMultiSelect } from '@/components/ui/bubble-select';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Combobox } from '@/components/ui/combobox';
@@ -278,10 +279,10 @@ function WhoUsesWhich({ plan, schedules, assignments, canEdit }: { plan: Timetab
   const apply = useTimetableMutation((body: Record<string, unknown>) => api.post<BellBulkResultDTO>(`/timetable-plans/${plan.planId}/bell-assignments/bulk`, body), {
     success: (r) => (r.defaultSet ? 'School default changed.' : `Daily Periods set for ${r.applied} ${r.applied === 1 ? 'item' : 'items'}.`),
   });
-  const usesOf = (classOfferingId: string): string => {
+  /** Short text for a class that has its own Daily Periods; nothing when it follows the school default. */
+  const ownUse = (classOfferingId: string): string | undefined => {
     const rows = assignments.items.filter((a) => a.scope === 'CLASS' && a.classOfferingId === classOfferingId);
-    if (rows.length === 0) return `School default (${nameOf.get(assignments.defaultBellScheduleId ?? '') ?? 'none yet'})`;
-    return rows.map((r) => `${nameOf.get(r.bellScheduleId) ?? 'Unknown'}${r.weekdays.length ? ` on ${r.weekdays.map((d) => WEEKDAY_LABELS[d].slice(0, 3)).join(', ')}` : ''}`).join(', ');
+    return rows.length === 0 ? undefined : rows.map((r) => `${nameOf.get(r.bellScheduleId) ?? 'Unknown'}${r.weekdays.length ? ` (${r.weekdays.map((d) => WEEKDAY_LABELS[d].slice(0, 3)).join(', ')})` : ''}`).join(', ');
   };
   const sectionRows = assignments.items.filter((a) => a.scope === 'SECTION');
   const sectionOptions = (resolution.data?.rows ?? []).map((r) => ({ value: r.sectionOfferingId, label: r.label, hint: r.className }));
@@ -301,45 +302,41 @@ function WhoUsesWhich({ plan, schedules, assignments, canEdit }: { plan: Timetab
       )}
       {classes.isLoading && <Skeleton className="h-24" role="status" aria-label="Loading classes" />}
       {list.length > 0 && (
-        <div className="overflow-x-auto rounded-xl border border-line">
-          <table className="w-full text-sm">
-            <thead className="bg-canvas text-left text-[13px] text-muted">
-              <tr>
-                {canEdit && (
-                  <th scope="col" className="w-10 p-2">
-                    <input
-                      type="checkbox"
-                      aria-label="Select all classes"
-                      className="size-4 accent-brand"
-                      checked={picked.length === list.length}
-                      onChange={(e) => setPicked(e.target.checked ? list.map((c) => c.classOfferingId) : [])}
-                    />
-                  </th>
-                )}
-                <th scope="col" className="p-2 font-semibold">Class</th>
-                <th scope="col" className="p-2 font-semibold">Uses</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[13px] text-muted">
+              {canEdit ? 'Tap the classes you want to change. ' : ''}A name next to a class means it has its own Daily Periods. The others use the school default.
+            </p>
+            {canEdit && (
+              <label className="flex items-center gap-2 text-sm font-semibold">
+                <input
+                  type="checkbox"
+                  aria-label="Select all classes"
+                  className="size-4 accent-brand"
+                  checked={picked.length === list.length}
+                  onChange={(e) => setPicked(e.target.checked ? list.map((c) => c.classOfferingId) : [])}
+                />
+                All classes
+              </label>
+            )}
+          </div>
+          {canEdit ? (
+            <BubbleMultiSelect
+              aria-label="Classes"
+              value={picked}
+              onChange={setPicked}
+              options={list.map((c) => ({ value: c.classOfferingId, label: c.displayName, ariaLabel: `Choose ${c.displayName}`, hint: ownUse(c.classOfferingId), highlight: true }))}
+            />
+          ) : (
+            <ul className="flex flex-wrap gap-2" aria-label="Classes">
               {list.map((c) => (
-                <tr key={c.classOfferingId}>
-                  {canEdit && (
-                    <td className="p-2">
-                      <input
-                        type="checkbox"
-                        aria-label={`Choose ${c.displayName}`}
-                        className="size-4 accent-brand"
-                        checked={picked.includes(c.classOfferingId)}
-                        onChange={(e) => setPicked(e.target.checked ? [...picked, c.classOfferingId] : picked.filter((x) => x !== c.classOfferingId))}
-                      />
-                    </td>
-                  )}
-                  <th scope="row" className="p-2 text-left font-semibold">{c.displayName}</th>
-                  <td className="p-2 text-muted">{usesOf(c.classOfferingId)}</td>
-                </tr>
+                <li key={c.classOfferingId} className="inline-flex h-9 items-center gap-1.5 rounded-pill border border-line bg-white px-3.5 text-sm font-semibold">
+                  {c.displayName}
+                  <span className="text-[11px] font-medium text-muted">{ownUse(c.classOfferingId) ?? `Default`}</span>
+                </li>
               ))}
-            </tbody>
-          </table>
+            </ul>
+          )}
         </div>
       )}
       {canEdit && list.length > 0 && (
