@@ -6,7 +6,7 @@ import { EMPLOYEE_CATEGORY_LABELS, ROLE_LABELS, type ProfileChangeRequestDTO } f
 import { MyProfilePage } from '@/features/me/my-profile-page';
 import { RequireAuth, RequirePeopleAdmin } from '@/routes/guards';
 import { EMPLOYEE_ID, employeeProfile, restrictedProfile, selfProfile } from '@/test/fixtures';
-import { API, Ready, mockApi, pickOption, renderWithApp } from '@/test/utils';
+import { API, Ready, mockApi, pickOption, renderWithApp, type Handlers } from '@/test/utils';
 import { AddEmployeeDrawer } from '../add-employee-drawer';
 import { ColleaguesPage } from '../colleagues-page';
 import { EmployeePage } from '../employee-page';
@@ -176,22 +176,29 @@ const codeCheck = ({ url }: { url: URL }) => {
   return { data: { code, valid: true, available: !taken, message: taken ? 'This employee code is already in use.' : null, suggestion: taken ? 'FAC-008' : null } };
 };
 
+/** Opens the Add Employee drawer with empty lists; `handlers` replace or add answers. */
+async function openAddEmployee(handlers: Handlers = {}) {
+  const api = mockApi('SCHOOL_ADMIN', {
+    [`GET ${API}/master/locations`]: { data: [] },
+    [`GET ${API}/departments`]: { data: [] },
+    [`GET ${API}/designations`]: { data: [] },
+    [`GET ${API}/employees`]: { data: { items: [], page: 1, pageSize: 100, total: 0 } },
+    [`GET ${API}/employees/code-availability`]: codeCheck,
+    ...handlers,
+  });
+  renderWithApp(
+    <Ready>
+      <AddEmployeeDrawer open onOpenChange={vi.fn()} />
+    </Ready>,
+  );
+  const user = userEvent.setup();
+  const drawer = await screen.findByRole('dialog', { name: /add employee/i });
+  return { api, user, drawer };
+}
+
 describe('Add employee drawer (FSM-01)', () => {
   it('picking a category fills in the next free code, and a taken code offers the next free one', async () => {
-    mockApi('SCHOOL_ADMIN', {
-      [`GET ${API}/master/locations`]: { data: [] },
-      [`GET ${API}/departments`]: { data: [] },
-      [`GET ${API}/designations`]: { data: [] },
-      [`GET ${API}/employees`]: { data: { items: [], page: 1, pageSize: 100, total: 0 } },
-      [`GET ${API}/employees/code-availability`]: codeCheck,
-    });
-    renderWithApp(
-      <Ready>
-        <AddEmployeeDrawer open onOpenChange={vi.fn()} />
-      </Ready>,
-    );
-    const user = userEvent.setup();
-    const drawer = await screen.findByRole('dialog', { name: /add employee/i });
+    const { user, drawer } = await openAddEmployee();
     const code = within(drawer).getByLabelText(/^employee code/i);
 
     await pickOption(user, within(drawer).getByLabelText(/^category/i), EMPLOYEE_CATEGORY_LABELS.FACULTY);
@@ -208,24 +215,14 @@ describe('Add employee drawer (FSM-01)', () => {
 
   it('when there are no departments or designations, offers to add the suggested lists in one click', async () => {
     let departments: { departmentId: string; code: string; name: string; status: string }[] = [];
-    const api = mockApi('SCHOOL_ADMIN', {
-      [`GET ${API}/master/locations`]: { data: [] },
+    const { api, user, drawer } = await openAddEmployee({
       [`GET ${API}/departments`]: () => ({ data: departments }),
       [`GET ${API}/designations`]: { data: [{ designationId: 'g1', code: 'PGT', name: 'PGT', status: 'ACTIVE' }] },
-      [`GET ${API}/employees`]: { data: { items: [], page: 1, pageSize: 100, total: 0 } },
-      [`GET ${API}/employees/code-availability`]: codeCheck,
       [`POST ${API}/departments/suggested`]: () => {
         departments = [{ departmentId: 'd1', code: 'ACADEMICS', name: 'Academics', status: 'ACTIVE' }];
         return { status: 201, data: { created: departments, skipped: 0 } };
       },
     });
-    renderWithApp(
-      <Ready>
-        <AddEmployeeDrawer open onOpenChange={vi.fn()} />
-      </Ready>,
-    );
-    const user = userEvent.setup();
-    const drawer = await screen.findByRole('dialog', { name: /add employee/i });
     await user.type(within(drawer).getByLabelText(/^first name/i), 'Priya');
     await user.type(within(drawer).getByLabelText(/^last name/i), 'Sharma');
     await pickOption(user, within(drawer).getByLabelText(/^category/i), EMPLOYEE_CATEGORY_LABELS.FACULTY);
@@ -241,20 +238,7 @@ describe('Add employee drawer (FSM-01)', () => {
   });
 
   it('shows field errors on the first step and does not move on until they are fixed', async () => {
-    mockApi('SCHOOL_ADMIN', {
-      [`GET ${API}/master/locations`]: { data: [] },
-      [`GET ${API}/departments`]: { data: [] },
-      [`GET ${API}/designations`]: { data: [] },
-      [`GET ${API}/employees`]: { data: { items: [], page: 1, pageSize: 100, total: 0 } },
-      [`GET ${API}/employees/code-availability`]: codeCheck,
-    });
-    renderWithApp(
-      <Ready>
-        <AddEmployeeDrawer open onOpenChange={vi.fn()} />
-      </Ready>,
-    );
-    const user = userEvent.setup();
-    const drawer = await screen.findByRole('dialog', { name: /add employee/i });
+    const { user, drawer } = await openAddEmployee();
     // Joining date starts as today, so it isn't one of the errors.
     expect(within(drawer).getByLabelText(/^joining date/i)).toHaveValue(new Date().toLocaleDateString('en-CA'));
     await user.click(within(drawer).getByRole('button', { name: /^next/i }));

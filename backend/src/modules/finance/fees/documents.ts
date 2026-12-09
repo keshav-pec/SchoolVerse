@@ -1,42 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import type { ClientSession } from 'mongoose';
-import type { FeeDocumentKind, PriceMode } from '@shared';
+import type { FeeDocumentKind } from '@shared';
 import { AppError } from '../../../core/errors';
 import { addDays } from '../../../core/dates';
 import { auditFinance, emitFinance, fyCodeFor, nextNumber, type FinanceCtx } from '../core/context';
 import { postJournal, type PostLine } from '../core/posting';
 import type { ChartAccountDoc, TaxCodeDoc } from '../core/models';
 import { calculateTax } from '../tax/tax';
-import { FeeDocument, FeeDocumentLine, StudentLedgerEntry, type FeeDocumentDoc, type FeeHeadDoc } from './models';
+import type { BaseDoc } from '../../../db/plugins/base';
+import type { FinanceCommon } from '../core/fields';
+import { FeeDocument, FeeDocumentLine, StudentLedgerEntry, type FeeDocumentDoc, type FeeDocumentLineDoc, type FeeHeadDoc } from './models';
 
 /**
  * Pricing a fee line and issuing a document. Used by billing runs, late fees and debit notes, so every paper is made the same way:
  * the lines (a snapshot of price, discount and tax), the ledger row and the journal are written together, in one transaction.
  */
 
-export interface BuiltLine {
-  feeHeadId: string;
-  feeItemId: string | null;
-  description: string;
-  periodKey: string | null;
-  basePaise: number;
-  discountPaise: number;
-  taxableValuePaise: number;
-  taxCodeId: string | null;
-  rateBps: number;
-  priceMode: PriceMode;
-  cgstPaise: number;
-  sgstPaise: number;
-  igstPaise: number;
-  taxPaise: number;
-  totalPaise: number;
-  incomeAccountId: string;
-  isDeposit: boolean;
-  explanation: string;
-  concessionAwardIds: string[];
-  originalLineId?: string | null;
-  sourceKey: string;
-}
+/** A priced line before it is saved: the document line without its ids, number and quantity. */
+export type BuiltLine = Omit<FeeDocumentLineDoc, keyof BaseDoc | keyof FinanceCommon | 'documentId' | 'studentId' | 'lineNo' | 'qty' | 'originalLineId'> & { originalLineId?: string | null };
 
 /** Price one line: discount first, then tax on what is left. A refundable deposit carries no tax and no concession. */
 export function priceLine(input: { head: FeeHeadDoc; taxCode: TaxCodeDoc | null; basePaise: number; discountPaise: number; intraState: boolean; description: string; periodKey: string | null; feeItemId: string | null; sourceKey: string; explain: string[]; awardIds: string[] }): BuiltLine {

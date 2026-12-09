@@ -2,22 +2,12 @@ import { Schema, model } from 'mongoose';
 import { baseSchemaOptions, uuidPrimaryKey, type BaseDoc } from '../../../db/plugins/base';
 import { tenantScopePlugin } from '../../../db/plugins/tenant-scope';
 import { immutablePlugin } from '../core/immutable';
+import { financeCommon, type FinanceCommon } from '../core/fields';
 
 /**
  * Module 7, Part 3B. A bank statement is evidence, kept exactly as it was uploaded. Its lines are never edited: matching only adds
  * a link, an ignore reason or a status. Every row stores tenant, school and legal entity.
  */
-
-const common = {
-  tenantId: { type: String, required: true, immutable: true },
-  schoolId: { type: String, required: true, immutable: true },
-  legalEntityId: { type: String, required: true, immutable: true },
-} as const;
-interface FinanceCommon {
-  tenantId: string;
-  schoolId: string;
-  legalEntityId: string;
-}
 
 export const LINE_STATUSES = ['UNMATCHED', 'SUGGESTED', 'AUTO_MATCHED', 'VERIFIED_MATCHED', 'PARTIAL', 'DUPLICATE_SUSPECTED', 'VARIANCE', 'IGNORED'] as const;
 export type LineStatus = (typeof LINE_STATUSES)[number];
@@ -37,7 +27,7 @@ export interface BankStatementMappingDoc extends BaseDoc, FinanceCommon {
   bankAccountId: string;
   mapping: StatementMapping;
 }
-const mappingSchema = new Schema<BankStatementMappingDoc>({ ...uuidPrimaryKey, ...common, bankAccountId: { type: String, required: true }, mapping: { type: new Schema(mappingShape, { _id: false }), required: true } }, baseSchemaOptions('bank_statement_mappings'));
+const mappingSchema = new Schema<BankStatementMappingDoc>({ ...uuidPrimaryKey, ...financeCommon, bankAccountId: { type: String, required: true }, mapping: { type: new Schema(mappingShape, { _id: false }), required: true } }, baseSchemaOptions('bank_statement_mappings'));
 mappingSchema.index({ tenantId: 1, bankAccountId: 1 }, { unique: true });
 mappingSchema.plugin(tenantScopePlugin);
 export const BankStatementMapping = model<BankStatementMappingDoc>('BankStatementMapping', mappingSchema);
@@ -61,7 +51,7 @@ export interface BankStatementImportDoc extends BaseDoc, FinanceCommon {
 }
 const importSchema = new Schema<BankStatementImportDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     bankAccountId: { type: String, required: true },
     fileName: { type: String, required: true },
     fileHash: { type: String, required: true },
@@ -106,7 +96,7 @@ export interface BankStatementLineDoc extends BaseDoc, FinanceCommon {
 }
 const lineSchema = new Schema<BankStatementLineDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     importId: { type: String, required: true },
     bankAccountId: { type: String, required: true },
     lineNo: { type: Number, required: true },
@@ -157,7 +147,7 @@ export interface ReconciliationMatchDoc extends BaseDoc, FinanceCommon {
 }
 const matchSchema = new Schema<ReconciliationMatchDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     bankAccountId: { type: String, required: true },
     lineIds: { type: [String], default: [] },
     targets: { type: [new Schema({ type: String, id: String, amountPaise: Number }, { _id: false })], default: [] },

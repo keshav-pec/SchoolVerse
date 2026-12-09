@@ -123,7 +123,7 @@ export async function validateAssignment(ctx: ServiceContext, db: ClientSession,
   await assertInScope(ctx, await spaceScope(ctx), section.locationId, 'space', input.physicalSpaceId);
 
   const roomDoc = await loadSpace(ctx, input.physicalSpaceId, db);
-  const room = (await loadRoomFactsFor(ctx, [roomDoc], today, db)).get(roomDoc._id);
+  const room = (await loadRoomFactsFor(ctx, [roomDoc], today)).get(roomDoc._id);
   if (!room) throw AppError.notFound('Room not found.');
 
   // Dates: inside the session, and the end not before the start.

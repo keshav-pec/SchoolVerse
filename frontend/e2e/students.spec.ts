@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { chooseOption, DEMO_PASSWORD, expectToast, login, outboxLink, WEB } from './helpers';
+import { chooseOption, DEMO_PASSWORD, expectToast, login, outboxLink, VIEWPORTS, visualPage, WEB } from './helpers';
 import path from 'node:path';
 
 test.describe('admission', () => {
@@ -439,17 +439,8 @@ test.describe('visual', () => {
    * email and phone is synthetic. No page may scroll sideways on a phone.
    */
   test('visual pass: student list, Quick Add, profile tabs, promotion, import review and the parent portal at 1280px and 390px', async ({ browser }) => {
-    for (const [label, width, height] of [
-      ['desktop', 1280, 860],
-      ['phone', 390, 844],
-    ] as const) {
-      const context = await browser.newContext({ viewport: { width, height }, baseURL: WEB });
-      const page = await context.newPage();
-      const shot = (name: string) => page.screenshot({ path: `e2e/screenshots/students-${label}-${name}.png`, fullPage: true });
-      const noOverflow = async (name: string) => {
-        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-        expect.soft(overflow, `${label} ${name} scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(1);
-      };
+    for (const [label, width, height] of VIEWPORTS) {
+      const { context, page, shot, noOverflow } = await visualPage(browser, 'students', label, width, height);
 
       // ── admin
       await login(page, 'admin@greenfield.demo');

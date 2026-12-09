@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import mongoose from 'mongoose';
-import type { ClaimDTO, CollectionResultDTO, ReceiptDTO, RefundDTO, ReportDTO, ShiftDTO, StudentAccountDTO, ParentFeeSummaryDTO, AutoMatchResultDTO, VerificationQueueDTO, MatchDTO, ReconExceptionsDTO, ReconSummaryDTO, StatementImportDTO, StatementLineDTO } from '@shared';
-import { Collection, CollectionAllocation, PaymentClaim, Receipt, ReceiptCancellation } from '../src/modules/finance/collections/models';
+import type { ClaimDTO, CollectionResultDTO, ReceiptDTO, RefundDTO, ReportDTO, ShiftDTO, StudentAccountDTO, AutoMatchResultDTO, VerificationQueueDTO, MatchDTO, ReconExceptionsDTO, ReconSummaryDTO, StatementImportDTO, StatementLineDTO } from '@shared';
+import { Collection, CollectionAllocation, Receipt, ReceiptCancellation } from '../src/modules/finance/collections/models';
 import { FeeDocument, StudentLedgerEntry } from '../src/modules/finance/fees/models';
 import { JournalEntry, JournalLine } from '../src/modules/finance/core/models';
 import { financeService } from '../src/modules/finance/financeService';
 import { DevOutbox } from '../src/platform/identity/notifier';
 import { SKIP_TENANT_SCOPE } from '../src/db/plugins/tenant-scope';
-import { activatedParent, API, billOf, collect, created, EICAR, enrolled, expectError, getOk, issueMonth, key, money, type MoneySchool, moneySchool, nextPhone, ok, openShift, patch, PNG, post, put, staffWith, today, trial, useTestDatabase, withKey } from './helpers';
+import { activatedParent, API, billOf, collect, created, EICAR, enrolled, expectError, getOk, issueMonth, key, money, type MoneySchool, moneySchool, nextPhone, ok, openShift, PNG, post, staffWith, today, trial, useTestDatabase, withKey } from './helpers';
 import { BankStatementLine, ReconciliationMatch } from '../src/modules/finance/banking/models';
 
 useTestDatabase();
@@ -31,7 +30,7 @@ async function billedStudent(over: Record<string, unknown> = {}) {
 describe('claims: what a family says is not money (COL-01)', () => {
   it('QA COL-01: a claim makes no journal and does not touch the bill; the parent sees it as waiting', async () => {
     const phone = nextPhone();
-    const { t, kid, bill } = await billedStudent({ guardian: { legalFirstName: 'Priya', legalLastName: 'Sharma', phone, email: 'priya.claim@example.com', relationshipType: 'Mother' } });
+    const { t, kid } = await billedStudent({ guardian: { legalFirstName: 'Priya', legalLastName: 'Sharma', phone, email: 'priya.claim@example.com', relationshipType: 'Mother' } });
     const parent = await activatedParent(t, kid.studentId, 'priya.claim@example.com');
     const journalsBefore = await JournalEntry.countDocuments({ tenantId: t.tenantId });
     const claim = (await parent.agent.post(`${API}/parent/payment-claims`).send({ students: [{ studentId: kid.studentId, amountPaise: money(4000) }], method: 'UPI', amountPaise: money(4000), paidOn: today(), reference: 'utr 4455 6677' }).expect(201)).body.data as ClaimDTO;
@@ -46,7 +45,6 @@ describe('claims: what a family says is not money (COL-01)', () => {
     // a parent cannot report a payment for a child they cannot see
     const other = await enrolled(t);
     expect((await parent.agent.post(`${API}/parent/payment-claims`).send({ students: [{ studentId: other.studentId, amountPaise: money(100) }], method: 'UPI', amountPaise: money(100), paidOn: today(), reference: 'x1' })).status).toBe(404);
-    void bill;
   });
 
   it('QA COL-01: the same reference twice is flagged, and cash cannot be reported', async () => {
@@ -63,7 +61,7 @@ describe('claims: what a family says is not money (COL-01)', () => {
   });
 
   it('QA COL-05: verifying a claim posts the money, applies it and issues the receipt; rejecting leaves everything alone', async () => {
-    const { t, kid, bill } = await billedStudent();
+    const { t, kid } = await billedStudent();
     const claim = await created<ClaimDTO>(await post(t, '/payment-claims', { students: [{ studentId: kid.studentId, amountPaise: money(4000) }], method: 'UPI', amountPaise: money(4000), paidOn: today(), reference: 'UTR1001' }));
     const result = await ok<CollectionResultDTO>(await post(t.accountant, `/payment-claims/${claim.claimId}/verify`, verifyBody(4000)));
     expect(result.collection.status).toBe('POSTED');
@@ -80,7 +78,6 @@ describe('claims: what a family says is not money (COL-01)', () => {
     const out = await ok<ClaimDTO>(await post(t.accountant, `/payment-claims/${rejected.claimId}/reject`, { reason: 'No such credit in the bank' }));
     expect(out).toMatchObject({ status: 'REJECTED', rejectReason: 'No such credit in the bank' });
     expect((await trial(t)).balanced).toBe(true);
-    void bill;
   });
 });
 
@@ -92,7 +89,7 @@ describe('cash and cashier shifts (COL-02, FIN-12)', () => {
     const shift = await openShift(t.cashier, money(500));
     expectError(await t.cashier.agent.post(`${API}/finance/cashier-shifts/open`).send({ openingFloatPaise: 0 }), 409, 'SHIFT_ALREADY_OPEN');
     const k = key('cash');
-    const res = await ok<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', k, body).then((r) => ({ status: r.status === 201 ? 200 : r.status, body: r.body })));
+    const res = await created<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', k, body));
     expect(res.collection).toMatchObject({ method: 'CASH', status: 'POSTED', unallocatedPaise: 0, shiftId: shift.shiftId });
     expect(res.receipt!.lines).toEqual([{ studentId: kid.studentId, studentName: expect.any(String), documentNumber: bill.number, amountPaise: money(4000) }]);
     const doc = (await FeeDocument.findOne({ _id: bill.documentId, tenantId: t.tenantId }).lean())!;
@@ -120,7 +117,7 @@ describe('cash and cashier shifts (COL-02, FIN-12)', () => {
     const { t, kid, bill } = await billedStudent();
     await openShift(t.cashier);
     expectError(await withKey(t.cashier.agent, '/collections', key(), { method: 'CASH', amountPaise: money(9000), allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(4500) }] }), 422, 'ALLOCATION_INVALID');
-    const res = await ok<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), { method: 'CASH', amountPaise: money(6000), allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(4000) }] }).then((r) => ({ status: r.status === 201 ? 200 : r.status, body: r.body })));
+    const res = await created<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), { method: 'CASH', amountPaise: money(6000), allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(4000) }] }));
     expect(res.collection.unallocatedPaise).toBe(money(2000));
     expect(res.receipt).toMatchObject({ amountPaise: money(6000), advancePaise: money(2000) });
     const a = await account(t, kid.studentId);
@@ -182,7 +179,7 @@ describe('UPI, bank transfer and cheques (COL-03, 04, 05)', () => {
   it('QA COL-03: a UPI payment waits until someone has seen the money; no receipt, no journal, no change to the bill', async () => {
     const { t, kid, bill } = await billedStudent();
     const journals = await JournalEntry.countDocuments({ tenantId: t.tenantId });
-    const pending = await ok<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), upiBody(kid.studentId, 4000, 'UTR 1234 5678')).then((r) => ({ status: r.status === 201 ? 200 : r.status, body: r.body })));
+    const pending = await created<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), upiBody(kid.studentId, 4000, 'UTR 1234 5678')));
     expect(pending.collection).toMatchObject({ status: 'PENDING_VERIFICATION', unallocatedPaise: 0 });
     expect(pending.receipt).toBeNull();
     expect(await JournalEntry.countDocuments({ tenantId: t.tenantId })).toBe(journals);
@@ -198,7 +195,7 @@ describe('UPI, bank transfer and cheques (COL-03, 04, 05)', () => {
 
   it('QA COL-05: a different amount, or a reference already used, is stopped; "use what I saw" is a clear choice', async () => {
     const { t, kid } = await billedStudent();
-    const first = await ok<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), upiBody(kid.studentId, 1000, 'UTR-AAA-1')).then((r) => ({ status: r.status === 201 ? 200 : r.status, body: r.body })));
+    const first = await created<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), upiBody(kid.studentId, 1000, 'UTR-AAA-1')));
     const err = await post(t.accountant, `/collections/${first.collection.collectionId}/verify`, verifyBody(900));
     expectError(err, 409, 'AMOUNT_MISMATCH');
     expect((await Collection.findOne({ _id: first.collection.collectionId, tenantId: t.tenantId }).lean())!.flags).toContain('AMOUNT_MISMATCH');
@@ -206,7 +203,7 @@ describe('UPI, bank transfer and cheques (COL-03, 04, 05)', () => {
     expect(used.collection.amountPaise).toBe(money(900));
     expect(used.receipt!.amountPaise).toBe(money(900));
     // the same UTR typed again is a probable double count
-    const second = await ok<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), upiBody(kid.studentId, 900, 'utr aaa 1')).then((r) => ({ status: r.status === 201 ? 200 : r.status, body: r.body })));
+    const second = await created<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), upiBody(kid.studentId, 900, 'utr aaa 1')));
     expect(second.collection.flags).toContain('DUPLICATE_SUSPECTED');
     expectError(await post(t.accountant, `/collections/${second.collection.collectionId}/verify`, verifyBody(900)), 409, 'DUPLICATE_REFERENCE');
     const rejected = await ok<{ status: string }>(await post(t.accountant, `/collections/${second.collection.collectionId}/reject`, { reason: 'Same UTR as the first one' }));
@@ -216,7 +213,7 @@ describe('UPI, bank transfer and cheques (COL-03, 04, 05)', () => {
   it('QA COL-04: a cheque is a promise until it clears: the acknowledgement is not a receipt, clearing posts it, a bounce takes it back', async () => {
     const { t, kid, bill } = await billedStudent();
     const cheque = { number: '004512', bankName: 'HDFC Bank', chequeDate: today() };
-    const res = await ok<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), { method: 'CHEQUE', amountPaise: money(4000), cheque, allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(4000) }] }).then((r) => ({ status: r.status === 201 ? 200 : r.status, body: r.body })));
+    const res = await created<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), { method: 'CHEQUE', amountPaise: money(4000), cheque, allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(4000) }] }));
     expect(res.collection.status).toBe('RECEIVED');
     expect(res.collection.provisionalNumber).toMatch(/^ACK\/2026-27\/\d{6}$/);
     expect(res.receipt).toBeNull();
@@ -242,7 +239,7 @@ describe('UPI, bank transfer and cheques (COL-03, 04, 05)', () => {
 
   it('QA COL-04: a bounced cheque can carry a bank charge, which a second person must approve', async () => {
     const { t, kid, bill } = await billedStudent();
-    const res = await ok<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), { method: 'CHEQUE', amountPaise: money(4000), cheque: { number: '77', bankName: 'PNB', chequeDate: today() }, allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(4000) }] }).then((r) => ({ status: r.status === 201 ? 200 : r.status, body: r.body })));
+    const res = await created<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), { method: 'CHEQUE', amountPaise: money(4000), cheque: { number: '77', bankName: 'PNB', chequeDate: today() }, allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(4000) }] }));
     const id = res.collection.collectionId;
     await post(t.accountant, `/collections/${id}/clear`, { clearedOn: today() }).expect(200);
     const blocked = await post(t.accountant, `/collections/${id}/return`, { reason: 'Bounced', chargePaise: money(300) });
@@ -270,7 +267,7 @@ describe('families, receipts and cancelling (COL-08, 09)', () => {
     const billR = await billOf(t, riya.studentId);
     await openShift(t.cashier);
     const body = { method: 'CASH', amountPaise: money(5000), payerName: 'Priya Sharma', allocations: [{ studentId: aarav.studentId, documentId: billA.documentId, amountPaise: money(4000) }, { studentId: riya.studentId, documentId: billR.documentId, amountPaise: money(1000) }] };
-    const res = await ok<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), body).then((r) => ({ status: r.status === 201 ? 200 : r.status, body: r.body })));
+    const res = await created<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), body));
     expect(res.receipt!.lines.map((l) => [l.studentName.startsWith('Aarav') ? 'Aarav' : 'Riya', l.amountPaise])).toEqual([['Aarav', money(4000)], ['Riya', money(1000)]]);
     expect((await FeeDocument.findOne({ _id: billA.documentId, tenantId: t.tenantId }).lean())!.balancePaise).toBe(0);
     expect((await FeeDocument.findOne({ _id: billR.documentId, tenantId: t.tenantId }).lean())!.balancePaise).toBe(money(3000));
@@ -286,7 +283,7 @@ describe('families, receipts and cancelling (COL-08, 09)', () => {
   it('QA COL-09: cancelling a receipt takes the payment back and keeps a linked record; a number is never reused', async () => {
     const { t, kid, bill } = await billedStudent();
     await openShift(t.cashier);
-    const pay = async (rupees: number) => ok<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), { method: 'CASH', amountPaise: money(rupees), allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(rupees) }] }).then((r) => ({ status: r.status === 201 ? 200 : r.status, body: r.body })));
+    const pay = async (rupees: number) => created<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), { method: 'CASH', amountPaise: money(rupees), allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(rupees) }] }));
     const first = await pay(1000);
     const cancelled = await ok<ReceiptDTO>(await post(t.agent === t.agent ? t : t, `/receipts/${first.receipt!.receiptId}/cancel`, { reason: 'Entered by mistake' }));
     expect(cancelled).toMatchObject({ status: 'CANCELLED', cancelledReason: 'Entered by mistake', number: first.receipt!.number });
@@ -305,17 +302,14 @@ describe('families, receipts and cancelling (COL-08, 09)', () => {
     const phone = nextPhone();
     const { t, kid, bill } = await billedStudent({ guardian: { legalFirstName: 'Priya', legalLastName: 'Sharma', phone, email: 'priya.rcpt@example.com', relationshipType: 'Mother' } });
     await openShift(t.cashier);
-    const big = await ok<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), { method: 'CASH', amountPaise: money(15000), allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(4000) }] }).then((r) => ({ status: r.status === 201 ? 200 : r.status, body: r.body })));
+    const big = await created<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), { method: 'CASH', amountPaise: money(15000), allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(4000) }] }));
     const blocked = await post(t, `/receipts/${big.receipt!.receiptId}/cancel`, { reason: 'Wrong payer' });
     expectError(blocked, 409, 'APPROVAL_REQUIRED');
     const approvalId = blocked.body.error.details.approvalId as string;
     await post(t.approver, `/approvals/${approvalId}/decide`, { decision: 'APPROVE' }).expect(200);
     await ok(await post(t, `/receipts/${big.receipt!.receiptId}/cancel`, { reason: 'Wrong payer', approvalId }));
     // a parent sees receipts for their own child only, as a PDF too
-    const own = await ok<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), { method: 'CASH', amountPaise: money(1000), allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(1000) }] }).then((r) => ({ status: r.status === 201 ? 200 : r.status, body: r.body })));
-    const stranger = await enrolled(t);
-    const strangerBill = (await getOk<{ items: { documentId: string }[] }>(t, `/fee-documents?studentId=${stranger.studentId}&kind=BILL`)).items[0];
-    void strangerBill;
+    const own = await created<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), { method: 'CASH', amountPaise: money(1000), allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(1000) }] }));
     const parent = await activatedParent(t, kid.studentId, 'priya.rcpt@example.com');
     const receipts = (await parent.agent.get(`${API}/parent/fees/receipts`).expect(200)).body.data as ReceiptDTO[];
     expect(receipts.map((r) => r.number)).toContain(own.receipt!.number);
@@ -330,7 +324,7 @@ describe('refunds (COL-10)', () => {
   async function withAdvance() {
     const { t, kid, bill } = await billedStudent();
     await openShift(t.cashier);
-    const res = await ok<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), { method: 'CASH', amountPaise: money(6000), allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(4000) }] }).then((r) => ({ status: r.status === 201 ? 200 : r.status, body: r.body })));
+    const res = await created<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), { method: 'CASH', amountPaise: money(6000), allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(4000) }] }));
     return { t, kid, bill, res };
   }
 
@@ -386,7 +380,7 @@ describe('who can see and change what (COL-11, SEC)', () => {
     const { t, kid, bill } = await billedStudent();
     await openShift(t.cashier);
     await withKey(t.cashier.agent, '/collections', key(), { method: 'CASH', amountPaise: money(1000), allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(1000) }] });
-    const upi = await ok<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), upiBody(kid.studentId, 500, 'UTR-REPORT-1')).then((r) => ({ status: r.status === 201 ? 200 : r.status, body: r.body })));
+    const upi = await created<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), upiBody(kid.studentId, 500, 'UTR-REPORT-1')));
     const byMethod = await getOk<ReportDTO>(t.accountant, '/collection-reports/by-method');
     expect(byMethod.basis).toMatch(/money received/i);
     expect(byMethod.rows).toEqual([{ method: 'CASH', count: 1, totalPaise: money(1000) }]); // the waiting UPI payment is not counted as received
@@ -411,7 +405,7 @@ describe('who can see and change what (COL-11, SEC)', () => {
   it('QA SEC-COL-01: another school gets 404, and a login without finance permission gets 403', async () => {
     const { t, kid, bill } = await billedStudent();
     await openShift(t.cashier);
-    const res = await ok<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), { method: 'CASH', amountPaise: money(1000), allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(1000) }] }).then((r) => ({ status: r.status === 201 ? 200 : r.status, body: r.body })));
+    const res = await created<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), { method: 'CASH', amountPaise: money(1000), allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(1000) }] }));
     const other = await moneySchool();
     expect((await other.agent.get(`${API}/finance/collections/${res.collection.collectionId}`)).status).toBe(404);
     expect((await other.agent.get(`${API}/finance/receipts/${res.receipt!.receiptId}`)).status).toBe(404);
@@ -422,7 +416,6 @@ describe('who can see and change what (COL-11, SEC)', () => {
     const chd = await staffWith(t, ['COLLECTOR', 'ACCOUNTANT'], { primaryLocationId: t.chd.locationId });
     expect((await chd.agent.get(`${API}/finance/collections/${res.collection.collectionId}`)).status).toBe(404);
     expect(((await chd.agent.get(`${API}/finance/collections`).expect(200)).body.data as { total: number }).total).toBe(0);
-    void patch; void put;
   });
 });
 
@@ -484,9 +477,6 @@ describe('fee extras (FEE-15 to 17)', () => {
   });
 });
 
-void mongoose;
-void PaymentClaim;
-void ({} as ParentFeeSummaryDTO);
 
 const upi = (studentId: string, amount: number, reference: string) => ({ method: 'UPI', amountPaise: money(amount), reference, payerName: 'Priya Sharma', allocations: [{ studentId, amountPaise: money(amount) }] });
 const seen = (amount: number, extra: Record<string, unknown> = {}) => ({ amountSeenPaise: money(amount), evidence: { seenOn: today(), note: 'seen' }, ...extra });

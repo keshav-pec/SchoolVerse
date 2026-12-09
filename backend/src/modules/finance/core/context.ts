@@ -188,7 +188,3 @@ export const scopeFilter = (scope: FinanceScope, field = 'locationId'): Record<s
 export function requireAny(ctx: ServiceContext, ...permissions: Permission[]) {
   if (!permissions.some((p) => can(ctx, p))) throw new AppError('FORBIDDEN', undefined, { required: permissions });
 }
-
-export const versionCheck = (current: number, sent: number) => {
-  if (current !== sent) throw new AppError('VERSION_CONFLICT', undefined, { currentVersion: current });
-};

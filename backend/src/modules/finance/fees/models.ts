@@ -8,19 +8,9 @@ import {
 import { auditFields, baseSchemaOptions, uuidPrimaryKey, type AuditFields, type BaseDoc } from '../../../db/plugins/base';
 import { tenantScopePlugin } from '../../../db/plugins/tenant-scope';
 import { immutablePlugin } from '../core/immutable';
+import { financeCommon, type FinanceCommon } from '../core/fields';
 
 /** Module 7 fee collections. Every row stores `tenantId`, `schoolId` and `legalEntityId`. Money is whole paise; rates are basis points. */
-
-const common = {
-  tenantId: { type: String, required: true, immutable: true },
-  schoolId: { type: String, required: true, immutable: true },
-  legalEntityId: { type: String, required: true, immutable: true },
-} as const;
-interface FinanceCommon {
-  tenantId: string;
-  schoolId: string;
-  legalEntityId: string;
-}
 
 // ───────────────────────────────────────────────────────────── fee heads (FEE-01)
 
@@ -38,7 +28,7 @@ export interface FeeHeadDoc extends BaseDoc, FinanceCommon, AuditFields {
 }
 const feeHeadSchema = new Schema<FeeHeadDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     code: { type: String, required: true, immutable: true },
     name: { type: String, required: true, trim: true },
     category: { type: String, enum: FEE_CATEGORIES, default: 'OTHER' },
@@ -71,7 +61,7 @@ const appliesToSchema = new Schema(
   { _id: false },
 );
 const feePlanSchema = new Schema<FeePlanDoc>(
-  { ...uuidPrimaryKey, ...common, name: { type: String, required: true, trim: true }, sessionId: { type: String, required: true, immutable: true }, appliesTo: { type: appliesToSchema, required: true }, autoAssign: { type: Boolean, default: false }, status: { type: String, enum: ['ACTIVE', 'ARCHIVED'], default: 'ACTIVE' }, ...auditFields },
+  { ...uuidPrimaryKey, ...financeCommon, name: { type: String, required: true, trim: true }, sessionId: { type: String, required: true, immutable: true }, appliesTo: { type: appliesToSchema, required: true }, autoAssign: { type: Boolean, default: false }, status: { type: String, enum: ['ACTIVE', 'ARCHIVED'], default: 'ACTIVE' }, ...auditFields },
   baseSchemaOptions('fee_plans'),
 );
 feePlanSchema.index({ tenantId: 1, legalEntityId: 1, sessionId: 1, status: 1 });
@@ -90,7 +80,7 @@ export interface FeePlanVersionDoc extends BaseDoc, FinanceCommon, AuditFields {
 }
 const feePlanVersionSchema = new Schema<FeePlanVersionDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     planId: { type: String, required: true, immutable: true },
     versionNo: { type: Number, required: true, immutable: true },
     effectiveFrom: { type: String, required: true },
@@ -121,7 +111,7 @@ export interface FeePlanItemDoc extends BaseDoc, FinanceCommon {
 }
 const feePlanItemSchema = new Schema<FeePlanItemDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     planId: { type: String, required: true, immutable: true },
     versionId: { type: String, required: true, immutable: true },
     feeHeadId: { type: String, required: true },
@@ -157,7 +147,7 @@ export interface StudentFeeAssignmentDoc extends BaseDoc, FinanceCommon, AuditFi
 }
 const assignmentSchema = new Schema<StudentFeeAssignmentDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     studentId: { type: String, required: true, immutable: true },
     enrollmentId: { type: String, required: true, immutable: true },
     sessionId: { type: String, required: true, immutable: true },
@@ -197,7 +187,7 @@ export interface ConcessionPolicyDoc extends BaseDoc, FinanceCommon, AuditFields
 }
 const concessionPolicySchema = new Schema<ConcessionPolicyDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     name: { type: String, required: true, trim: true },
     type: { type: String, enum: CONCESSION_TYPES, required: true, immutable: true },
     valueType: { type: String, enum: CONCESSION_VALUE_TYPES, required: true, immutable: true },
@@ -234,7 +224,7 @@ export interface ConcessionAwardDoc extends BaseDoc, FinanceCommon, AuditFields 
 }
 const concessionAwardSchema = new Schema<ConcessionAwardDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     studentId: { type: String, required: true, immutable: true },
     policyId: { type: String, required: true, immutable: true },
     value: { type: Number, required: true },
@@ -269,7 +259,7 @@ export interface LateFeePolicyDoc extends BaseDoc, FinanceCommon, AuditFields {
 }
 const lateFeePolicySchema = new Schema<LateFeePolicyDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     feeHeadId: { type: String, required: true, immutable: true },
     kind: { type: String, enum: LATE_FEE_KINDS, required: true, immutable: true },
     period: { type: String, enum: LATE_FEE_PERIODS, required: true },
@@ -305,7 +295,7 @@ export interface BillingRunDoc extends BaseDoc, FinanceCommon, AuditFields {
 }
 const billingRunSchema = new Schema<BillingRunDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     sessionId: { type: String, required: true, immutable: true },
     locationId: { type: String, required: true, immutable: true },
     classIds: { type: [String], default: [] },
@@ -342,7 +332,7 @@ export interface BillingRunRowDoc extends BaseDoc, FinanceCommon {
 }
 const billingRowSchema = new Schema<BillingRunRowDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     runId: { type: String, required: true, immutable: true },
     rowNo: { type: Number, required: true, immutable: true },
     studentId: { type: String, required: true, immutable: true },
@@ -398,7 +388,7 @@ export interface FeeDocumentDoc extends BaseDoc, FinanceCommon {
 }
 const feeDocumentSchema = new Schema<FeeDocumentDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     number: { type: String, required: true, immutable: true },
     studentId: { type: String, required: true, immutable: true },
     enrollmentId: { type: String, default: null },
@@ -470,7 +460,7 @@ export interface FeeDocumentLineDoc extends BaseDoc, FinanceCommon {
 }
 const feeDocumentLineSchema = new Schema<FeeDocumentLineDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     documentId: { type: String, required: true },
     studentId: { type: String, required: true },
     lineNo: { type: Number, required: true },
@@ -521,7 +511,7 @@ export interface StudentLedgerEntryDoc extends BaseDoc, FinanceCommon {
 }
 const ledgerEntrySchema = new Schema<StudentLedgerEntryDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     studentId: { type: String, required: true },
     date: { type: String, required: true },
     kind: { type: String, enum: LEDGER_KINDS, required: true },
@@ -553,7 +543,7 @@ export interface FinancialAdjustmentDoc extends BaseDoc, FinanceCommon {
 }
 const adjustmentSchema = new Schema<FinancialAdjustmentDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     documentId: { type: String, required: true, immutable: true },
     newDocumentId: { type: String, required: true, immutable: true },
     studentId: { type: String, required: true, immutable: true },

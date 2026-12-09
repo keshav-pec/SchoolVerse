@@ -46,8 +46,6 @@ export const addressSchema = z
       if (message) ctx.addIssue({ code: 'custom', path: ['postalCode'], message });
     }
   });
-export type AddressInput = z.input<typeof addressSchema>;
-export type AddressData = z.output<typeof addressSchema>;
 
 /** Optional override: `""`/`null` → null (inherit), missing key → undefined. */
 const nullable = <T extends z.ZodType>(schema: T) =>
@@ -207,7 +205,6 @@ export const LOCATION_SORTS = [
   'createdAt',
   '-createdAt',
 ] as const;
-export type LocationSort = (typeof LOCATION_SORTS)[number];
 
 export const listLocationsQuerySchema = paginationQuerySchema.extend({
   /** Matches location name, official name, code or city (case-insensitive, partial). */

@@ -6,6 +6,7 @@ import {
   CAPACITY_POLICIES,
   DOUBLE_MODES,
   GENERATED_BLOCK_TYPES,
+  MAX_PERIODS_PER_WEEK,
   PERIOD_TYPES,
   PREFERRED_BANDS,
   REQUIREMENT_SCOPES,
@@ -125,7 +126,7 @@ export const clearBellAssignmentSchema = z.object({ assignmentIds: z.array(uuidS
 // ───────────────────────────────────────────────────────────── Subject Needs
 
 const requirementValueFields = {
-  periodsPerWeek: intRange(0, 60, 'Periods a week'),
+  periodsPerWeek: intRange(0, MAX_PERIODS_PER_WEEK, 'Periods a week'),
   minPerWeek: nullableInt(0, 60, 'Minimum a week').optional(),
   maxPerWeek: nullableInt(0, 60, 'Maximum a week').optional(),
   maxPerDay: intRange(1, 12, 'Most in a day').optional(),

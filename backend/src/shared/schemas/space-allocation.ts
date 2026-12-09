@@ -23,7 +23,6 @@ const shiftField = z.preprocess(emptyToNull, z.string().trim().max(64).nullable(
 
 /** "Keep Room Anyway": the reason is required and is audited. */
 export const capacityOverrideSchema = z.object({ reason: requiredText('Reason', 300) }).strict();
-export type CapacityOverrideData = z.output<typeof capacityOverrideSchema>;
 
 // ───────────────────────────────────────────────────────────── assignments
 
@@ -112,7 +111,6 @@ export const listAssignmentsQuerySchema = z.object({
 export type ListAssignmentsQuery = z.output<typeof listAssignmentsQuerySchema>;
 
 export const sectionHomeClassroomQuerySchema = z.object({ date: requiredDateSchema.optional() });
-export type SectionHomeClassroomQuery = z.output<typeof sectionHomeClassroomQuerySchema>;
 
 // ───────────────────────────────────────────────────────────── recommendations
 
@@ -172,7 +170,6 @@ export const replaceRoomSchema = z
 export type ReplaceRoomData = z.output<typeof replaceRoomSchema>;
 
 export const readinessQuerySchema = z.object({ locationId: uuidSchema });
-export type ReadinessQuery = z.output<typeof readinessQuerySchema>;
 
 export const attentionQuerySchema = z.object({ locationId: uuidSchema.optional(), sessionId: uuidSchema.optional() });
 export type AttentionQuery = z.output<typeof attentionQuerySchema>;

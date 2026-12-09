@@ -1,7 +1,7 @@
 # SchoolVerse — Module 3: Faculty & Staff Management (built)
 
-Source of truth: `../School_ERP_Faculty_Staff_Technical_PRD_Sensitive_Data.pdf` · Depends on Modules 1–2.
-Status: complete (Parts 1–3). MFA is deliberately left out for now. Endpoints: `/api/docs`. Security checklist: `docs/SECURITY_GATE.md`. Field inventory: `docs/DATA_INVENTORY.md`.
+Source of truth: `../../School_ERP_Faculty_Staff_Technical_PRD_Sensitive_Data.pdf` · Depends on Modules 1–2.
+Status: complete (Parts 1–3). MFA is deliberately left out for now. Endpoints: `/api/docs`. Security checklist: `backend/docs/SECURITY_GATE.md`. Field inventory: `backend/docs/DATA_INVENTORY.md`.
 
 **Goal:** one authoritative employee record per person, linked to `School → Location → Department → Designation`, and for Faculty to `Session → Class → Section → Subject` (Module 2 IDs only). It also adds the shared identity layer (accounts, activation, step-up, restricted data, private documents) that Students and Parents reuse in Module 4.
 
@@ -53,9 +53,9 @@ Status: complete (Parts 1–3). MFA is deliberately left out for now. Endpoints:
 - **Export:** `employee:export` is separate from view. Purpose allowlists, no restricted fields, CSV formula characters escaped.
 - **Logs:** `REDACT_PATHS` extended. Audit and security events carry IDs and categories only.
 - **Downstream:** in-process `employeeService` (`getEmployeeSummary`, `assertEmployeeUsable`, `listFacultyForSection`).
-- **UI:** `/people` (directory, 3-step Add Employee, profile tabs: Overview, Employment, Academic Assignment or Responsibilities, Contact, Personal Information with Reveal, Documents, Account & Access, History), `/people/requests`, `/people/settings`, `/me`, `/colleagues`, and public pages `/activate`, `/forgot-password`, `/reset-password`. `STEP_UP_REQUIRED` opens a dialog and retries once.
+- **UI:** `/people` (directory with List/Grid views, 3-step Add Employee, profile tabs listed in `CLAUDE.md`: Overview with Work details, Classes & Subjects or Responsibilities, Contact, IDs & Bank with Show, Documents, Login, History), `/people/requests`, `/people/settings`, `/me`, `/colleagues`, and public pages `/activate`, `/forgot-password`, `/reset-password`. `STEP_UP_REQUIRED` opens a dialog and retries once.
 - **Seed:** Greenfield staff (about 10 across Mohali and Chandigarh), `faculty@greenfield.demo`, `staff@greenfield.demo`, a transferred faculty member, a pending change request, one PDF each. Synthetic data only.
-- **Tests:** QA F1–F8 (creation, duplicate code, multi-assignment, transfer, login, self profile, approval, exit) and S1–S12 (restricted access, tenant isolation, masking, reveal, signed URLs, exports, logs, session revocation, tokens, uploads, seed safety), unit tests for crypto and masks, component tests, Playwright e2e, `SECURITY_GATE.md`.
+- **Tests:** QA F1–F8 (creation, duplicate code, multi-assignment, transfer, login, self profile, approval, exit) and S1–S12 (restricted access, tenant isolation, masking, reveal, signed URLs, exports, logs, session revocation, tokens, uploads, seed safety), unit tests for crypto and masks, component tests, Playwright e2e.
 
 ## Assumptions still open
 

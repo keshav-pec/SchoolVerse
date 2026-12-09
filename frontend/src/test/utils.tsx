@@ -24,6 +24,8 @@ export interface MockResponse {
   error?: { code: string; message: string; details?: unknown };
 }
 export type Handler = (request: { url: URL; method: string; body: unknown }) => MockResponse | undefined;
+/** Request handlers keyed by `METHOD /path`: a fixed answer, or a function of the request. */
+export type Handlers = Record<string, MockResponse | Handler>;
 
 export interface FetchMock {
   calls: { method: string; path: string; body: unknown }[];
@@ -32,9 +34,9 @@ export interface FetchMock {
 }
 
 /** Replaces `fetch` with a router of handlers. Unmatched requests fail the test loudly. */
-export function mockApi(role: Role | null, handlers: Record<string, MockResponse | Handler>): FetchMock {
+export function mockApi(role: Role | null, handlers: Handlers): FetchMock {
   const calls: FetchMock['calls'] = [];
-  const all: Record<string, MockResponse | Handler> = {
+  const all: Handlers = {
     'GET /api/v1/auth/me': role ? { data: sessionFor(role) } : { status: 401, error: { code: 'UNAUTHENTICATED', message: 'Please sign in to continue.' } },
     // Every portal's sidebar asks for the school's name and logo.
     'GET /api/v1/schools/current/branding': { data: { displayName: null, logoUrl: null } },

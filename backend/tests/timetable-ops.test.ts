@@ -12,14 +12,10 @@ import { User } from '../src/platform/users/user.model';
 import { getAttention } from '../src/modules/timetable/schedule/attention.service';
 import { planReadiness } from '../src/modules/timetable/readiness.service';
 import { validateVersion } from '../src/modules/timetable/schedule/publish.service';
-import { activatedParent, addActiveEmployee, addStudent, API, expectError, loginAs, nextDate, nextPhone, plusDays, publishedSchool, scheduleSchool, today, useTestDatabase, type PublishedSchool, type ScheduleSchool } from './helpers';
+import { activatedParent, addActiveEmployee, addStudent, API, expectError, loginAs, nextDate, nextPhone, ok, plusDays, publishedSchool, type PublishedSchool, scheduleSchool, type ScheduleSchool, today, useTestDatabase } from './helpers';
 
 useTestDatabase();
 
-const ok = <T>(res: { status: number; body: { data: T } }, status = 200): T => {
-  expect(res.status, JSON.stringify(res.body)).toBe(status);
-  return res.body.data;
-};
 
 const publish = (t: ScheduleSchool, id = t.versionId, body: Record<string, unknown> = { acknowledgeWarnings: true }, agent = t.agent) => t.send('post', `/timetable-versions/${id}/publish`, body, agent);
 const override = (t: PublishedSchool, body: Record<string, unknown>, agent = t.agent) => t.send('post', '/timetable-overrides', body, agent);
@@ -151,8 +147,6 @@ describe('publishing a timetable (TT-34 to 37)', () => {
   it('QA TT-37b: two admins publishing at the same moment get one success, and the loser is told it was just published', async () => {
     const t = await scheduleSchool();
     ok(await t.put(t.lesson('A', 'MATH', 'MON', 1)), 201);
-    const second = await staffWith(t, []);
-    void second;
     const [a, b] = await Promise.all([publish(t), publish(t)]);
     expect([a.status, b.status].sort()).toEqual([200, 409]);
     const loser = a.status === 409 ? a : b;

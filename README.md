@@ -1,6 +1,6 @@
 # SchoolVerse 🪐
 
-The friendly School ERP. **Module 1: School & School Locations Setup** ([Module1.md](Module1.md)) and **Module 2: Academic Structure & Session Setup** ([Module2.md](Module2.md)), **Module 3: Faculty & Staff** ([Module3.md](Module3.md)) **Module 4: Student & Parent Management** ([Module4.md](Module4.md)) **Module 5: Building, Floor & Room Setup** ([Module5.md](Module5.md)) **Module 6: Timetable & Scheduling** ([docs/Module6.md](docs/Module6.md)) and **Module 7: Fees, Billing, Collections, Payroll, Tax & Accounting** ([docs/Module7.md](docs/Module7.md)).
+The friendly School ERP. **Module 1: School & School Locations Setup** ([Module1.md](docs/Module1.md)) and **Module 2: Academic Structure & Session Setup** ([Module2.md](docs/Module2.md)), **Module 3: Faculty & Staff** ([Module3.md](docs/Module3.md)) **Module 4: Student & Parent Management** ([Module4.md](docs/Module4.md)) **Module 5: Building, Floor & Room Setup** ([Module5.md](docs/Module5.md)) **Module 6: Timetable & Scheduling** ([docs/Module6.md](docs/Module6.md)) and **Module 7: Fees, Billing, Collections, Payroll, Tax & Accounting** ([docs/Module7.md](docs/Module7.md)).
 
 | Part | Scope | Status |
 |---|---|---|
@@ -17,7 +17,7 @@ The friendly School ERP. **Module 1: School & School Locations Setup** ([Module1
 | 2 | Choice rules, programmes, clone, validation engine, lifecycle, academic context (API) | ✅ Done |
 | 3 | Academic Setup UI, QA and integration hardening | ✅ Done |
 
-**Module 3: Faculty & Staff Management** ([Module3.md](Module3.md))
+**Module 3: Faculty & Staff Management** ([Module3.md](docs/Module3.md))
 
 | Part | Scope | Status |
 |---|---|---|
@@ -25,7 +25,7 @@ The friendly School ERP. **Module 1: School & School Locations Setup** ([Module1
 | 2 | Logins and activation, step-up, suspension, encrypted restricted data, self-service and change approval, private documents, exports (API) | ✅ Done (MFA is deliberately left out for now) |
 | 3 | Faculty & Staff UI, e2e, security gate and docs | ✅ Done (MFA screens are left out with MFA) |
 
-**Module 4: Student & Parent Management** ([Module4.md](Module4.md))
+**Module 4: Student & Parent Management** ([Module4.md](docs/Module4.md))
 
 | Part | Scope | Status |
 |---|---|---|
@@ -34,7 +34,7 @@ The friendly School ERP. **Module 1: School & School Locations Setup** ([Module1
 | 3 | Parent access, documents, transfers, promotion, exit and TC, readmission, CSV import, student context service (API) | ✅ Done |
 | 4 | Parent portal, lifecycle screens (documents, parent access, transfers and exit with TC, promotion, imports, change requests), full Needs Attention, e2e, child-data security gate | ✅ Done |
 
-**Module 5: Building, Floor & Room Setup** ([Module5.md](Module5.md))
+**Module 5: Building, Floor & Room Setup** ([Module5.md](docs/Module5.md))
 
 | Part | Scope | Status |
 |---|---|---|

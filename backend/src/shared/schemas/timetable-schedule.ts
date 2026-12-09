@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BULK_OPS, ENTRY_TYPES, GRID_VIEWS, OVERRIDABLE_RULES, RULE_CODES, SMART_DRAFT_MODES } from '../timetable-schedule';
+import { BULK_OPS, ENTRY_TYPES, GRID_VIEWS, RULE_CODES, SMART_DRAFT_MODES } from '../timetable-schedule';
 import { WEEKDAYS } from '../timetable';
 import { uuidSchema } from './common';
 import { requiredText } from './fields';
@@ -173,5 +173,3 @@ export type AcceptItemData = z.output<typeof acceptItemSchema>;
 
 export const acceptGroupSchema = z.object({ runId: uuidSchema, reason: z.enum(['TEACHER_CHANGED', 'ROOM_PROBLEM', 'SUBJECT_CHANGED', 'SECTION_NOT_FOUND', 'PERIOD_NOT_FOUND', 'STILL_CLASHES']) }).strict();
 export type AcceptGroupData = z.output<typeof acceptGroupSchema>;
-
-export const isOverridable = (rule: string) => (OVERRIDABLE_RULES as readonly string[]).includes(rule);

@@ -14,15 +14,14 @@ import {
   type EffectiveState,
   type ParentChildDTO,
   type TimetableOverviewDTO,
-  type TimetablePlanDTO,
   type TimetableReportDTO,
   type TimetableVersionDTO,
   type VersionPhase,
   type VersionValidationDTO,
 } from '@shared';
 import { RequireParent, RequireTimetableAny } from '@/routes/guards';
-import { CLASS_OFFERING_ID, LOCATION_ID, SESSION_ID, academicSession, classSection, masterLocation, sessionFor } from '@/test/fixtures';
-import { API, Ready, mockApi, renderWithApp, type MockResponse } from '@/test/utils';
+import { CLASS_OFFERING_ID, LOCATION_ID, TIMETABLE_PLAN_ID as PLAN_ID, academicSession, classSection, masterLocation, sessionFor, timetablePlan } from '@/test/fixtures';
+import { API, Ready, mockApi, renderWithApp, type Handlers } from '@/test/utils';
 import { MyTimetablePage } from '../../me/my-timetable-page';
 import { ParentLayout } from '../../parent/parent-layout';
 import { ParentTimetablePage } from '../../parent/parent-timetable-page';
@@ -34,7 +33,6 @@ import { ReportsPage } from '../ops/reports-page';
 import { VersionsPage } from '../ops/versions-page';
 import { ViewsPage } from '../ops/views-page';
 
-const PLAN_ID = 'a1a1a1a1-0000-4000-8000-000000000001';
 const DRAFT_ID = 'a2a2a2a2-0000-4000-8000-000000000002';
 const LIVE_ID = 'a3a3a3a3-0000-4000-8000-000000000003';
 const E1 = 'e1e1e1e1-0000-4000-8000-000000000001';
@@ -46,27 +44,7 @@ const SECTION = 'f1f1f1f1-0000-4000-8000-000000000001';
 const KID = 'aaaaaaaa-0000-4000-8000-000000000001';
 const TODAY = new Date().toLocaleDateString('en-CA');
 
-type Handlers = Record<string, MockResponse | ((r: { url: URL; method: string; body: unknown }) => MockResponse | undefined)>;
-
-const plan: TimetablePlanDTO = {
-  planId: PLAN_ID,
-  locationId: LOCATION_ID,
-  locationName: 'Mohali Campus',
-  academicSessionId: SESSION_ID,
-  sessionName: '2026-27',
-  planName: '2026-27 · Mohali Campus',
-  effectiveFrom: '2026-04-01',
-  effectiveTo: '2027-03-31',
-  operatingDays: ['MON', 'TUE'],
-  defaultBellScheduleId: 'b1',
-  capacityPolicy: 'WARN',
-  transitionMinutes: 30,
-  defaultMaxPerDay: null,
-  defaultMaxConsecutive: null,
-  defaultMaxPerWeek: null,
-  status: 'ACTIVE',
-  version: 2,
-};
+const plan = timetablePlan({ status: 'ACTIVE', version: 2 });
 
 const version = (id: string, over: Partial<TimetableVersionDTO> = {}): TimetableVersionDTO => ({
   versionId: id,

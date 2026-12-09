@@ -6,7 +6,6 @@ import { uuidSchema } from './common';
 export const saveSetupProgressSchema = z.object({
   currentStep: z.coerce.number().int().min(1).max(SETUP_STEP_COUNT),
 });
-export type SaveSetupProgressInput = z.output<typeof saveSetupProgressSchema>;
 
 /**
  * Completing setup. When no location is Primary yet, `primaryLocationId` names the one to
@@ -26,4 +25,3 @@ export const validateLocationsSchema = z.object({
   locationIds: z.array(z.string().min(1).max(64)).min(1, { message: 'Provide at least one location ID.' }).max(100),
   purpose: z.enum(LOCATION_VALIDATION_PURPOSES, { message: 'Purpose must be NEW_ASSIGNMENT or HISTORICAL_READ.' }),
 });
-export type ValidateLocationsInput = z.output<typeof validateLocationsSchema>;

@@ -5,7 +5,7 @@ import { AppError } from '../../../core/errors';
 import { daysBetween } from '../../../core/dates';
 import { duplicateKeyFields } from '../../../db/errors';
 import { withTransaction } from '../../../db/transaction';
-import { decryptField, encryptField, last4 as lastFour } from '../../../platform/identity/crypto';
+import { encryptField, last4 as lastFour } from '../../../platform/identity/crypto';
 import { scanFile, sniffDocumentType } from '../../../platform/identity/file-checks';
 import { privateStorage } from '../../../platform/identity/private-storage';
 import type { ServiceContext } from '../../../platform/rbac/tenant-context';
@@ -143,11 +143,6 @@ registerApprovalExecutor('VENDOR_BANK_CHANGE', async (f, db, request) => {
   await Vendor.updateOne({ _id: request.entityId, tenantId: f.tenantId }, { $set: patch }, { session: db });
   await auditFinance(f, db, { action: 'vendor.bank_changed', entityType: 'vendor', entityId: request.entityId ?? '', after: { bankLast4: p.bankLast4 ?? null, ifsc: p.bankIfsc ?? null }, metadata: { approvalId: request._id } });
 });
-
-export async function revealVendorBank(f: FinanceCtx, vendorId: string): Promise<string | null> {
-  const v = await Vendor.findOne({ _id: vendorId, tenantId: f.tenantId }).select('+bankAccountEnc').lean<VendorDoc>();
-  return v?.bankAccountEnc ? decryptField(v.bankAccountEnc, vendorContext(vendorId)) : null;
-}
 
 // ───────────────────────────────────────────────────────────── tax lines
 
@@ -329,7 +324,7 @@ export async function reverseExpense(ctx: ServiceContext, id: string, reason: st
   return getExpense(ctx, id);
 }
 
-export async function attachEvidence(ctx: ServiceContext, kind: 'expense', id: string, file: { buffer: Buffer } | undefined): Promise<ExpenseDTO> {
+export async function attachEvidence(ctx: ServiceContext, id: string, file: { buffer: Buffer } | undefined): Promise<ExpenseDTO> {
   if (!file) throw AppError.validation({ file: 'Choose a file to upload.' });
   const f = await financeCtx(ctx);
   const e = await scopedExpense(ctx, f, id);
@@ -340,7 +335,6 @@ export async function attachEvidence(ctx: ServiceContext, kind: 'expense', id: s
   if (e.evidenceKey) await privateStorage.remove(e.evidenceKey);
   await Expense.updateOne({ _id: id, tenantId: f.tenantId }, { $set: { evidenceKey: key } });
   await auditFinance(f, undefined, { action: 'expense.evidence_added', entityType: 'expense', entityId: id });
-  void kind;
   return getExpense(ctx, id);
 }
 

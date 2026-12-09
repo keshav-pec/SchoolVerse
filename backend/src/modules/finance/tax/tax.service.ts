@@ -29,11 +29,6 @@ export async function seedTaxCodes(f: FinanceCtx, db?: ClientSession) {
   }
 }
 
-export async function taxCodesById(f: FinanceCtx, db?: ClientSession): Promise<Map<string, TaxCodeDoc>> {
-  const rows = await TaxCode.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId }).session(db ?? null).lean<TaxCodeDoc[]>();
-  return new Map(rows.map((c) => [c._id, c]));
-}
-
 async function toDTOs(f: FinanceCtx, rows: TaxCodeDoc[]): Promise<TaxCodeDTO[]> {
   const used = new Set((await FeeHead.distinct('taxCodeId', { tenantId: f.tenantId, legalEntityId: f.legalEntityId })) as string[]);
   return rows.map((c) => ({ taxCodeId: c._id, code: c.code, name: c.name, category: c.category, rateBps: c.rateBps, hsnSac: c.hsnSac, note: c.note, status: c.status, inUse: used.has(c._id) }));

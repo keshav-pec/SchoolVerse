@@ -6,14 +6,10 @@ import { ChangeSet, ConflictOverride, EntryFaculty, EntrySection, TimetableEntry
 import { randomUUID } from 'node:crypto';
 import { PhysicalSpace } from '../src/modules/spaces/space.models';
 import { AcademicAssignment } from '../src/modules/staff/assignment.models';
-import { addActiveEmployee, addStudent, API, expectError, loginAs, scheduleSchool, useTestDatabase, type ScheduleSchool } from './helpers';
+import { addActiveEmployee, addStudent, API, expectError, loginAs, ok, scheduleSchool, type ScheduleSchool, useTestDatabase } from './helpers';
 
 useTestDatabase();
 
-const ok = <T>(res: { status: number; body: { data: T } }, status = 200): T => {
-  expect(res.status, JSON.stringify(res.body)).toBe(status);
-  return res.body.data;
-};
 const saved = (res: { status: number; body: { data: WriteResultDTO } }) => ok(res, 201);
 const rules = (issues: TimetableIssueDTO[]) => issues.map((i) => i.rule).sort();
 

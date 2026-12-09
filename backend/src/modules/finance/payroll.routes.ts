@@ -1,7 +1,7 @@
 import { Router, type RequestHandler } from 'express';
 import {
   advancePaymentSchema, buildBatchSchema, changeAdvancePlanSchema, createAdvanceSchema, createComponentSchema, createCompensationSchema, createRevisionSchema, createRuleSchema, createRunSchema, createStructureSchema, createStructureVersionSchema,
-  earlyRepaymentSchema, employeeParamsSchema, employeeTaxDeclarationSchema, fillInputsSchema, finalizeRunSchema, fullFinalSchema, idParamsSchema, importInputsSchema, listRunsPayQuerySchema, patchRunEmployeeSchema, payrollMonthQuerySchema,
+  earlyRepaymentSchema, employeeParamsSchema, fillInputsSchema, finalizeRunSchema, fullFinalSchema, idParamsSchema, importInputsSchema, listRunsPayQuerySchema, patchRunEmployeeSchema, payrollMonthQuerySchema,
   payrollReportParamsSchema, payrollReportQuerySchema, payslipListQuerySchema, putInputSchema, recommendCompensationSchema, recordPaymentsSchema, runEmployeeParamsSchema, runRowsQuerySchema, taxDeclarationSchema, updateComponentSchema,
   updatePayrollPolicySchema, updateStructureVersionSchema, verifyPaymentsSchema, type Permission,
 } from '@shared';
@@ -127,4 +127,3 @@ myPayrollRouter.get('/me/payslips/:id/pdf', limiter(60), idParams, async (req, r
 });
 myPayrollRouter.get('/me/advances', async (req, res) => ok(res, await pay.myAdvances(contextOf(req))));
 myPayrollRouter.post('/me/tax-declaration', validate({ body: taxDeclarationSchema }), async (req, res) => ok(res, await pay.saveMyDeclaration(contextOf(req), req.body)));
-void employeeTaxDeclarationSchema;

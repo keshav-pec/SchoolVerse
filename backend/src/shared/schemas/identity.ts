@@ -27,7 +27,6 @@ export type ResetPasswordData = z.output<typeof resetPasswordSchema>;
 
 /** Step-up re-checks the password of the signed-in user. */
 export const stepUpSchema = z.object({ password: z.string({ message: 'Password is required.' }).min(1, { message: 'Password is required.' }).max(128) }).strict();
-export type StepUpData = z.output<typeof stepUpSchema>;
 
 /** The role is always chosen: a designation such as Principal never grants access by itself. */
 export const createUserAccountSchema = z

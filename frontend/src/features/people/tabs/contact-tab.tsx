@@ -9,11 +9,8 @@ import { TextField } from '@/components/ui/field';
 import { Can } from '@/components/sv/can';
 import { HelpHeading } from '@/components/sv/help';
 import { InfoGrid, InfoItem } from '@/components/sv/info-grid';
-import { api, ApiError } from '@/lib/api';
-import { changedFields } from '@/lib/utils';
-import { messageFor } from '@/lib/errors';
 import { formatPhone } from '@/lib/format';
-import { usePeopleMutation } from '../api';
+import { useEmployeeEditForm } from '../employee-edit-form';
 
 export function addressLine(
   address: NonNullable<NonNullable<EmployeeProfileDTO['personal']>['address']>,
@@ -38,30 +35,7 @@ function EditDrawer({ employee, onClose }: { employee: EmployeeProfileDTO; onClo
     personalEmail: personal?.personalEmail ?? '',
     personalPhone: personal?.personalPhone ?? '',
   };
-  const [form, setForm] = useState(initial);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<string | null>(null);
-  const save = usePeopleMutation(
-    (patch: object) => api.patch(`/employees/${employee.employeeId}`, patch),
-    { quiet: true, success: 'Contact details saved.' },
-  );
-  const set = (key: keyof typeof initial) => (e: { target: { value: string } }) =>
-    setForm((f) => ({ ...f, [key]: e.target.value }));
-
-  const submit = async () => {
-    setErrors({});
-    setFormError(null);
-    const patch = changedFields(form, initial);
-    if (Object.keys(patch).length === 0) return onClose();
-    try {
-      await save.mutateAsync(patch);
-      onClose();
-    } catch (err) {
-      if (err instanceof ApiError && Object.keys(err.fieldErrors).length > 0)
-        setErrors(err.fieldErrors);
-      else setFormError(messageFor(err));
-    }
-  };
+  const { form, set, errors, formError, save, submit } = useEmployeeEditForm(employee, initial, 'Contact details saved.', onClose);
 
   return (
     <Drawer open onOpenChange={(open) => !open && !save.isPending && onClose()}>

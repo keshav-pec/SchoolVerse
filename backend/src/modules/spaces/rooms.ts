@@ -17,8 +17,8 @@ export interface RoomFacts {
   path: string;
 }
 
-export async function loadRoomFactsFor(ctx: ServiceContext, docs: PhysicalSpaceDoc[], today: string, db?: ClientSession): Promise<Map<string, RoomFacts>> {
-  void db;
+/** Type, floor and building lookups run in parallel outside any session (parallel queries on one session break a Mongo transaction). */
+export async function loadRoomFactsFor(ctx: ServiceContext, docs: PhysicalSpaceDoc[], today: string): Promise<Map<string, RoomFacts>> {
   const lookups = await loadLookups(ctx, docs, today);
   const out = new Map<string, RoomFacts>();
   for (const space of docs) {
@@ -35,13 +35,13 @@ export async function loadRoomFacts(ctx: ServiceContext, ids: string[], today: s
   const unique = [...new Set(ids)];
   if (unique.length === 0) return new Map();
   const docs = await PhysicalSpace.find({ tenantId: ctx.tenantId, _id: { $in: unique } }).session(db ?? null).lean<PhysicalSpaceDoc[]>();
-  return loadRoomFactsFor(ctx, docs, today, db);
+  return loadRoomFactsFor(ctx, docs, today);
 }
 
 /** Every room at a campus that is not archived. */
 export async function loadLocationRoomFacts(ctx: ServiceContext, locationId: string, today: string, db?: ClientSession): Promise<RoomFacts[]> {
   const docs = await PhysicalSpace.find({ tenantId: ctx.tenantId, locationId, operationalStatus: { $ne: 'ARCHIVED' } }).session(db ?? null).lean<PhysicalSpaceDoc[]>();
-  return [...(await loadRoomFactsFor(ctx, docs, today, db)).values()];
+  return [...(await loadRoomFactsFor(ctx, docs, today)).values()];
 }
 
 export function toRoomRef(f: RoomFacts): RoomRefDTO {

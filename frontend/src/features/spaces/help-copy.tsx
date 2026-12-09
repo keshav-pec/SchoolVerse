@@ -120,7 +120,6 @@ export const STATUS_HELP: ReactNode = (
 );
 
 export const ARCHIVE_TEXT = 'Archiving hides a room from new use but keeps its history. Rooms that were used are never deleted.';
-export const ARCHIVE_HELP: ReactNode = <p>{ARCHIVE_TEXT}</p>;
 
 export const GENERATOR_HELP: ReactNode = (
   <>

@@ -94,11 +94,6 @@ export async function rolesMap(f: FinanceCtx, db?: ClientSession): Promise<Map<s
   return new Map(rows.map((a) => [a.systemRole!, a]));
 }
 
-export async function accountsById(f: FinanceCtx, ids: string[], db?: ClientSession): Promise<Map<string, ChartAccountDoc>> {
-  const rows = await ChartAccount.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId, _id: { $in: ids } }).session(db ?? null).lean<ChartAccountDoc[]>();
-  return new Map(rows.map((a) => [a._id, a]));
-}
-
 async function toDTOs(f: FinanceCtx, rows: ChartAccountDoc[]): Promise<AccountDTO[]> {
   const used = new Set((await JournalLine.distinct('accountId', { tenantId: f.tenantId, legalEntityId: f.legalEntityId })) as string[]);
   return rows.map((a) => ({

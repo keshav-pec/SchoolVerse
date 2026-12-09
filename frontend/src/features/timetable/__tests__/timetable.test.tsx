@@ -12,12 +12,11 @@ import type {
   PlanTeacherDTO,
   RequirementListDTO,
   TeachingGroupDTO,
-  TimetablePlanDTO,
   TimetableReadinessDTO,
   WorkloadRulesDTO,
 } from '@shared';
-import { CLASS_OFFERING_ID, LOCATION_ID, SECTION_A_ID, SECTION_B_ID, SESSION_ID, academicSession, classOffering, masterLocation } from '@/test/fixtures';
-import { API, Ready, mockApi, pickOption, renderWithApp, type MockResponse } from '@/test/utils';
+import { CLASS_OFFERING_ID, LOCATION_ID, SECTION_A_ID, SECTION_B_ID, SESSION_ID, TIMETABLE_PLAN_ID as PLAN_ID, academicSession, classOffering, masterLocation, timetablePlan } from '@/test/fixtures';
+import { API, Ready, mockApi, pickOption, renderWithApp, type Handlers } from '@/test/utils';
 import { RequireTimetableSetup } from '@/routes/guards';
 import { TimetableLayout } from '../context';
 import { TimetableOverviewPage } from '../overview-page';
@@ -25,7 +24,6 @@ import { TimetableSetupPage } from '../setup-page';
 import { setCell } from '../tabs/availability-tab';
 import { periodProblem } from '../tabs/periods-tab';
 
-const PLAN_ID = 'a1a1a1a1-0000-4000-8000-000000000001';
 const BELL_ID = 'b1b1b1b1-0000-4000-8000-000000000001';
 const JUNIOR_ID = 'b2b2b2b2-0000-4000-8000-000000000002';
 const SUBJECT_MATH = 'c1c1c1c1-0000-4000-8000-000000000001';
@@ -35,27 +33,7 @@ const TEACHER_2 = 'd2d2d2d2-0000-4000-8000-000000000002';
 const GROUP_ID = 'e1e1e1e1-0000-4000-8000-000000000001';
 const STUDENT_ID = 'f1f1f1f1-0000-4000-8000-000000000001';
 
-type Handlers = Record<string, MockResponse | ((r: { url: URL; method: string; body: unknown }) => MockResponse | undefined)>;
-
-const plan: TimetablePlanDTO = {
-  planId: PLAN_ID,
-  locationId: LOCATION_ID,
-  locationName: 'Mohali Campus',
-  academicSessionId: SESSION_ID,
-  sessionName: '2026-27',
-  planName: '2026-27 · Mohali Campus',
-  effectiveFrom: '2026-04-01',
-  effectiveTo: '2027-03-31',
-  operatingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
-  defaultBellScheduleId: BELL_ID,
-  capacityPolicy: 'WARN',
-  transitionMinutes: 30,
-  defaultMaxPerDay: 6,
-  defaultMaxConsecutive: null,
-  defaultMaxPerWeek: null,
-  status: 'DRAFT',
-  version: 1,
-};
+const plan = timetablePlan({ operatingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'], defaultBellScheduleId: BELL_ID, defaultMaxPerDay: 6 });
 
 const period = (n: number, startMin: number, endMin: number, over: Record<string, unknown> = {}) => ({
   periodId: `p${n}`,

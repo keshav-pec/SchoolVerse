@@ -6,22 +6,12 @@ import {
 import { auditFields, baseSchemaOptions, uuidPrimaryKey, type AuditFields, type BaseDoc } from '../../../db/plugins/base';
 import { tenantScopePlugin } from '../../../db/plugins/tenant-scope';
 import { immutablePlugin } from '../core/immutable';
+import { financeCommon, type FinanceCommon } from '../core/fields';
 
 /**
  * Module 7, Part 3C. Salary is private: every money field here is restricted data. A finalised run, its lines and its payslips never change;
  * a mistake is fixed by a linked correction or supplementary run.
  */
-
-const common = {
-  tenantId: { type: String, required: true, immutable: true },
-  schoolId: { type: String, required: true, immutable: true },
-  legalEntityId: { type: String, required: true, immutable: true },
-} as const;
-interface FinanceCommon {
-  tenantId: string;
-  schoolId: string;
-  legalEntityId: string;
-}
 
 // ───────────────────────────────────────────────────────────── policy and components (PAY-01, 02)
 
@@ -32,7 +22,7 @@ export interface PayrollPolicyDoc extends BaseDoc, FinanceCommon, AuditFields {
   defaultBankAccountId: string | null;
 }
 const policySchema = new Schema<PayrollPolicyDoc>(
-  { ...uuidPrimaryKey, ...common, payDayBasis: { type: String, enum: PAY_DAY_BASES, default: 'CALENDAR_DAYS' }, rounding: { type: String, enum: PAYROLL_ROUNDINGS, default: 'NEAREST_RUPEE' }, approvalRequired: { type: Boolean, default: true }, defaultBankAccountId: { type: String, default: null }, ...auditFields },
+  { ...uuidPrimaryKey, ...financeCommon, payDayBasis: { type: String, enum: PAY_DAY_BASES, default: 'CALENDAR_DAYS' }, rounding: { type: String, enum: PAYROLL_ROUNDINGS, default: 'NEAREST_RUPEE' }, approvalRequired: { type: Boolean, default: true }, defaultBankAccountId: { type: String, default: null }, ...auditFields },
   baseSchemaOptions('payroll_policies'),
 );
 policySchema.index({ tenantId: 1, legalEntityId: 1 }, { unique: true });
@@ -53,7 +43,7 @@ export interface SalaryComponentDoc extends BaseDoc, FinanceCommon, AuditFields 
 }
 const componentSchema = new Schema<SalaryComponentDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     code: { type: String, required: true, immutable: true },
     name: { type: String, required: true },
     type: { type: String, enum: COMPONENT_TYPES, required: true, immutable: true },
@@ -76,7 +66,7 @@ export interface SalaryStructureDoc extends BaseDoc, FinanceCommon, AuditFields 
   name: string;
   status: 'ACTIVE' | 'INACTIVE';
 }
-const structureSchema = new Schema<SalaryStructureDoc>({ ...uuidPrimaryKey, ...common, name: { type: String, required: true }, status: { type: String, enum: ['ACTIVE', 'INACTIVE'], default: 'ACTIVE' }, ...auditFields }, baseSchemaOptions('salary_structures'));
+const structureSchema = new Schema<SalaryStructureDoc>({ ...uuidPrimaryKey, ...financeCommon, name: { type: String, required: true }, status: { type: String, enum: ['ACTIVE', 'INACTIVE'], default: 'ACTIVE' }, ...auditFields }, baseSchemaOptions('salary_structures'));
 structureSchema.index({ tenantId: 1, legalEntityId: 1, name: 1 }, { unique: true });
 structureSchema.plugin(tenantScopePlugin);
 export const SalaryStructure = model<SalaryStructureDoc>('SalaryStructure', structureSchema);
@@ -97,7 +87,7 @@ export interface SalaryStructureVersionDoc extends BaseDoc, FinanceCommon {
 }
 const structureVersionSchema = new Schema<SalaryStructureVersionDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     structureId: { type: String, required: true, immutable: true },
     versionNo: { type: Number, required: true, immutable: true },
     effectiveFrom: { type: String, required: true },
@@ -126,7 +116,7 @@ export interface CompensationDoc extends BaseDoc, FinanceCommon, AuditFields {
 }
 const compensationSchema = new Schema<CompensationDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     employeeId: { type: String, required: true, immutable: true },
     structureVersionId: { type: String, required: true },
     mode: { type: String, enum: PAY_MODES, default: 'MONTHLY' },
@@ -159,7 +149,7 @@ export interface SalaryRevisionDoc extends BaseDoc, FinanceCommon {
 }
 const revisionSchema = new Schema<SalaryRevisionDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     employeeId: { type: String, required: true },
     fromAssignmentId: { type: String, required: true },
     fromBasicPaise: { type: Number, required: true },
@@ -192,7 +182,7 @@ export interface PayrollInputDoc extends BaseDoc, FinanceCommon {
 }
 const inputSchema = new Schema<PayrollInputDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     employeeId: { type: String, required: true, immutable: true },
     month: { type: String, required: true, immutable: true },
     workingDays: { type: Number, default: null },
@@ -224,7 +214,7 @@ export interface StatutoryRuleDoc extends BaseDoc, FinanceCommon {
 }
 const ruleSchema = new Schema<StatutoryRuleDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     kind: { type: String, enum: ['PF', 'ESI', 'PT'], required: true, immutable: true },
     effectiveFrom: { type: String, required: true, immutable: true },
     params: { type: Schema.Types.Mixed, required: true },
@@ -252,7 +242,7 @@ export interface TaxDeclarationDoc extends BaseDoc, FinanceCommon {
 }
 const declarationSchema = new Schema<TaxDeclarationDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     employeeId: { type: String, required: true, immutable: true },
     fyCode: { type: String, required: true, immutable: true },
     regime: { type: String, enum: ['NEW', 'OLD'], required: true },
@@ -285,7 +275,7 @@ export interface AdvanceDoc extends BaseDoc, FinanceCommon {
 }
 const advanceSchema = new Schema<AdvanceDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     employeeId: { type: String, required: true, immutable: true },
     principalPaise: { type: Number, required: true },
     installments: { type: Number, required: true },
@@ -332,7 +322,7 @@ export interface PayrollRunDoc extends BaseDoc, FinanceCommon {
 }
 const runSchema = new Schema<PayrollRunDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     number: { type: String, required: true },
     month: { type: String, required: true, immutable: true },
     type: { type: String, enum: RUN_TYPES, required: true, immutable: true },
@@ -398,7 +388,7 @@ export interface PayrollRunEmployeeDoc extends BaseDoc, FinanceCommon {
 }
 const runEmployeeSchema = new Schema<PayrollRunEmployeeDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     runId: { type: String, required: true, immutable: true },
     employeeId: { type: String, required: true, immutable: true },
     locationId: { type: String, default: null },
@@ -441,7 +431,7 @@ export interface PayrollRunLineDoc extends BaseDoc, FinanceCommon {
 }
 const runLineSchema = new Schema<PayrollRunLineDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     runId: { type: String, required: true, immutable: true },
     runEmployeeId: { type: String, required: true, immutable: true },
     employeeId: { type: String, required: true, immutable: true },
@@ -484,7 +474,7 @@ export interface PayslipDoc extends BaseDoc, FinanceCommon {
 }
 const payslipSchema = new Schema<PayslipDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     number: { type: String, required: true },
     runId: { type: String, required: true },
     runEmployeeId: { type: String, required: true },
@@ -507,7 +497,7 @@ export interface PayslipPublicationDoc extends BaseDoc, FinanceCommon {
   publishedBy: string;
   publishedAt: Date;
 }
-const publicationSchema = new Schema<PayslipPublicationDoc>({ ...uuidPrimaryKey, ...common, runId: { type: String, required: true }, publishedBy: { type: String, required: true }, publishedAt: { type: Date, default: () => new Date() } }, baseSchemaOptions('payslip_publications'));
+const publicationSchema = new Schema<PayslipPublicationDoc>({ ...uuidPrimaryKey, ...financeCommon, runId: { type: String, required: true }, publishedBy: { type: String, required: true }, publishedAt: { type: Date, default: () => new Date() } }, baseSchemaOptions('payslip_publications'));
 publicationSchema.index({ tenantId: 1, runId: 1 }, { unique: true });
 publicationSchema.plugin(immutablePlugin);
 publicationSchema.plugin(tenantScopePlugin);
@@ -527,7 +517,7 @@ export interface DisbursementBatchDoc extends BaseDoc, FinanceCommon {
 }
 const batchSchema = new Schema<DisbursementBatchDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     runId: { type: String, required: true, immutable: true },
     month: { type: String, required: true },
     bankAccountId: { type: String, required: true },
@@ -564,7 +554,7 @@ export interface DisbursementItemDoc extends BaseDoc, FinanceCommon {
 }
 const itemSchema = new Schema<DisbursementItemDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     batchId: { type: String, required: true, immutable: true },
     runId: { type: String, required: true, immutable: true },
     runEmployeeId: { type: String, required: true, immutable: true },

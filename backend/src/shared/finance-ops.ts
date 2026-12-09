@@ -29,13 +29,6 @@ export type RefundState = (typeof REFUND_STATES)[number];
 export const SHIFT_STATES = ['OPEN', 'CLOSED', 'SIGNED_OFF'] as const;
 export type ShiftState = (typeof SHIFT_STATES)[number];
 
-export interface AllocationInput {
-  studentId: string;
-  /** The bill to pay. Leave out to let the system pay the oldest bills first. */
-  documentId?: string | undefined;
-  amountPaise: number;
-}
-
 export interface ChequeInfoDTO {
   number: string;
   bankName: string;
@@ -293,13 +286,6 @@ export interface ReminderResultDTO {
 }
 
 // ───────────────────────────────────────────────────────────── shared small shapes
-
-export interface PagedDTO<T> {
-  items: T[];
-  total: number;
-  page: number;
-  pageSize: number;
-}
 
 export type { AgingBucket };
 
@@ -910,4 +896,3 @@ export interface OpeningPreviewDTO {
 }
 
 export const FINANCIAL_REPORT_TYPES = ['general-ledger', 'trial-balance', 'income-and-expenditure', 'balance-sheet', 'cashbook', 'bankbook', 'ar-aging', 'ap-aging', 'income-by-fee-head-and-location', 'payroll-expense-and-liability', 'collections-summary', 'outstanding'] as const;
-export type FinancialReportType = (typeof FINANCIAL_REPORT_TYPES)[number];

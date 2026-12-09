@@ -45,7 +45,7 @@ accountingRouter.get('/expenses/:id', RECORD, idParams, async (req, res) => ok(r
 accountingRouter.post('/expenses/:id/approve', APPROVE, idParams, validate({ body: expenseDecisionSchema }), async (req, res) => ok(res, await exp.approveExpense(contextOf(req), req.params.id as string)));
 accountingRouter.post('/expenses/:id/reject', APPROVE, idParams, validate({ body: rejectExpenseSchema }), async (req, res) => ok(res, await exp.rejectExpense(contextOf(req), req.params.id as string, req.body.reason)));
 accountingRouter.post('/expenses/:id/reverse', requirePermission('finance:accounting:post'), idParams, validate({ body: reverseJournalSchema }), async (req, res) => ok(res, await exp.reverseExpense(contextOf(req), req.params.id as string, req.body.reason)));
-accountingRouter.post('/expenses/:id/evidence', RECORD, limiter(30), idParams, evidenceUpload, async (req, res) => ok(res, await exp.attachEvidence(contextOf(req), 'expense', req.params.id as string, req.file)));
+accountingRouter.post('/expenses/:id/evidence', RECORD, limiter(30), idParams, evidenceUpload, async (req, res) => ok(res, await exp.attachEvidence(contextOf(req), req.params.id as string, req.file)));
 accountingRouter.get('/expenses/:id/evidence', RECORD, limiter(60), idParams, async (req, res) => {
   const { buffer, mime } = await exp.expenseEvidence(contextOf(req), req.params.id as string);
   res.set({ 'Content-Type': mime, 'Content-Disposition': 'inline', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' }).send(buffer);

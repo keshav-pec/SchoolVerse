@@ -453,7 +453,6 @@ export const TIP_ITC: ReactNode = (
   </>
 );
 
-export const ITC_LABELS: Record<string, string> = { ELIGIBLE: 'Claim', NOT_ELIGIBLE: 'Don’t Claim', NEEDS_REVIEW: 'Decide Later' };
 export const EXPENSE_MODE_LABELS: Record<string, string> = { BANK: 'Paid from bank', CASH: 'Paid in cash', UNPAID: 'Not paid yet (owed to vendor)' };
 
 // ───────────────────────────────────────────────────────────── Part 4: accounting and close

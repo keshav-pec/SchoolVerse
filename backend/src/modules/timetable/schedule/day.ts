@@ -2,6 +2,7 @@ import type { OverrideRole, OverrideType, RuleCode, Weekday } from '@shared';
 import type { ClientSession } from 'mongoose';
 import { AppError } from '../../../core/errors';
 import type { ServiceContext } from '../../../platform/rbac/tenant-context';
+import type { TimetableEventType } from '../audit';
 import { Board, withContent } from '../engine/board';
 import { checkChange, issuesFor } from '../engine/check';
 import { applyOverrides, weekdayOf, type EffectiveRec, type OverrideRec } from '../engine/effective';
@@ -193,7 +194,7 @@ export const afterStep = (day: DayState, p: Proposal): EntryRec => {
   return op && op.type === 'update' ? withContent(cur, op.patch, day.snap.periods) : cur;
 };
 
-export const OVERRIDE_EVENT: Record<OverrideType, string> = {
+export const OVERRIDE_EVENT: Record<OverrideType, TimetableEventType> = {
   SUBSTITUTE_FACULTY: 'timetable.substitution.created',
   ROOM_CHANGE: 'timetable.room.changed',
   CLASS_CANCELLED: 'timetable.class.cancelled',

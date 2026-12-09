@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
@@ -129,48 +129,29 @@ function SaveIndicator({ state, onReload }: { state: SaveState; onReload: () => 
 function AutosaveText({ id, label, value, onSave, disabled, hint, error, labelAside, inputMode, placeholder, bare, required }: { id?: string; label: string; value: string; onSave: (next: string) => void; disabled?: boolean; hint?: ReactNode; error?: string; labelAside?: ReactNode; inputMode?: 'numeric'; placeholder?: string; bare?: boolean; required?: boolean }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
+  const input = {
+    id,
+    value: draft,
+    disabled,
+    inputMode,
+    placeholder,
+    onChange: (e: ChangeEvent<HTMLInputElement>) => setDraft(e.target.value),
+    onBlur: () => {
+      if (draft.trim() !== value) onSave(draft.trim());
+    },
+    onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === 'Enter') e.currentTarget.blur();
+    },
+  };
   if (bare)
     return (
       <div className="space-y-1">
-        <Input
-          id={id}
-          aria-label={label}
-          aria-invalid={!!error || undefined}
-          value={draft}
-          disabled={disabled}
-          inputMode={inputMode}
-          placeholder={placeholder}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={() => {
-            if (draft.trim() !== value) onSave(draft.trim());
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-          }}
-        />
+        <Input {...input} aria-label={label} aria-invalid={!!error || undefined} />
         {(error || hint) && <p className={error ? 'text-[13px] text-danger' : 'text-[13px] text-muted'}>{error ?? hint}</p>}
       </div>
     );
   return (
-    <TextField
-      id={id}
-      label={label}
-      required={required}
-      hint={hint}
-      error={error}
-      labelAside={labelAside}
-      value={draft}
-      disabled={disabled}
-      inputMode={inputMode}
-      placeholder={placeholder}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => {
-        if (draft.trim() !== value) onSave(draft.trim());
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-      }}
-    />
+    <TextField {...input} label={label} required={required} hint={hint} error={error} labelAside={labelAside} />
   );
 }
 

@@ -364,7 +364,6 @@ export const DTO_ALLOWED_CLASSES = {
   directory: ['INTERNAL'],
   profile: ['INTERNAL', 'PERSONAL'],
 } as const satisfies Record<string, readonly DataClass[]>;
-export type ClassifiedDto = keyof typeof DTO_ALLOWED_CLASSES;
 
 /**
  * DTOs that carry restricted fields, but only masked: the restricted profile, the employee's own profile and change-request

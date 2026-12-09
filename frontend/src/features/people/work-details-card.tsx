@@ -14,12 +14,10 @@ import { ComboboxField, TextField } from '@/components/ui/field';
 import { InfoTip } from '@/components/ui/tooltip';
 import { Can } from '@/components/sv/can';
 import { InfoGrid, InfoItem } from '@/components/sv/info-grid';
-import { api, ApiError } from '@/lib/api';
-import { changedFields } from '@/lib/utils';
-import { messageFor } from '@/lib/errors';
 import { formatDateOnly } from '@/lib/format';
-import { useDepartments, useDesignations, useEmployees, usePeopleMutation } from './api';
+import { useDepartments, useDesignations, useEmployees } from './api';
 import { EmployeeCodeField } from './employee-code-field';
+import { useEmployeeEditForm } from './employee-edit-form';
 import { DESIGNATION_HELP } from './help-copy';
 
 interface FormState {
@@ -45,29 +43,7 @@ function EditDrawer({ employee, onClose }: { employee: EmployeeProfileDTO; onClo
     designationId: employee.designation.designationId,
     reportingManagerId: employee.reportingManager?.employeeId ?? '',
   };
-  const [form, setForm] = useState<FormState>(initial);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<string | null>(null);
-  const save = usePeopleMutation(
-    (patch: object) => api.patch(`/employees/${employee.employeeId}`, patch),
-    { quiet: true, success: 'Work details saved.' },
-  );
-  const set = (key: keyof FormState) => (e: { target: { value: string } }) =>
-    setForm((f) => ({ ...f, [key]: e.target.value }));
-  const submit = async () => {
-    setErrors({});
-    setFormError(null);
-    const patch = changedFields(form, initial);
-    if (Object.keys(patch).length === 0) return onClose();
-    try {
-      await save.mutateAsync(patch);
-      onClose();
-    } catch (err) {
-      if (err instanceof ApiError && Object.keys(err.fieldErrors).length > 0)
-        setErrors(err.fieldErrors);
-      else setFormError(messageFor(err));
-    }
-  };
+  const { form, setForm, set, errors, formError, save, submit } = useEmployeeEditForm(employee, initial, 'Work details saved.', onClose);
   return (
     <Drawer open onOpenChange={(open) => !open && !save.isPending && onClose()}>
       <DrawerContent

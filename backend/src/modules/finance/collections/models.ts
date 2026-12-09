@@ -6,22 +6,12 @@ import {
 import { baseSchemaOptions, uuidPrimaryKey, type BaseDoc } from '../../../db/plugins/base';
 import { tenantScopePlugin } from '../../../db/plugins/tenant-scope';
 import { immutablePlugin } from '../core/immutable';
+import { financeCommon, type FinanceCommon } from '../core/fields';
 
 /**
  * Module 7, Part 3A. A claim is only what a family says. A collection is money the school really holds (or is waiting to confirm).
  * Receipts never change; a cancelled receipt is a separate linked record. Every row stores tenant, school and legal entity.
  */
-
-const common = {
-  tenantId: { type: String, required: true, immutable: true },
-  schoolId: { type: String, required: true, immutable: true },
-  legalEntityId: { type: String, required: true, immutable: true },
-} as const;
-interface FinanceCommon {
-  tenantId: string;
-  schoolId: string;
-  legalEntityId: string;
-}
 
 // ───────────────────────────────────────────────────────────── payment claims (COL-01)
 
@@ -46,7 +36,7 @@ export interface PaymentClaimDoc extends BaseDoc, FinanceCommon {
 const claimSchema = new Schema<PaymentClaimDoc>(
   {
     ...uuidPrimaryKey,
-    ...common,
+    ...financeCommon,
     students: { type: [{ _id: false, studentId: { type: String, required: true }, amountPaise: { type: Number, required: true } }], default: [] },
     method: { type: String, enum: PAYMENT_METHODS, required: true },
     amountPaise: { type: Number, required: true },
@@ -113,7 +103,7 @@ export interface CollectionDoc extends BaseDoc, FinanceCommon {
 const collectionSchema = new Schema<CollectionDoc>(
   {
     ...uuidPrimaryKey,
-    ...common,
+    ...financeCommon,
     method: { type: String, enum: PAYMENT_METHODS, required: true, immutable: true },
     status: { type: String, enum: COLLECTION_STATUSES, required: true },
     payerName: { type: String, default: null },
@@ -173,7 +163,7 @@ export interface CollectionAllocationDoc extends BaseDoc, FinanceCommon {
 const allocationSchema = new Schema<CollectionAllocationDoc>(
   {
     ...uuidPrimaryKey,
-    ...common,
+    ...financeCommon,
     collectionId: { type: String, default: null },
     studentId: { type: String, required: true },
     documentId: { type: String, required: true },
@@ -212,7 +202,7 @@ export interface ReceiptDoc extends BaseDoc, FinanceCommon {
 const receiptSchema = new Schema<ReceiptDoc>(
   {
     ...uuidPrimaryKey,
-    ...common,
+    ...financeCommon,
     number: { type: String, required: true },
     collectionId: { type: String, required: true },
     studentIds: { type: [String], default: [] },
@@ -246,7 +236,7 @@ export interface ReceiptCancellationDoc extends BaseDoc, FinanceCommon {
 const receiptCancelSchema = new Schema<ReceiptCancellationDoc>(
   {
     ...uuidPrimaryKey,
-    ...common,
+    ...financeCommon,
     receiptId: { type: String, required: true },
     reason: { type: String, required: true },
     approvalId: { type: String, default: null },
@@ -285,7 +275,7 @@ export interface RefundRequestDoc extends BaseDoc, FinanceCommon {
 const refundSchema = new Schema<RefundRequestDoc>(
   {
     ...uuidPrimaryKey,
-    ...common,
+    ...financeCommon,
     number: { type: String, required: true },
     studentId: { type: String, required: true },
     locationId: { type: String, required: true },
@@ -328,7 +318,7 @@ export interface RefundDisbursementDoc extends BaseDoc, FinanceCommon {
 const disbursementSchema = new Schema<RefundDisbursementDoc>(
   {
     ...uuidPrimaryKey,
-    ...common,
+    ...financeCommon,
     refundId: { type: String, required: true },
     bankAccountId: { type: String, default: null },
     cashAccountId: { type: String, default: null },
@@ -369,7 +359,7 @@ export interface CashierShiftDoc extends BaseDoc, FinanceCommon {
 const shiftSchema = new Schema<CashierShiftDoc>(
   {
     ...uuidPrimaryKey,
-    ...common,
+    ...financeCommon,
     cashierId: { type: String, required: true, immutable: true },
     locationId: { type: String, required: true },
     cashAccountId: { type: String, required: true },
@@ -408,7 +398,7 @@ export interface CashMovementDoc extends BaseDoc, FinanceCommon {
 const movementSchema = new Schema<CashMovementDoc>(
   {
     ...uuidPrimaryKey,
-    ...common,
+    ...financeCommon,
     shiftId: { type: String, default: null },
     cashAccountId: { type: String, required: true },
     locationId: { type: String, required: true },
@@ -443,7 +433,7 @@ export interface CashDepositBatchDoc extends BaseDoc, FinanceCommon {
 const depositSchema = new Schema<CashDepositBatchDoc>(
   {
     ...uuidPrimaryKey,
-    ...common,
+    ...financeCommon,
     shiftIds: { type: [String], default: [] },
     bankAccountId: { type: String, required: true },
     cashAccountId: { type: String, required: true },

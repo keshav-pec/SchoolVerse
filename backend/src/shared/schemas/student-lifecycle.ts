@@ -24,11 +24,6 @@ import { dateOfBirthValueSchema } from './staff';
 
 // ───────────────────────────────────────────────────────────── parent access
 
-const emptyBody = z.object({}).strict();
-
-/** Enable, revoke and resend take no body. */
-export const portalActionSchema = emptyBody;
-
 const inviteScopeSchema = z
   .object({
     academicSessionId: uuidSchema.optional(),
@@ -236,8 +231,6 @@ export const importRowsQuerySchema = paginationQuerySchema.extend({
   status: z.enum(IMPORT_ROW_STATUSES).optional(),
 });
 export type ImportRowsQuery = z.output<typeof importRowsQuerySchema>;
-
-export const commitImportSchema = emptyBody;
 
 // ───────────────────────────────────────────────────────────── export and context
 

@@ -356,7 +356,6 @@ describe('type conversion, move, archive and delete (SPACE-48 to 53)', () => {
       expect(explained.dependencies).toEqual([{ kind: 'HOME_CLASSROOM', label: 'It is the Home Classroom of VIII-A.' }]);
       expect(explained.message).toMatch(/Room 103 could take over/);
       expect((await get<{ dependencies: unknown[] }>(c, `/physical-spaces/${big.spaceId}/dependencies`)).dependencies).toHaveLength(1);
-      void small;
     } finally {
       unregisterSpaceDependency('test.home-classroom');
     }
@@ -840,7 +839,8 @@ describe('rollover and session closure (SPACE-41 to 45)', () => {
 describe('integration answers, availability and archive with replacement (SPACE-63 to 72, 52)', () => {
   it('QA SPACE-63: the available list excludes an Office, blocked and closed rooms; the check explains; a closure never removes the assignment', async () => {
     const h = await homeSchool();
-    const [a, b] = [await h.room('Room 101', 40), await h.room('Room 102', 30)];
+    const a = await h.room('Room 101', 40);
+    await h.room('Room 102', 30);
     const office = await h.room('Staff Room', 10, { spaceTypeId: h.types.OFFICE!.spaceTypeId });
     const closed = await h.room('Room 103', 40);
     await h.agent.post(`${API}/physical-spaces/${closed.spaceId}/status`).send({ to: 'INACTIVE' }).expect(200);
@@ -859,7 +859,6 @@ describe('integration answers, availability and archive with replacement (SPACE-
     const list = await get<HomeClassroomListDTO>(h, '/section-space-assignments');
     expect(list.items[0]).toMatchObject({ status: 'ACTIVE', phase: 'ACTIVE' });
     expect(list.items[0]!.warnings.map((w) => w.code)).toEqual(['BLOCK_IN_PERIOD']);
-    void b;
   });
 
   it('QA SPACE-64: recommend ranks rooms for a purpose, and readiness lists what each room is missing and says it does not book periods', async () => {
@@ -907,7 +906,7 @@ describe('integration answers, availability and archive with replacement (SPACE-
 
   it('QA SPACE-52: a replacement that cannot take every section moves nothing; AFTER_SESSION stores the date and the room counts as archived from then', async () => {
     const h = await homeSchool();
-    const [a, tiny, ok] = [await h.room('Room 101', 40), await h.room('Room 102', 20), await h.room('Room 103', 40)];
+    const [a, tiny] = [await h.room('Room 101', 40), await h.room('Room 102', 20)];
     await h.fill(h.sections.A, 36);
     await h.give(h.sections.A, a.spaceId, { effectiveFrom: '2026-04-01' });
     const refused = expectError(await h.agent.post(`${API}/physical-spaces/${a.spaceId}/replace`).send({ mode: 'NOW', replacementSpaceId: tiny.spaceId }), 409, 'REPLACEMENT_INVALID');
@@ -925,7 +924,6 @@ describe('integration answers, availability and archive with replacement (SPACE-
     // A room due to be archived earlier than the dates asked for is refused.
     await PhysicalSpace.updateOne({ tenantId: h.tenantId, _id: a.spaceId }, { $set: { archiveAfterDate: '2027-02-01' } });
     expectError(await h.assign(h.sections.C, a.spaceId, { effectiveFrom: '2027-03-01' }), 409, 'ROOM_ARCHIVING');
-    void ok;
   });
 });
 

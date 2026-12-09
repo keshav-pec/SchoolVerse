@@ -203,7 +203,6 @@ export const importInputsSchema = z.object({ month: monthSchema }).strict();
 
 export const createRuleSchema = z.object({ kind: z.enum(['PF', 'ESI', 'PT']), effectiveFrom: requiredDateSchema, params: z.record(z.string(), z.unknown()), note: optionalText(200) }).strict();
 export const taxDeclarationSchema = z.object({ regime: z.enum(['NEW', 'OLD']), estimatedYearlyTaxPaise: paiseSchema, alreadyDeductedPaise: paiseSchema.default(0), note: optionalText(200) }).strict();
-export const employeeTaxDeclarationSchema = taxDeclarationSchema.extend({ employeeId: uuidSchema });
 
 export const createAdvanceSchema = z.object({ employeeId: uuidSchema, principalPaise: positivePaiseSchema, installments: z.number().int().min(1).max(60), startMonth: monthSchema, reason: requiredText('Reason', 200) }).strict();
 export const changeAdvancePlanSchema = z.object({ installments: z.number().int().min(1).max(60), approvalId: uuidSchema.optional() }).strict();

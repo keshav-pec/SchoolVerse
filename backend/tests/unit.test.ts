@@ -27,13 +27,13 @@ import {
   DTO_ALLOWED_CLASSES,
   EMPLOYEE_ACTIONS,
   EMPLOYEE_STATUSES,
-  SYSTEM_FIELDS,
   classOf,
   type DataClass,
   type EmployeeAction,
   type EmployeeStatus,
 } from '@shared';
 import { AppError } from '../src/core/errors';
+import { expectClassified } from './helpers';
 import { MASKED_DTO_ALLOWED_CLASSES } from '@shared';
 import { createFieldCrypto, mask, signFileToken, verifyFileToken } from '../src/platform/identity/crypto';
 import { csvCell, parseCsv, toCsv } from '../src/platform/identity/csv';
@@ -373,13 +373,27 @@ describe('effective-dated assignment status (Module 3 "Effective dating")', () =
 });
 
 describe('data classification (SEC-01, PRD §15 and §37)', () => {
-  const systemFields: readonly string[] = SYSTEM_FIELDS;
-  /** Top-level business paths of a Mongoose schema (nested sub-paths are covered by their parent). */
-  const businessPaths = (schema: { paths: Record<string, unknown> }) => [...new Set(Object.keys(schema.paths).map((p) => p.split('.')[0]!))].filter((p) => !systemFields.includes(p));
-
-  it('classifies every field of people and employees, and nothing stale', () => {
-    expect(businessPaths(Person.schema).sort()).toEqual(Object.keys(DATA_CLASSIFICATION.person).sort());
-    expect(businessPaths(Employee.schema).filter((p) => !['statusChangedAt', 'statusChangedBy'].includes(p)).sort()).toEqual(Object.keys(DATA_CLASSIFICATION.employee).sort());
+  it('every stored field of every people, student and room collection has a class, and nothing in the map is stale (SEC-01, SEC-SPM-02, SEC-SPACE-01)', () => {
+    expectClassified(
+      DATA_CLASSIFICATION,
+      {
+        // people and identity (Module 3)
+        person: Person, employee: Employee, restricted_person_data: RestrictedPersonData, user: User, account_token: AccountToken, employee_document: EmployeeDocument,
+        profile_change_request: ProfileChangeRequest, security_event: SecurityEvent, export: StaffExport, dev_outbox: DevOutbox,
+        // students (Module 4)
+        student: Student, student_admission: StudentAdmission, admission_number_settings: AdmissionNumberSettings, student_external_id: StudentExternalId,
+        student_guardian_link: StudentGuardianLink, student_enrollment: StudentEnrollment, student_section_assignment: StudentSectionAssignment,
+        student_subject_enrollment: StudentSubjectEnrollment, student_transfer_event: StudentTransferEvent, student_document: StudentDocument,
+        student_change_request: StudentChangeRequest, student_transfer_certificate: StudentTransferCertificate, student_import: StudentImport,
+        student_import_row: StudentImportRow, student_export: StudentExport, student_counter: StudentCounter,
+        // rooms (Module 5)
+        building: Building, floor: Floor, space_type: SpaceType, physical_space: PhysicalSpace, space_availability_block: SpaceAvailabilityBlock, space_import: SpaceImport,
+        space_import_row: SpaceImportRow, space_change_log: SpaceChangeLog, outbox_event: OutboxEvent, section_space_assignment: SectionSpaceAssignment,
+        space_assignment_lock: SpaceAssignmentLock,
+      },
+      { employee: ['statusChangedAt', 'statusChangedBy'] },
+    );
+    expect(classOf('person', 'gender')).toBe('PERSONAL');
   });
 
   it('puts government IDs, bank details and the date of birth in the restricted class, and never in a DTO', () => {
@@ -443,27 +457,6 @@ describe('data classification (SEC-01, PRD §15 and §37)', () => {
 
 
 describe('data classification covers the identity collections too (SEC-01)', () => {
-  const systemFields: readonly string[] = SYSTEM_FIELDS;
-  const businessPaths = (schema: { paths: Record<string, unknown> }) => [...new Set(Object.keys(schema.paths).map((p) => p.split('.')[0]!))].filter((p) => !systemFields.includes(p));
-  const classified = (entity: keyof typeof DATA_CLASSIFICATION) => Object.keys(DATA_CLASSIFICATION[entity]).sort();
-
-  it('every field of every identity collection has a class, and nothing in the map is stale', () => {
-    const cases: [keyof typeof DATA_CLASSIFICATION, { schema: { paths: Record<string, unknown> } }][] = [
-      ['restricted_person_data', RestrictedPersonData],
-      ['user', User],
-      ['account_token', AccountToken],
-      ['employee_document', EmployeeDocument],
-      ['profile_change_request', ProfileChangeRequest],
-      ['security_event', SecurityEvent],
-      ['export', StaffExport],
-      ['dev_outbox', DevOutbox],
-    ];
-    for (const [entity, model] of cases) {
-      // Timestamps the schema adds itself are system fields; `requestedBy` is the only creator column of an export.
-      expect(businessPaths(model.schema).sort(), entity).toEqual(classified(entity));
-    }
-  });
-
   it('secrets are classed SECRET, and no DTO kind may carry them', () => {
     expect(classOf('user', 'passwordHash')).toBe('SECRET');
     expect(classOf('account_token', 'tokenHash')).toBe('SECRET');
@@ -764,27 +757,6 @@ describe('student rules without a database (Module 4, Part 1)', () => {
 });
 
 describe('student data classification (SEC-SPM-02)', () => {
-  const systemFields: readonly string[] = SYSTEM_FIELDS;
-  const businessPaths = (schema: { paths: Record<string, unknown> }) => [...new Set(Object.keys(schema.paths).map((p) => p.split('.')[0]!))].filter((p) => !systemFields.includes(p));
-  const classified = (entity: keyof typeof DATA_CLASSIFICATION) => Object.keys(DATA_CLASSIFICATION[entity]).sort();
-
-  it('every field of every student collection has a class, and nothing in the map is stale', () => {
-    const cases: [keyof typeof DATA_CLASSIFICATION, { schema: { paths: Record<string, unknown> } }][] = [
-      ['student', Student],
-      ['student_admission', StudentAdmission],
-      ['admission_number_settings', AdmissionNumberSettings],
-      ['student_external_id', StudentExternalId],
-      ['student_guardian_link', StudentGuardianLink],
-      ['student_enrollment', StudentEnrollment],
-      ['student_section_assignment', StudentSectionAssignment],
-      ['student_subject_enrollment', StudentSubjectEnrollment],
-      ['student_transfer_event', StudentTransferEvent],
-    ];
-    for (const [entity, model] of cases) expect(businessPaths(model.schema).sort(), entity).toEqual(classified(entity));
-    // The people table gained a gender column, and it is classed too.
-    expect(classOf('person', 'gender')).toBe('PERSONAL');
-  });
-
   it('puts contact, previous school, outside IDs and the photo key out of every list, and never in a DTO', () => {
     expect(classOf('student', 'photoKey')).toBe('SECRET');
     expect(classOf('student_external_id', 'value')).toBe('PERSONAL');
@@ -951,23 +923,7 @@ describe('student import rules (SPM-32)', () => {
   });
 });
 
-describe('Part 3 data classification (SEC-SPM-02)', () => {
-  const systemFields: readonly string[] = SYSTEM_FIELDS;
-  const businessPaths = (schema: { paths: Record<string, unknown> }) => [...new Set(Object.keys(schema.paths).map((p) => p.split('.')[0]!))].filter((p) => !systemFields.includes(p));
-
-  it('every field of every Part 3 collection has a class, and nothing in the map is stale', () => {
-    const cases: [keyof typeof DATA_CLASSIFICATION, { schema: { paths: Record<string, unknown> } }][] = [
-      ['student_document', StudentDocument],
-      ['student_change_request', StudentChangeRequest],
-      ['student_transfer_certificate', StudentTransferCertificate],
-      ['student_import', StudentImport],
-      ['student_import_row', StudentImportRow],
-      ['student_export', StudentExport],
-      ['student_counter', StudentCounter],
-    ];
-    for (const [entity, model] of cases) expect(businessPaths(model.schema).sort(), entity).toEqual(Object.keys(DATA_CLASSIFICATION[entity]).sort());
-  });
-
+describe('student lifecycle data classification (SEC-SPM-02)', () => {
   it('keeps file keys secret, and the values a parent asks to change and an import row restricted, so the audit trail redacts them', () => {
     expect(classOf('student_document', 'objectKey')).toBe('SECRET');
     expect(classOf('student_export', 'objectKey')).toBe('SECRET');
@@ -992,20 +948,6 @@ describe('Part 3 data classification (SEC-SPM-02)', () => {
 });
 
 // ───────────────────────────────────────────────────────────── Module 5, Part 1
-
-describe('room data classification (SEC-SPACE-01)', () => {
-  const systemFields: readonly string[] = SYSTEM_FIELDS;
-  const businessPaths = (schema: { paths: Record<string, unknown> }) => [...new Set(Object.keys(schema.paths).map((p) => p.split('.')[0]!))].filter((p) => !systemFields.includes(p));
-
-  it('every field of every campus collection has a class, and nothing in the map is stale', () => {
-    const cases: [keyof typeof DATA_CLASSIFICATION, { schema: { paths: Record<string, unknown> } }][] = [
-      ['building', Building], ['floor', Floor], ['space_type', SpaceType], ['physical_space', PhysicalSpace], ['space_availability_block', SpaceAvailabilityBlock],
-      ['space_import', SpaceImport], ['space_import_row', SpaceImportRow], ['space_change_log', SpaceChangeLog], ['outbox_event', OutboxEvent],
-      ['section_space_assignment', SectionSpaceAssignment], ['space_assignment_lock', SpaceAssignmentLock],
-    ];
-    for (const [entity, model] of cases) expect(businessPaths(model.schema).sort(), entity).toEqual(Object.keys(DATA_CLASSIFICATION[entity]).sort());
-  });
-});
 
 describe('room status machines (SPACE-06, 48)', () => {
   it('buildings and floors: draft → active ⇄ inactive, archive ends it', () => {

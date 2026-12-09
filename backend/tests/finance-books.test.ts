@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { AccountingPeriodDTO, CloseReadinessDTO, CollectionResultDTO, FinanceAttentionDTO, FinanceOverviewDTO, FinancialYearDTO, JournalDTO, OpeningPreviewDTO, RefundDTO, ReportDTO, SearchResultDTO, StatementLineDTO, TrialBalanceDTO, VendorDTO, ClaimDTO, DisbursementBatchDTO, FamilyDTO, PayrollRunDTO, StudentAccountDTO, AdvanceDTO, AdjustmentResultDTO, AutoMatchResultDTO, ConcessionPolicyDTO, ConcessionSuggestionDTO, ExpenseDTO, FeeDocumentDTO, RunExceptionsDTO, ShiftDTO } from '@shared';
+import { FINANCE_OPS_DATA_CLASSIFICATION } from '@shared';
+import * as Collections from '../src/modules/finance/collections/models';
+import * as Banking from '../src/modules/finance/banking/models';
+import * as Payroll from '../src/modules/finance/payroll/models';
+import * as Accounting from '../src/modules/finance/accounting/models';
+import type { AccountingPeriodDTO, CloseReadinessDTO, CollectionResultDTO, FinanceAttentionDTO, FinanceOverviewDTO, JournalDTO, OpeningPreviewDTO, RefundDTO, ReportDTO, SearchResultDTO, TrialBalanceDTO, VendorDTO, ClaimDTO, DisbursementBatchDTO, FamilyDTO, PayrollRunDTO, StudentAccountDTO, AdvanceDTO, AdjustmentResultDTO, AutoMatchResultDTO, ConcessionPolicyDTO, ConcessionSuggestionDTO, ExpenseDTO, RunExceptionsDTO, ShiftDTO } from '@shared';
 import { JournalEntry, LegalEntity, JournalLine } from '../src/modules/finance/core/models';
-import { DisbursementItem, PayrollRun, PayrollRunLine, Payslip } from '../src/modules/finance/payroll/models';
+import { DisbursementItem, PayrollRun, Payslip } from '../src/modules/finance/payroll/models';
 import { FeeDocument, FeeDocumentLine, StudentLedgerEntry } from '../src/modules/finance/fees/models';
-import { addActiveEmployee, API, billOf, calc, collect, created, enrolled, expectError, finalise, getOk, issueMonth, key, lineAmount, linesOf, loginAs, money, type MoneySchool, moneySchool, MONTH, newRun, nextPhone, ok, openShift, pay, payGet, payOk, payPut, payrollSchool, post, put, staffWith, today, trial, useTestDatabase, withKey, worker } from './helpers';
+import { addActiveEmployee, API, billOf, calc, collect, created, enrolled, expectClassified, expectError, finalise, getOk, issueMonth, key, lineAmount, linesOf, money, type MoneySchool, moneySchool, MONTH, newRun, nextPhone, ok, openShift, pay, payGet, payOk, payPut, payrollSchool, post, put, staffWith, today, trial, useTestDatabase, withKey, worker } from './helpers';
 import mongoose from 'mongoose';
 import { postJournal } from '../src/modules/finance/core/posting';
 import { financeCtx } from '../src/modules/finance/core/context';
@@ -217,7 +222,7 @@ describe('financial reports (FIN-16, 17)', () => {
   }
 
   it('QA FIN-16: every report says its basis, and its totals equal the journal lines behind it', async () => {
-    const { t, clerk } = await busySchool();
+    const { clerk } = await busySchool();
     const tb = await getOk<ReportDTO>(clerk, '/reports/trial-balance');
     expect(tb.basis).toBe('Based on posted journals (accrual).');
     expect(tb.totals!.debitPaise).toBe(tb.totals!.creditPaise);
@@ -238,7 +243,6 @@ describe('financial reports (FIN-16, 17)', () => {
     expect(bank.totals!.outPaise).toBe(money(800));
     const payroll = await clerk.agent.get(`${API}/finance/reports/payroll-expense-and-liability`);
     expect(payroll.status).toBe(403); // salary figures need the payroll permission
-    void t;
   });
 
   it('QA FIN-17: the CSV needs the export permission, is audited, and a cell that starts with = + - or @ is escaped', async () => {
@@ -263,7 +267,7 @@ describe('Needs Attention, the pulse and search (FUX-02, 03, 15)', () => {
     const t = await moneySchool();
     const kid = await enrolled(t);
     await issueMonth(t, nowMonth(), `${nowMonth()}-02`);
-    await created(await post(t.cashier, '/payment-claims', { students: [{ studentId: kid.studentId, amountPaise: money(1000) }], method: 'UPI', amountPaise: money(1000), paidOn: today(), reference: 'ATT-1' }).then((r) => (r.status === 403 ? post(t.agent === t.agent ? t : t, '/payment-claims', { students: [{ studentId: kid.studentId, amountPaise: money(1000) }], method: 'UPI', amountPaise: money(1000), paidOn: today(), reference: 'ATT-1' }) : r)));
+    await created(await post(t.cashier, '/payment-claims', { students: [{ studentId: kid.studentId, amountPaise: money(1000) }], method: 'UPI', amountPaise: money(1000), paidOn: today(), reference: 'ATT-1' }));
     const forAccountant = await getOk<FinanceAttentionDTO>(t.accountant, '/attention');
     expect(forAccountant.groups.map((g) => g.key)).toContain('COLLECTIONS');
     const collections = forAccountant.groups.find((g) => g.key === 'COLLECTIONS')!;
@@ -286,14 +290,13 @@ describe('Needs Attention, the pulse and search (FUX-02, 03, 15)', () => {
 
   it('QA FUX-02: the pulse shows null, not zero, for a tile the caller may not see', async () => {
     const t = await moneySchool();
-    const kid = await enrolled(t);
+    await enrolled(t);
     await issueMonth(t, nowMonth(), `${nowMonth()}-02`);
     const full = await getOk<FinanceOverviewDTO>(t, '/overview');
     expect(full).toMatchObject({ outstandingPaise: money(4000), collectionsTodayPaise: 0 });
     const cashier = await getOk<FinanceOverviewDTO>(t.cashier, '/overview');
     expect(cashier.outstandingPaise).toBe(money(4000));
     expect(cashier).toMatchObject({ payrollPayablePaise: null, unreconciledBankLines: null, monthlyExpensesPaise: null, cashInHandPaise: null });
-    void kid;
   });
 
   it('QA FUX-15: search finds students, bills and receipts, and never returns a journal, bank line or salary to someone without the permission', async () => {
@@ -302,7 +305,7 @@ describe('Needs Attention, the pulse and search (FUX-02, 03, 15)', () => {
     await issueMonth(t, nowMonth(), `${nowMonth()}-02`);
     await openShift(t.cashier);
     const bill = await billOf(t, kid.studentId, nowMonth());
-    const paid = await collect(t, { method: 'UPI', amountPaise: money(4000), reference: 'SRCH-UTR-77', allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(4000) }] });
+    await collect(t, { method: 'UPI', amountPaise: money(4000), reference: 'SRCH-UTR-77', allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(4000) }] });
     const admission = kid.student.admissionNumber as string;
     const found = await getOk<SearchResultDTO[]>(t.cashier, `/search?q=${encodeURIComponent(admission)}`);
     expect(found.find((r) => r.type === 'student')).toMatchObject({ id: kid.studentId });
@@ -310,23 +313,18 @@ describe('Needs Attention, the pulse and search (FUX-02, 03, 15)', () => {
     expect((await getOk<SearchResultDTO[]>(t.cashier, '/search?q=SRCH-UTR')).some((r) => r.type === 'payment')).toBe(true);
     expect((await getOk<SearchResultDTO[]>(t.cashier, '/search?q=JV%2F')).some((r) => r.type === 'journal')).toBe(false); // a cashier has no accounting view
     expect((await getOk<SearchResultDTO[]>(t.accountant, '/search?q=JV%2F')).some((r) => r.type === 'journal')).toBe(true);
-    const officer = await staffWith(t, ['PAYROLL_OFFICER']);
     await PayrollRun.create({ tenantId: t.tenantId, schoolId: 's', legalEntityId: t.tenantId, number: 'PRN/2026-27/000009', month: nowMonth(), type: 'MONTHLY', state: 'FINALIZED', preparedBy: 'u' }).catch(() => null);
     expect((await getOk<SearchResultDTO[]>(t.cashier, '/search?q=PRN')).some((r) => r.type === 'payroll_run')).toBe(false);
     expectError(await t.cashier.agent.get(`${API}/finance/search?q=a`), 400, 'VALIDATION_FAILED');
     // another campus's student is not found by a Chandigarh-only login
     const chd = await staffWith(t, ['ACCOUNTANT'], { primaryLocationId: t.chd.locationId });
     expect((await getOk<SearchResultDTO[]>(chd, `/search?q=${encodeURIComponent(admission)}`)).some((r) => r.type === 'student')).toBe(false);
-    void paid; void officer; void loginAs;
   });
 });
 
-void FeeDocument;
-void (null as unknown as FinancialYearDTO);
-void (null as unknown as StatementLineDTO);
 
 /**
- * The accounting invariants (item 55): the promises the books make, whatever anyone clicks. One test each, named by its number. A failure here
+ * The accounting invariants: the promises the books make, whatever anyone clicks. One test each, named by its number. A failure here
  * means money could be lost, counted twice or hidden, so these never get skipped.
  */
 
@@ -338,7 +336,7 @@ async function billed() {
   return { t, kid, bill: await billOf(t, kid.studentId) };
 }
 
-describe('the accounting invariants (item 55)', () => {
+describe('the accounting invariants', () => {
   it('INV-01: every journal balances, after a busy mix of bills, payments, refunds, expenses and payroll', async () => {
     const { t, kid, bill } = await billed();
     await collect(t, { method: 'CASH', amountPaise: money(6000), allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(4000) }] });
@@ -494,7 +492,6 @@ describe('the accounting invariants (item 55)', () => {
     expectError((await pay(t.officer, `/disbursements/${batch.batchId}/record`, { items: [{ employeeId: a.employeeId, status: 'PAID', reference: 'X', amountPaise: net + 1 }] })) as never, 422, 'PAYOUT_EXCEEDS_PAYABLE');
     await payOk(await pay(t.officer, `/disbursements/${batch.batchId}/record`, { items: [{ employeeId: a.employeeId, status: 'PAID', reference: 'X' }] }));
     expect((await DisbursementItem.find({ tenantId: t.tenantId, status: 'PAID' }).lean()).reduce((s, i) => s + i.amountPaise, 0)).toBeLessThanOrEqual(net);
-    void payPut;
   });
 
   it('INV-13: a reconciled match has evidence behind it and belongs to this school only', async () => {
@@ -582,36 +579,21 @@ describe('the accounting invariants (item 55)', () => {
     const mine = (await getOk<{ accountId: string; code: string }[]>(t, '/chart-of-accounts')).find((a) => a.code === '1020')!.accountId;
     await expect(withTransaction((db) => postJournal(f, db, { eventType: 'manual', sourceKey: 'inv18', accountingDate: today(), memo: 'x', lines: [{ accountId: foreign, debitPaise: 10 }, { accountId: mine, creditPaise: 10 }] }))).rejects.toMatchObject({ code: 'ACCOUNT_NOT_POSTABLE' });
     expect((await other.agent.get(`${API}/finance/collections/${p.collection.collectionId}`)).status).toBe(404);
-    void PayrollRunLine; void addActiveEmployee;
   });
 });
 
-// ───────────────────────────────────────────────────────────── item 57: classification, isolation, bundles
+// ───────────────────────────────────────────────────────────── classification, isolation, bundles
 
-import { FINANCE_OPS_DATA_CLASSIFICATION, SYSTEM_FIELDS } from '@shared';
-import * as collectionModels from '../src/modules/finance/collections/models';
-import * as bankingModels from '../src/modules/finance/banking/models';
-import * as payrollModels from '../src/modules/finance/payroll/models';
-import * as accountingModels from '../src/modules/finance/accounting/models';
-
-describe('classification, isolation and bundles (item 57)', () => {
-  const businessPaths = (schema: { paths: Record<string, unknown> }) => [...new Set(Object.keys(schema.paths).map((p) => p.split('.')[0]!))].filter((p) => !(SYSTEM_FIELDS as readonly string[]).includes(p));
-
+describe('classification, isolation and bundles', () => {
   it('SEC-FIN-04: every stored field of every Part 3 collection has a class, nothing in the map is stale, and salary and files are never plain internal data', () => {
-    const c = collectionModels;
-    const b = bankingModels;
-    const p = payrollModels;
-    const a = accountingModels;
-    const cases: Record<string, { schema: { paths: Record<string, unknown> } }> = {
-      payment_claim: c.PaymentClaim, collection: c.Collection, collection_allocation: c.CollectionAllocation, finance_receipt: c.Receipt, finance_receipt_cancellation: c.ReceiptCancellation, refund_request: c.RefundRequest, refund_disbursement: c.RefundDisbursement,
-      cashier_shift: c.CashierShift, cash_movement: c.CashMovement, cash_deposit_batch: c.CashDepositBatch, bank_statement_mapping: b.BankStatementMapping, bank_statement_import: b.BankStatementImport, bank_statement_line: b.BankStatementLine, reconciliation_match: b.ReconciliationMatch,
-      payroll_policy: p.PayrollPolicy, salary_component: p.SalaryComponent, salary_structure: p.SalaryStructure, salary_structure_version: p.SalaryStructureVersion, employee_compensation: p.Compensation, salary_revision: p.SalaryRevision, payroll_input: p.PayrollInput,
-      statutory_rule: p.StatutoryRule, tax_declaration: p.TaxDeclaration, employee_advance: p.Advance, payroll_run: p.PayrollRun, payroll_run_employee: p.PayrollRunEmployee, payroll_run_line: p.PayrollRunLine, employee_payslip: p.Payslip, payslip_publication: p.PayslipPublication,
-      payroll_disbursement_batch: p.DisbursementBatch, payroll_disbursement_item: p.DisbursementItem, expense_category: a.ExpenseCategory, finance_vendor: a.Vendor, tax_line: a.TaxLine, expense_record: a.Expense, vendor_bill: a.VendorBill, vendor_payment: a.VendorPayment,
-      gst_payment_record: a.GstPayment, opening_balance_batch: a.OpeningBatch, finance_close_run: a.CloseRun,
-    };
-    for (const [entity, model] of Object.entries(cases)) expect(businessPaths(model.schema).sort(), entity).toEqual(Object.keys((FINANCE_OPS_DATA_CLASSIFICATION as Record<string, Record<string, string>>)[entity]!).sort());
-    expect(Object.keys(cases)).toHaveLength(Object.keys(FINANCE_OPS_DATA_CLASSIFICATION).length);
+    expectClassified(FINANCE_OPS_DATA_CLASSIFICATION, {
+      payment_claim: Collections.PaymentClaim, collection: Collections.Collection, collection_allocation: Collections.CollectionAllocation, finance_receipt: Collections.Receipt, finance_receipt_cancellation: Collections.ReceiptCancellation, refund_request: Collections.RefundRequest, refund_disbursement: Collections.RefundDisbursement,
+      cashier_shift: Collections.CashierShift, cash_movement: Collections.CashMovement, cash_deposit_batch: Collections.CashDepositBatch, bank_statement_mapping: Banking.BankStatementMapping, bank_statement_import: Banking.BankStatementImport, bank_statement_line: Banking.BankStatementLine, reconciliation_match: Banking.ReconciliationMatch,
+      payroll_policy: Payroll.PayrollPolicy, salary_component: Payroll.SalaryComponent, salary_structure: Payroll.SalaryStructure, salary_structure_version: Payroll.SalaryStructureVersion, employee_compensation: Payroll.Compensation, salary_revision: Payroll.SalaryRevision, payroll_input: Payroll.PayrollInput,
+      statutory_rule: Payroll.StatutoryRule, tax_declaration: Payroll.TaxDeclaration, employee_advance: Payroll.Advance, payroll_run: Payroll.PayrollRun, payroll_run_employee: Payroll.PayrollRunEmployee, payroll_run_line: Payroll.PayrollRunLine, employee_payslip: Payroll.Payslip, payslip_publication: Payroll.PayslipPublication,
+      payroll_disbursement_batch: Payroll.DisbursementBatch, payroll_disbursement_item: Payroll.DisbursementItem, expense_category: Accounting.ExpenseCategory, finance_vendor: Accounting.Vendor, tax_line: Accounting.TaxLine, expense_record: Accounting.Expense, vendor_bill: Accounting.VendorBill, vendor_payment: Accounting.VendorPayment,
+      gst_payment_record: Accounting.GstPayment, opening_balance_batch: Accounting.OpeningBatch, finance_close_run: Accounting.CloseRun,
+    });
     const map = FINANCE_OPS_DATA_CLASSIFICATION as unknown as Record<string, Record<string, string>>;
     for (const field of ['grossPaise', 'deductionsPaise', 'netPaise']) expect(map.payroll_run_employee![field]).toBe('RESTRICTED');
     expect(map.employee_payslip!.snapshot).toBe('RESTRICTED');
@@ -659,7 +641,7 @@ const month = () => today().slice(0, 7);
 const lastDay = (m: string) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).toISOString().slice(0, 10);
 const dateText = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 
-describe('the whole chain, from setup to a closed month (item 56)', () => {
+describe('the whole chain, from setup to a closed month', () => {
   it('QA CHAIN-01: configure, bill with a sibling concession and a taxable fee, collect and verify, match the bank, pay salaries, record an expense with input tax, close the month, and every report ties back to the journals', async () => {
     // ── configure: finance set up, a published Class VIII plan, a bank and a cash account, a team with bundles
     const t = await payrollSchool();
@@ -695,7 +677,7 @@ describe('the whole chain, from setup to a closed month (item 56)', () => {
     // ── the younger child's family pays part in cash at the counter
     await openShift(t.cashier);
     const youngBill = await billOf(t, siblingId, m);
-    await ok(await withKey(t.cashier.agent, '/collections', key(), { method: 'CASH', amountPaise: money(1000), allocations: [{ studentId: siblingId, documentId: youngBill.documentId, amountPaise: money(1000) }] }).then((r) => ({ status: r.status === 201 ? 200 : r.status, body: r.body })));
+    await created(await withKey(t.cashier.agent, '/collections', key(), { method: 'CASH', amountPaise: money(1000), allocations: [{ studentId: siblingId, documentId: youngBill.documentId, amountPaise: money(1000) }] }));
     const shift = (await getOk<{ items: ShiftDTO[] }>(t.cashier, '/cashier-shifts')).items[0]!;
     await ok(await post(t.cashier, `/cashier-shifts/${shift.shiftId}/close`, { countedPaise: money(1000) }));
 
@@ -763,6 +745,5 @@ describe('the whole chain, from setup to a closed month (item 56)', () => {
     const refused = await post(t.accountant, '/expenses', { categoryId: cat.categoryId, taxableValuePaise: money(10), date: `${m}-01`, description: 'Too late', locationId: t.moh.locationId, paymentMode: 'BANK', bankAccountId: t.bank.bankAccountId, gstRateBps: 0 });
     expect(refused.status).toBe(409);
     expect(refused.body.error.code).toBe('PERIOD_CLOSED');
-    void (null as unknown as FeeDocumentDTO);
   }, 120_000);
 });

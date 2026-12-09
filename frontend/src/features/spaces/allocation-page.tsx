@@ -158,14 +158,17 @@ function Recommended({ rows, onReview }: { rows: RecommendationDTO[]; onReview: 
   const [open, setOpen] = useState(false);
   return (
     <Card className="p-0" aria-label="Recommended">
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center gap-2 px-4 py-3 text-left text-base font-bold">
-        {open ? <ChevronDown className="size-4" aria-hidden="true" /> : <ChevronRight className="size-4" aria-hidden="true" />}
-        Recommended <Badge tone="success">{rows.length}</Badge>
-        <span className="ml-auto flex items-center gap-1 text-[13px] font-normal text-muted">
+      <div className="flex items-center gap-2 px-4 py-3">
+        <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex flex-1 items-center gap-2 text-left text-base font-bold">
+          {open ? <ChevronDown className="size-4" aria-hidden="true" /> : <ChevronRight className="size-4" aria-hidden="true" />}
+          Recommended <Badge tone="success">{rows.length}</Badge>
+        </button>
+        {/* Help tips are buttons, so they sit beside the toggle, not inside it. */}
+        <span className="flex items-center gap-1 text-[13px] text-muted">
           How we pick <InfoTip label="About best fit">{BEST_FIT_HELP}</InfoTip>
           <InfoTip label="About continuity">{CONTINUITY_HELP}</InfoTip>
         </span>
-      </button>
+      </div>
       {open && (
         <div className="overflow-x-auto border-t border-line">
           <table className="w-full text-left text-sm" aria-label="Recommended rooms">

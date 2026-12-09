@@ -7,22 +7,12 @@ import {
 import { auditFields, baseSchemaOptions, uuidPrimaryKey, type AuditFields, type BaseDoc } from '../../../db/plugins/base';
 import { tenantScopePlugin } from '../../../db/plugins/tenant-scope';
 import { immutablePlugin } from './immutable';
+import { financeCommon, type FinanceCommon } from './fields';
 
 /**
  * Module 7 foundation collections. Every row stores `tenantId`, `schoolId` and `legalEntityId` (one legal entity per school for now,
  * but the id is on every row so more can be added later). Money is whole paise in `…Paise` fields.
  */
-
-const common = {
-  tenantId: { type: String, required: true, immutable: true },
-  schoolId: { type: String, required: true, immutable: true },
-  legalEntityId: { type: String, required: true, immutable: true },
-} as const;
-interface FinanceCommon {
-  tenantId: string;
-  schoolId: string;
-  legalEntityId: string;
-}
 
 // ───────────────────────────────────────────────────────────── legal entity
 
@@ -74,7 +64,7 @@ export interface AccessGrantDoc extends BaseDoc, FinanceCommon {
 const accessGrantSchema = new Schema<AccessGrantDoc>(
   {
     ...uuidPrimaryKey,
-    ...common,
+    ...financeCommon,
     userId: { type: String, required: true },
     bundles: { type: [String], enum: FINANCE_BUNDLES, default: [] },
     locationIds: { type: [String], default: null },
@@ -94,7 +84,7 @@ export interface FinancialYearDoc extends BaseDoc, FinanceCommon {
   endDate: string;
 }
 const financialYearSchema = new Schema<FinancialYearDoc>(
-  { ...uuidPrimaryKey, ...common, code: { type: String, required: true, immutable: true }, startDate: { type: String, required: true }, endDate: { type: String, required: true } },
+  { ...uuidPrimaryKey, ...financeCommon, code: { type: String, required: true, immutable: true }, startDate: { type: String, required: true }, endDate: { type: String, required: true } },
   baseSchemaOptions('financial_years'),
 );
 financialYearSchema.index({ tenantId: 1, legalEntityId: 1, code: 1 }, { unique: true });
@@ -115,7 +105,7 @@ export interface AccountingPeriodDoc extends BaseDoc, FinanceCommon {
 const periodSchema = new Schema<AccountingPeriodDoc>(
   {
     ...uuidPrimaryKey,
-    ...common,
+    ...financeCommon,
     financialYearId: { type: String, required: true, immutable: true },
     fyCode: { type: String, required: true, immutable: true },
     code: { type: String, required: true, immutable: true },
@@ -148,7 +138,7 @@ export interface ChartAccountDoc extends BaseDoc, FinanceCommon, AuditFields {
 const chartAccountSchema = new Schema<ChartAccountDoc>(
   {
     ...uuidPrimaryKey,
-    ...common,
+    ...financeCommon,
     code: { type: String, required: true, immutable: true, trim: true },
     name: { type: String, required: true, trim: true },
     type: { type: String, enum: ACCOUNT_TYPES, required: true, immutable: true },
@@ -183,7 +173,7 @@ export interface BankAccountDoc extends BaseDoc, FinanceCommon, AuditFields {
 const bankAccountSchema = new Schema<BankAccountDoc>(
   {
     ...uuidPrimaryKey,
-    ...common,
+    ...financeCommon,
     label: { type: String, required: true, trim: true },
     bankName: { type: String, required: true, trim: true },
     holderName: { type: String, default: null },
@@ -211,7 +201,7 @@ export interface CashAccountDoc extends BaseDoc, FinanceCommon, AuditFields {
 const cashAccountSchema = new Schema<CashAccountDoc>(
   {
     ...uuidPrimaryKey,
-    ...common,
+    ...financeCommon,
     label: { type: String, required: true, trim: true },
     glAccountId: { type: String, required: true },
     locationIds: { type: [String], default: [] },
@@ -249,7 +239,7 @@ export interface JournalEntryDoc extends BaseDoc, FinanceCommon {
 const journalEntrySchema = new Schema<JournalEntryDoc>(
   {
     ...uuidPrimaryKey,
-    ...common,
+    ...financeCommon,
     number: { type: String, required: true },
     accountingDate: { type: String, required: true },
     periodId: { type: String, required: true },
@@ -293,7 +283,7 @@ export interface JournalLineDoc extends BaseDoc, FinanceCommon {
 const journalLineSchema = new Schema<JournalLineDoc>(
   {
     ...uuidPrimaryKey,
-    ...common,
+    ...financeCommon,
     journalId: { type: String, required: true },
     lineNo: { type: Number, required: true },
     accountId: { type: String, required: true },
@@ -326,7 +316,7 @@ export interface ApprovalPolicyDoc extends BaseDoc, FinanceCommon, AuditFields {
 const approvalPolicySchema = new Schema<ApprovalPolicyDoc>(
   {
     ...uuidPrimaryKey,
-    ...common,
+    ...financeCommon,
     action: { type: String, enum: APPROVAL_ACTIONS, required: true, immutable: true },
     thresholdPaise: { type: Number, default: null },
     needsDifferentApprover: { type: Boolean, default: true },
@@ -361,7 +351,7 @@ export interface ApprovalRequestDoc extends BaseDoc, FinanceCommon {
 const approvalRequestSchema = new Schema<ApprovalRequestDoc>(
   {
     ...uuidPrimaryKey,
-    ...common,
+    ...financeCommon,
     action: { type: String, enum: APPROVAL_ACTIONS, required: true, immutable: true },
     entityType: { type: String, required: true, immutable: true },
     entityId: { type: String, default: null },
@@ -401,7 +391,7 @@ export interface FinanceAuditDoc extends BaseDoc, FinanceCommon {
 const financeAuditSchema = new Schema<FinanceAuditDoc>(
   {
     ...uuidPrimaryKey,
-    ...common,
+    ...financeCommon,
     actorId: { type: String, default: null },
     actorRole: { type: String, required: true },
     action: { type: String, required: true },
@@ -428,7 +418,7 @@ export interface FinanceCounterDoc extends BaseDoc, FinanceCommon {
   seq: number;
 }
 const counterSchema = new Schema<FinanceCounterDoc>(
-  { ...uuidPrimaryKey, ...common, key: { type: String, required: true, immutable: true }, seq: { type: Number, default: 0 } },
+  { ...uuidPrimaryKey, ...financeCommon, key: { type: String, required: true, immutable: true }, seq: { type: Number, default: 0 } },
   baseSchemaOptions('finance_counters'),
 );
 counterSchema.index({ tenantId: 1, legalEntityId: 1, key: 1 }, { unique: true });
@@ -449,7 +439,7 @@ export interface TaxCodeDoc extends BaseDoc, FinanceCommon, AuditFields {
 const taxCodeSchema = new Schema<TaxCodeDoc>(
   {
     ...uuidPrimaryKey,
-    ...common,
+    ...financeCommon,
     code: { type: String, required: true, immutable: true },
     name: { type: String, required: true, trim: true },
     category: { type: String, enum: TAX_CATEGORIES, required: true, immutable: true },

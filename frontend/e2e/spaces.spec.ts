@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { chooseOption, expectToast, login, WEB } from './helpers';
+import { chooseOption, expectToast, login, VIEWPORTS, visualPage, WEB } from './helpers';
 
 test.describe('room setup', () => {
   test.describe.configure({ mode: 'serial' });
@@ -410,17 +410,8 @@ test.describe('visual', () => {
    * Allocation, Rollover, Needs Attention and Reports. Seeded demo data only. No page may scroll sideways on a phone.
    */
   test('visual pass: workspace, generator, inspector, allocation, rollover, Needs Attention and reports at 1280px and 390px', async ({ browser }) => {
-    for (const [label, width, height] of [
-      ['desktop', 1280, 860],
-      ['phone', 390, 844],
-    ] as const) {
-      const context = await browser.newContext({ viewport: { width, height }, baseURL: WEB });
-      const page = await context.newPage();
-      const shot = (name: string) => page.screenshot({ path: `e2e/screenshots/spaces-${label}-${name}.png`, fullPage: true });
-      const noOverflow = async (name: string) => {
-        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-        expect.soft(overflow, `${label} ${name} scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(1);
-      };
+    for (const [label, width, height] of VIEWPORTS) {
+      const { context, page, shot, noOverflow } = await visualPage(browser, 'spaces', label, width, height);
 
       await login(page, 'admin@greenfield.demo');
       await page.goto('/spaces');

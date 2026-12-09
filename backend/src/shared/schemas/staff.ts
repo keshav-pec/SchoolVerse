@@ -91,7 +91,8 @@ export type ListMastersQuery = z.output<typeof listMastersQuerySchema>;
 
 // ───────────────────────────────────────────────────────────── person & employee (FSM-01)
 
-const personAddressSchema = z
+/** A person's home address (employees, students and guardians). */
+export const personAddressSchema = z
   .object({
     line1: optionalText(120),
     line2: optionalText(120),
@@ -328,4 +329,3 @@ export const exitEmployeeSchema = z
 export type ExitEmployeeData = z.output<typeof exitEmployeeSchema>;
 
 export const employeeHistoryQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(200).default(100) });
-export type EmployeeHistoryQuery = z.output<typeof employeeHistoryQuerySchema>;

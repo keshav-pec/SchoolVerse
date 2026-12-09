@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { chooseOption, login, WEB } from './helpers';
+import { chooseOption, login, VIEWPORTS, visualPage } from './helpers';
 
 /** The seeded Greenfield already has an ACTIVE 2026-27 and a PUBLISHED 2027-28 (Module 4 publishes it so promotion can be tried). These flows build and run a new session on top of it. */
 test.describe.configure({ mode: 'serial' });
@@ -75,8 +75,8 @@ test('admin builds a session end to end: create → classes and sections → sub
   // Validate, then publish.
   await page.getByRole('tab', { name: /overview/i }).click();
   await page.getByRole('button', { name: /^validate$/i }).click();
-  // No errors, but two warnings (mandatory subjects placed in an optional group). Warnings never block publishing.
-  await expect(page.getByRole('region', { name: 'Warnings' })).toContainText('mandatory');
+  // Both subjects are electives inside a choice group, so there is nothing to fix or warn about.
+  await expect(page.getByText(/no errors, warnings or suggestions/i)).toBeVisible();
   await expect(page.getByRole('region', { name: 'Errors' })).toHaveCount(0);
   await page.getByRole('button', { name: /^publish$/i }).first().click();
   await page.getByRole('alertdialog').getByRole('button', { name: /^publish$/i }).click();
@@ -222,15 +222,9 @@ test('faculty gets a read-only Academic Structure and the API refuses their writ
 });
 
 test('visual pass: dashboard, session tabs and subject master at 1280px and 390px, with no sideways scrolling on a phone', async ({ browser }) => {
-  for (const [label, width, height] of [['desktop', 1280, 860], ['phone', 390, 844]] as const) {
-    const context = await browser.newContext({ viewport: { width, height }, baseURL: WEB });
-    const page = await context.newPage();
+  for (const [label, width, height] of VIEWPORTS) {
+    const { context, page, shot, noOverflow } = await visualPage(browser, 'academics', label, width, height);
     await login(page, 'admin@greenfield.demo');
-    const shot = (name: string) => page.screenshot({ path: `e2e/screenshots/${label}-${name}.png`, fullPage: true });
-    const noOverflow = async (name: string) => {
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-      expect(overflow, `${label} ${name} scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(1);
-    };
 
     await page.goto('/academics');
     await expect(page.getByRole('heading', { name: 'Academic Setup' })).toBeVisible();

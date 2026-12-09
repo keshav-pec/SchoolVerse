@@ -20,6 +20,27 @@ export async function pageAs(browser: Browser, email: string): Promise<Page> {
   return page;
 }
 
+/** The two screen sizes every visual pass checks. */
+export const VIEWPORTS = [
+  ['desktop', 1280, 860],
+  ['phone', 390, 844],
+] as const;
+
+/**
+ * A fresh page at one screen size for a visual pass. `shot` saves `e2e/screenshots/<area>-<label>-<name>.png`;
+ * `noOverflow` fails the test (softly, so the pass carries on) when the page scrolls sideways.
+ */
+export async function visualPage(browser: Browser, area: string, label: string, width: number, height: number) {
+  const context = await browser.newContext({ viewport: { width, height }, baseURL: WEB });
+  const page = await context.newPage();
+  const shot = (name: string) => page.screenshot({ path: `e2e/screenshots/${area}-${label}-${name}.png`, fullPage: true });
+  const noOverflow = async (name: string) => {
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect.soft(overflow, `${label} ${name} scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(1);
+  };
+  return { context, page, shot, noOverflow };
+}
+
 export async function expectToast(page: Page, text: string | RegExp) {
   await expect(page.locator('[data-sonner-toast]').filter({ hasText: text }).first()).toBeVisible();
 }

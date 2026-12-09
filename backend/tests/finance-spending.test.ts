@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AdvanceDTO, CompensationDTO, DisbursementBatchDTO, MyPayrollSummaryDTO, PayrollRunDTO, PayslipDTO, ReportDTO, RunExceptionsDTO, SalaryStructureDTO, StatutoryRuleDTO, AdjustmentResultDTO, ExpenseCategoryDTO, ExpenseDTO, FeeDocumentDTO, GstPaymentDTO, PayablesAgingDTO, TaxReviewQueueDTO, TrialBalanceDTO, VendorBillDTO, VendorDTO, VendorPaymentDTO } from '@shared';
 import { JournalEntry, JournalLine } from '../src/modules/finance/core/models';
 import { Payslip } from '../src/modules/finance/payroll/models';
-import { addActiveEmployee, API, billOf, calc, created, enrolled, expectError, finalise, getOk, issueMonth, lineAmount, linesOf, loginAs, money, moneySchool, MONTH, newRun, ok, patch, pay, payGet, payOk, payPut, payrollSchool, post, put, rows, staffWith, today, trial, useTestDatabase, worker } from './helpers';
+import { addActiveEmployee, API, billOf, calc, created, enrolled, expectError, finalise, getOk, issueMonth, lineAmount, linesOf, loginAs, money, moneySchool, MONTH, newRun, ok, patch, pay, payGet, payOk, payPut, payrollSchool, post, rows, staffWith, today, trial, useTestDatabase, worker } from './helpers';
 import { Expense } from '../src/modules/finance/accounting/models';
 
 useTestDatabase();
@@ -67,9 +67,8 @@ describe('calculation (PAY-07)', () => {
     // "Mark everyone present" is an explicit choice, and fills only the people with no entry
     const filled = await payOk<{ filled: number }>(await pay(t.officer, '/inputs/fill', { month: MONTH }));
     expect(filled.filled).toBeGreaterThanOrEqual(1);
-    const after = await calc(t, run.runId);
+    await calc(t, run.runId);
     expect((await payGet<RunExceptionsDTO>(t, `/runs/${run.runId}/exceptions`)).items.find((i) => i.employeeId === nodays.employeeId)).toBeUndefined();
-    void after;
   });
 
   it('QA PAY-04: a joiner and a leaver mid-month are flagged for a look, and the days are cut by dates', async () => {
@@ -187,7 +186,7 @@ describe('approving and finalising (PAY-08, 09)', () => {
   it('QA PAY-03: a back-dated pay rise creates arrears in the next run and never touches the finalised payslip', async () => {
     const t = await payrollSchool();
     const a = await worker(t, 30000, { days: { lop: 0 } });
-    const nov = await finalise(t, (await newRun(t, [a.employeeId])).runId);
+    await finalise(t, (await newRun(t, [a.employeeId])).runId);
     const oldSlip = (await payGet<PayslipDTO[]>(t, `/employees/${a.employeeId}/payslips`))[0]!;
     // the rise is from 1 November, entered in December: needs a second person
     const blocked = await pay(t.officer, '/salary-revisions', { employeeId: a.employeeId, newBasicPaise: money(33000), effectiveDate: '2026-11-01', reason: 'Annual increment' });
@@ -202,7 +201,6 @@ describe('approving and finalising (PAY-08, 09)', () => {
     expect(lines.find((l) => l.componentKey === 'BASIC')!.amountPaise).toBe(money(33000));
     expect(lines.find((l) => l.componentKey === 'ARREARS')).toMatchObject({ amountPaise: money(4200) }); // (33,000 + 40%) − (30,000 + 40%) = 4,200 for November
     expect((await payGet<PayslipDTO[]>(t, `/employees/${a.employeeId}/payslips`)).find((p) => p.month === MONTH)).toMatchObject({ grossPaise: oldSlip.grossPaise });
-    void nov;
   });
 });
 
@@ -218,7 +216,7 @@ describe('paying the salary (PAY-11, 12)', () => {
   }
 
   it('QA PAY-11: building the bank file marks nobody paid; the account number is only in the file; an employee with no bank is left out with a reason', async () => {
-    const { t, a, b, noBank, run } = await paidRun();
+    const { t, noBank, run } = await paidRun();
     const batch = await payOk<DisbursementBatchDTO>(await pay(t.officer, `/runs/${run.runId}/disbursement-batch`, { bankAccountId: t.bank.bankAccountId }), 201);
     expect(batch.items).toHaveLength(2);
     expect(batch.skipped).toEqual([{ employeeId: noBank.employeeId, employeeName: expect.any(String), reason: 'No bank account on record.' }]);
@@ -233,7 +231,6 @@ describe('paying the salary (PAY-11, 12)', () => {
     // nothing is paid, nothing is posted, the run is Unpaid
     expect((await payGet<PayrollRunDTO>(t, `/runs/${run.runId}`)).payoutStatus).toBe('UNPAID');
     expect(await JournalEntry.countDocuments({ tenantId: t.tenantId, eventType: 'salary.paid' })).toBe(0);
-    void a; void b;
   });
 
   it('QA PAY-11: recording is not verifying; a partial, a failed transfer and a safe retry; a payment can never be more than what is payable', async () => {
@@ -397,7 +394,6 @@ describe('full and final settlement (PAY-13) and reports (PAY-15)', () => {
     const csv = await t.officer.agent.get(`${API}/payroll/reports/register?month=${MONTH}&format=csv`).expect(200);
     expect(csv.text).toContain('Payroll register');
     expect((await t.cashier.agent.get(`${API}/payroll/reports/register?month=${MONTH}`)).status).toBe(403);
-    void put; void ok; void created; void post;
   });
 });
 
@@ -563,7 +559,6 @@ describe('vendors, bills and payments (FIN-14)', () => {
     await ok(await post(t.approver, `/approvals/${approvalId}/decide`, { decision: 'APPROVE' }));
     expect((await getOk<VendorDTO[]>(t.clerk, '/vendors'))[0]!.bankAccountMasked).toBe('••••1111');
     expect(JSON.stringify(await getOk(t, '/audit'))).not.toContain('999900001111');
-    void patch;
   });
 
   it('QA FIN-14: a big vendor bill waits for approval and posts when it is given', async () => {
@@ -644,7 +639,6 @@ describe('GST records and reports (TAX-04, 07 to 09)', () => {
     // the tax on the bills equals the tax in the books
     const books = (net(await trial(t), 'Output CGST') + net(await trial(t), 'Output SGST')) * -1;
     expect(books).toBe(money(180));
-    void JournalLine;
   });
 
   it('QA TAX-09: the review queue lists fee types with no tax code, input tax waiting, and taxable fees without a GSTIN', async () => {
@@ -663,7 +657,3 @@ describe('GST records and reports (TAX-04, 07 to 09)', () => {
   });
 });
 
-async function spendWith(t: ExpSchool, over: Record<string, unknown>) {
-  return spend(t, over);
-}
-void spendWith;

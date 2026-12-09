@@ -3,19 +3,9 @@ import { EXPENSE_PAYMENT_MODES, EXPENSE_STATES, GST_HEADS, GST_PAYMENT_KINDS, IT
 import { auditFields, baseSchemaOptions, uuidPrimaryKey, type AuditFields, type BaseDoc } from '../../../db/plugins/base';
 import { tenantScopePlugin } from '../../../db/plugins/tenant-scope';
 import { immutablePlugin } from '../core/immutable';
+import { financeCommon, type FinanceCommon } from '../core/fields';
 
 /** Module 7, Part 3D. Expenses, vendors and their bills, GST records. A posted expense or vendor bill is only undone by a reversal and a new entry. */
-
-const common = {
-  tenantId: { type: String, required: true, immutable: true },
-  schoolId: { type: String, required: true, immutable: true },
-  legalEntityId: { type: String, required: true, immutable: true },
-} as const;
-interface FinanceCommon {
-  tenantId: string;
-  schoolId: string;
-  legalEntityId: string;
-}
 
 export interface ExpenseCategoryDoc extends BaseDoc, FinanceCommon, AuditFields {
   code: string;
@@ -25,7 +15,7 @@ export interface ExpenseCategoryDoc extends BaseDoc, FinanceCommon, AuditFields 
   status: 'ACTIVE' | 'INACTIVE';
 }
 const categorySchema = new Schema<ExpenseCategoryDoc>(
-  { ...uuidPrimaryKey, ...common, code: { type: String, required: true, immutable: true }, name: { type: String, required: true }, accountId: { type: String, required: true }, defaultItcStatus: { type: String, enum: ITC_STATUSES, default: 'NEEDS_REVIEW' }, status: { type: String, enum: ['ACTIVE', 'INACTIVE'], default: 'ACTIVE' }, ...auditFields },
+  { ...uuidPrimaryKey, ...financeCommon, code: { type: String, required: true, immutable: true }, name: { type: String, required: true }, accountId: { type: String, required: true }, defaultItcStatus: { type: String, enum: ITC_STATUSES, default: 'NEEDS_REVIEW' }, status: { type: String, enum: ['ACTIVE', 'INACTIVE'], default: 'ACTIVE' }, ...auditFields },
   baseSchemaOptions('expense_categories'),
 );
 categorySchema.index({ tenantId: 1, legalEntityId: 1, code: 1 }, { unique: true });
@@ -47,7 +37,7 @@ export interface VendorDoc extends BaseDoc, FinanceCommon, AuditFields {
 }
 const vendorSchema = new Schema<VendorDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     name: { type: String, required: true, trim: true },
     gstin: { type: String, default: null },
     stateCode: { type: String, default: null },
@@ -90,7 +80,7 @@ export interface TaxLineDoc extends BaseDoc, FinanceCommon {
 }
 const taxLineSchema = new Schema<TaxLineDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     sourceType: { type: String, enum: ['expense', 'vendor_bill'], required: true, immutable: true },
     sourceId: { type: String, required: true, immutable: true },
     sourceNumber: { type: String, required: true },
@@ -141,7 +131,7 @@ export interface ExpenseDoc extends BaseDoc, FinanceCommon {
 }
 const expenseSchema = new Schema<ExpenseDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     number: { type: String, required: true },
     state: { type: String, enum: EXPENSE_STATES, default: 'PENDING' },
     categoryId: { type: String, required: true, immutable: true },
@@ -194,7 +184,7 @@ export interface VendorBillDoc extends BaseDoc, FinanceCommon {
 }
 const vendorBillSchema = new Schema<VendorBillDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     number: { type: String, required: true },
     vendorId: { type: String, required: true, immutable: true },
     vendorBillNumber: { type: String, required: true },
@@ -236,7 +226,7 @@ export interface VendorPaymentDoc extends BaseDoc, FinanceCommon {
 }
 const vendorPaymentSchema = new Schema<VendorPaymentDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     number: { type: String, required: true },
     vendorId: { type: String, required: true },
     bankAccountId: { type: String, required: true },
@@ -268,7 +258,7 @@ export interface GstPaymentDoc extends BaseDoc, FinanceCommon {
 }
 const gstPaymentSchema = new Schema<GstPaymentDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     month: { type: String, required: true },
     kind: { type: String, enum: GST_PAYMENT_KINDS, required: true },
     head: { type: String, enum: GST_HEADS, required: true },
@@ -297,7 +287,7 @@ export interface OpeningBatchDoc extends BaseDoc, FinanceCommon {
   postedBy: string;
 }
 const openingSchema = new Schema<OpeningBatchDoc>(
-  { ...uuidPrimaryKey, ...common, fileHash: { type: String, required: true }, asOf: { type: String, required: true }, accountLines: { type: Number, default: 0 }, students: { type: Number, default: 0 }, vendors: { type: Number, default: 0 }, advances: { type: Number, default: 0 }, postedBy: { type: String, required: true } },
+  { ...uuidPrimaryKey, ...financeCommon, fileHash: { type: String, required: true }, asOf: { type: String, required: true }, accountLines: { type: Number, default: 0 }, students: { type: Number, default: 0 }, vendors: { type: Number, default: 0 }, advances: { type: Number, default: 0 }, postedBy: { type: String, required: true } },
   baseSchemaOptions('opening_balance_batches'),
 );
 openingSchema.index({ tenantId: 1, legalEntityId: 1 }, { unique: true });
@@ -318,7 +308,7 @@ export interface CloseRunDoc extends BaseDoc, FinanceCommon {
 }
 const closeRunSchema = new Schema<CloseRunDoc>(
   {
-    ...uuidPrimaryKey, ...common,
+    ...uuidPrimaryKey, ...financeCommon,
     periodId: { type: String, required: true },
     periodCode: { type: String, required: true },
     action: { type: String, enum: ['CLOSE', 'REOPEN', 'LOCK'], required: true },

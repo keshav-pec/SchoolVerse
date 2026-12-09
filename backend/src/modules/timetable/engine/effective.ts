@@ -1,5 +1,4 @@
 import type { EffectiveState, OverrideRole, OverrideType, Weekday } from '@shared';
-import { WEEKDAYS } from '@shared';
 import type { EntryRec, PeriodRec } from './types';
 
 /**
@@ -91,9 +90,6 @@ export function applyOverrides(base: EntryRec[], overrides: OverrideRec[], _peri
   return [...out.values()];
 }
 
-/** Lessons of a published version on a weekday, as a plain list. */
-export const onWeekday = (recs: EntryRec[], weekday: Weekday) => recs.filter((e) => e.weekday === weekday);
-
 const DAY_INDEX: Record<number, Weekday> = { 0: 'SUN', 1: 'MON', 2: 'TUE', 3: 'WED', 4: 'THU', 5: 'FRI', 6: 'SAT' };
 /** The weekday of a `YYYY-MM-DD` date. Dates are calendar dates, so no time zone is involved. */
 export const weekdayOf = (date: string): Weekday => DAY_INDEX[new Date(`${date}T00:00:00Z`).getUTCDay()]!;
@@ -103,7 +99,6 @@ export const daysBetween = (from: string, to: string): string[] => {
   for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
   return out;
 };
-export const weekdayIndex = (day: Weekday) => WEEKDAYS.indexOf(day);
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "2026-07-01" → "1 Jul 2026". */

@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { chooseOption, expectToast, financeBar, login, pageAs, WEB } from './helpers';
+import { chooseOption, expectToast, financeBar, login, pageAs, VIEWPORTS, visualPage } from './helpers';
 
 test.describe('the whole chain', () => {
   test.describe.configure({ mode: 'serial' });
@@ -619,25 +619,20 @@ test.describe('visual', () => {
    * run, the salary explanation, My Salary, close readiness and the parent's fees. Demo data only. No page may scroll sideways on a phone.
    */
   async function shoot(browser: Browser, email: string, label: string, width: number, height: number, steps: (go: (path: string, name: string, ready: (page: import('@playwright/test').Page) => Promise<void>) => Promise<void>) => Promise<void>) {
-    const context = await browser.newContext({ viewport: { width, height }, baseURL: WEB });
-    const page = await context.newPage();
+    const { context, page, shot, noOverflow } = await visualPage(browser, 'finance', label, width, height);
     await login(page, email);
     await steps(async (path, name, ready) => {
       await page.goto(path);
       await ready(page);
       await page.waitForLoadState('networkidle');
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-      expect.soft(overflow, `${label} ${name} scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(1);
-      await page.screenshot({ path: `e2e/screenshots/finance-${label}-${name}.png`, fullPage: true });
+      await noOverflow(name);
+      await shot(name);
     });
     await context.close();
   }
 
   test('visual pass: Take Payment, verification, reconciliation, payroll, salary explanation, My Salary, close readiness and parent fees', async ({ browser }) => {
-    for (const [label, width, height] of [
-      ['desktop', 1280, 860],
-      ['phone', 390, 844],
-    ] as const) {
+    for (const [label, width, height] of VIEWPORTS) {
       await shoot(browser, 'admin@greenfield.demo', label, width, height, async (go) => {
         await go('/finance/collect?tab=take', 'take-payment', async (page) => {
           await financeBar(page);

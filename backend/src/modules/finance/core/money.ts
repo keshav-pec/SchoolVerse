@@ -65,8 +65,6 @@ export function proportion(amount: number, part: number, whole: number): number 
   return Number((BigInt(amount) * BigInt(part) * 2n + BigInt(whole)) / (2n * BigInt(whole)));
 }
 
-export const sumPaise = (values: readonly number[]): number => values.reduce((a, b) => a + b, 0);
-
 /** Plain rupees with two decimals for a spreadsheet: 123456 paise → "1234.56". No floating point. */
 export function toRupeesText(paise: number): string {
   const abs = Math.abs(assertPaise(paise));

@@ -1,4 +1,4 @@
-import { permissionsFor, type AcademicSessionDTO, type ClassOfferingDTO, type EnrollmentDTO, type GuardianLinkDTO, type MasterLocationDTO, type SectionAssignmentDTO, type StudentAdminProfileDTO, type StudentDirectoryDTO, type EmployeeProfileDTO, type RestrictedEmployeeProfileDTO, type SelfProfileDTO, type LocationDetailDTO, type LocationListDTO, type Role, type SchoolDTO, type SessionDTO } from '@shared';
+import { permissionsFor, type AcademicSessionDTO, type ClassOfferingDTO, type EnrollmentDTO, type GuardianLinkDTO, type MasterLocationDTO, type SectionAssignmentDTO, type StudentAdminProfileDTO, type StudentDirectoryDTO, type EmployeeProfileDTO, type RestrictedEmployeeProfileDTO, type SelfProfileDTO, type LocationDetailDTO, type LocationListDTO, type Role, type SchoolDTO, type SessionDTO, type TimetablePlanDTO } from '@shared';
 
 export const SCHOOL_ID = '11111111-1111-4111-8111-111111111111';
 
@@ -287,19 +287,7 @@ export function enrollmentDto(overrides: Partial<EnrollmentDTO> = {}): Enrollmen
 
 export function studentProfile(overrides: Partial<StudentAdminProfileDTO> = {}): StudentAdminProfileDTO {
   return {
-    studentId: STUDENT_ID,
-    admissionNumber: 'GPS/2026/00001',
-    fullName: 'Riya Sharma',
-    displayName: 'Riya Sharma',
-    status: 'ACTIVE',
-    hasPhoto: false,
-    academicSessionId: SESSION_ID,
-    locationId: LOCATION_ID,
-    enrollmentId: ENROLLMENT_ID,
-    enrollmentStatus: 'ACTIVE',
-    classSection: classSection('A'),
-    rollNumber: '17',
-    primaryGuardianName: 'Priya Sharma',
+    ...directoryRow(),
     personId: 'person-1',
     legalFirstName: 'Riya',
     legalMiddleName: null,
@@ -365,6 +353,32 @@ export function guardianLink(overrides: Partial<GuardianLinkDTO> = {}): Guardian
     status: 'ACTIVE',
     phone: '+910000000001',
     email: 'priya@family.demo',
+    version: 1,
+    ...overrides,
+  };
+}
+
+export const TIMETABLE_PLAN_ID = 'a1a1a1a1-0000-4000-8000-000000000001';
+
+/** The Mohali Campus timetable plan for 2026-27. */
+export function timetablePlan(overrides: Partial<TimetablePlanDTO> = {}): TimetablePlanDTO {
+  return {
+    planId: TIMETABLE_PLAN_ID,
+    locationId: LOCATION_ID,
+    locationName: 'Mohali Campus',
+    academicSessionId: SESSION_ID,
+    sessionName: '2026-27',
+    planName: '2026-27 · Mohali Campus',
+    effectiveFrom: '2026-04-01',
+    effectiveTo: '2027-03-31',
+    operatingDays: ['MON', 'TUE'],
+    defaultBellScheduleId: 'b1',
+    capacityPolicy: 'WARN',
+    transitionMinutes: 30,
+    defaultMaxPerDay: null,
+    defaultMaxConsecutive: null,
+    defaultMaxPerWeek: null,
+    status: 'DRAFT',
     version: 1,
     ...overrides,
   };

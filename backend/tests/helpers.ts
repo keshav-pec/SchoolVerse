@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 import request from 'supertest';
-import { DEFAULT_TIMEZONE, permissionsFor, type AcademicSessionDTO, type AccountDTO, type AuditEventDTO, type BankAccountDTO, type BellGenerateResultDTO, type TimetableVersionDTO, type BillingCommitDTO, type BillingRunDTO, type BillingValidationDTO, type CollectionResultDTO, type CreateStudentResultDTO, type EmployeeProfileDTO, type FeeDocumentListDTO, type FeeHeadDTO, type FeePlanDTO, type FinancialYearDTO, type LocationDetailDTO, type PayrollRunDTO, type Role, type RunEmployeeDTO, type RunLineDTO, type SalaryComponentDTO, type SalaryStructureDTO, type SchoolDTO, type SessionStatus, type StatutoryRuleDTO, type SubjectOfferingDTO, type TaxCodeDTO, type TrialBalanceDTO } from '@shared';
+import { DEFAULT_TIMEZONE, permissionsFor, SYSTEM_FIELDS, type AcademicSessionDTO, type AccountDTO, type AuditEventDTO, type BankAccountDTO, type BellGenerateResultDTO, type TimetableVersionDTO, type BillingCommitDTO, type BillingRunDTO, type BillingValidationDTO, type CollectionResultDTO, type CreateStudentResultDTO, type EmployeeProfileDTO, type FeeDocumentListDTO, type FeeHeadDTO, type FeePlanDTO, type FinancialYearDTO, type LocationDetailDTO, type PayrollRunDTO, type Role, type RunEmployeeDTO, type RunLineDTO, type SalaryComponentDTO, type SalaryStructureDTO, type SchoolDTO, type SessionStatus, type StatutoryRuleDTO, type SubjectOfferingDTO, type TaxCodeDTO, type TrialBalanceDTO } from '@shared';
 import type { ServiceContext } from '../src/platform/rbac/tenant-context';
 import { afterAll, beforeAll, beforeEach, expect, inject } from 'vitest';
 import { createApp } from '../src/app';
@@ -188,6 +188,21 @@ export function expectError(res: ErrorResponse, status: number, code: string) {
   expect(res.status, JSON.stringify(res.body)).toBe(status);
   expect(res.body.error?.code).toBe(code);
   return res.body.error as unknown as { code: string; message: string; details: { fields: Record<string, string> } & Record<string, unknown> };
+}
+
+/**
+ * Every stored field of every model has a data class in `map`, nothing in `map` is stale, and `models` names every entity in the
+ * map, so a new collection or field fails here until it is classified. Nested paths count under their parent; system fields
+ * (ids, tenant, timestamps) are left out, and `ignore` lists fields an entity keeps outside the map on purpose.
+ */
+export function expectClassified(map: object, models: Record<string, { schema: { paths: Record<string, unknown> } }>, ignore: Record<string, string[]> = {}) {
+  const classes = map as Record<string, Record<string, string>>;
+  const system: readonly string[] = SYSTEM_FIELDS;
+  for (const [entity, model] of Object.entries(models)) {
+    const fields = [...new Set(Object.keys(model.schema.paths).map((p) => p.split('.')[0]!))].filter((p) => !system.includes(p) && !ignore[entity]?.includes(p));
+    expect(fields.sort(), entity).toEqual(Object.keys(classes[entity] ?? {}).sort());
+  }
+  expect(Object.keys(models).sort(), 'every classified entity has a model here').toEqual(Object.keys(classes).sort());
 }
 
 export async function auditFor(agent: Agent, entityId: string): Promise<AuditEventDTO[]> {
@@ -559,7 +574,6 @@ export async function promotionSchool() {
   const ten = await classWithSections(t.ref.classId.G10!);
   return { ...t, nextSessionId: next.academicSessionId, nine, ten };
 }
-export type PromotionSchool = Awaited<ReturnType<typeof promotionSchool>>;
 
 // ───────────────────────────────────────────────────────────── finance (Module 7): calls under /finance, and a school ready for money
 
@@ -571,14 +585,13 @@ export const getOk = async <T>(t: { agent: Agent }, path: string) => {
   expect(res.status, JSON.stringify(res.body)).toBe(200);
   return res.body.data as T;
 };
-export const created = async <T>(res: { status: number; body: { data: T } }) => {
-  expect(res.status, JSON.stringify(res.body)).toBe(201);
+/** The response's `data`, after checking its status (200 unless another is given). */
+export const ok = <T>(res: { status: number; body: { data: T } }, status = 200): T => {
+  expect(res.status, JSON.stringify(res.body)).toBe(status);
   return res.body.data;
 };
-export const ok = async <T>(res: { status: number; body: { data: T } }) => {
-  expect(res.status, JSON.stringify(res.body)).toBe(200);
-  return res.body.data;
-};
+/** The response's `data`, after checking it answered 201 Created. */
+export const created = <T>(res: { status: number; body: { data: T } }) => ok(res, 201);
 export const money = (rupees: number) => rupees * 100;
 export const withKey = (agent: Agent, path: string, key: string, body: unknown) => agent.post(`${API}/finance${path}`).set('Idempotency-Key', key).send(body as object);
 
@@ -663,7 +676,7 @@ let keyCounter = 0;
 export const key = (prefix = 'k') => `${prefix}-${Date.now()}-${(keyCounter += 1)}`;
 
 /** Take a payment at the counter (by `agent`, the first cashier by default) with a fresh idempotency key. */
-export const collect = async (t: MoneySchool, body: Record<string, unknown>, agent = t.cashier) => ok<CollectionResultDTO>(await withKey(agent.agent, '/collections', key(), body).then((r) => ({ status: r.status === 201 ? 200 : r.status, body: r.body })));
+export const collect = async (t: MoneySchool, body: Record<string, unknown>, agent = t.cashier) => created<CollectionResultDTO>(await withKey(agent.agent, '/collections', key(), body));
 
 export const openShift = async (login: { agent: Agent }, openingFloatPaise = 0) => created<{ shiftId: string }>(await login.agent.post(`${API}/finance/cashier-shifts/open`).send({ openingFloatPaise }));
 

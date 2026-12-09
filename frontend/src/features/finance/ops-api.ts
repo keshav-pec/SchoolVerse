@@ -4,7 +4,6 @@ import type {
   AdvanceDTO,
   AutoMatchResultDTO,
   CashDepositDTO,
-  CashbookDTO,
   ClaimDTO,
   ClosedPeriodDTO,
   CloseReadinessDTO,
@@ -45,7 +44,6 @@ import type {
   SalaryComponentDTO,
   SalaryRevisionDTO,
   SalaryStructureDTO,
-  SearchResultDTO,
   ShiftDTO,
   StatementImportDTO,
   StatementLineDTO,
@@ -74,8 +72,6 @@ const PAY = [...FIN, 'payroll'] as const;
 export const useVerificationQueue = (enabled = true) => useQuery({ queryKey: [...FIN, 'verify-queue'], queryFn: () => api.get<VerificationQueueDTO>('/finance/verification-queue'), enabled });
 export const useCollections = (params: { status?: string; method?: string; studentId?: string; q?: string; page?: number }, enabled = true) =>
   useQuery({ queryKey: [...FIN, 'collections', params], queryFn: () => api.get<CollectionListDTO>(`/finance/collections${qs({ ...params, pageSize: 25 })}`), enabled, placeholderData: keepPreviousData });
-export const useClaims = (params: { status?: string; studentId?: string }, enabled = true) =>
-  useQuery({ queryKey: [...FIN, 'claims', params], queryFn: () => api.get<Paged<ClaimDTO>>(`/finance/payment-claims${qs({ ...params, pageSize: 50 })}`), enabled });
 export const useReceipts = (params: { q?: string; studentId?: string; page?: number }) =>
   useQuery({ queryKey: [...FIN, 'receipts', params], queryFn: () => api.get<ReceiptListDTO>(`/finance/receipts${qs({ ...params, pageSize: 25 })}`), placeholderData: keepPreviousData });
 export const useRefunds = (params: { state?: string; studentId?: string; page?: number }) =>
@@ -85,8 +81,6 @@ export const useRefundable = (studentId: string | undefined) =>
 export const useMyShift = (enabled = true) => useQuery({ queryKey: [...FIN, 'shift', 'mine'], queryFn: () => api.get<ShiftDTO | null>('/finance/cashier-shifts/mine'), enabled });
 export const useShifts = (params: { state?: string; mine?: boolean }, enabled = true) =>
   useQuery({ queryKey: [...FIN, 'shifts', params], queryFn: () => api.get<Paged<ShiftDTO>>(`/finance/cashier-shifts${qs({ ...params, pageSize: 25 })}`), enabled });
-export const useDeposits = (enabled = true) => useQuery({ queryKey: [...FIN, 'deposits'], queryFn: () => api.get<CashDepositDTO[]>('/finance/cash-deposits'), enabled });
-export const useCashbook = (date: string, enabled = true) => useQuery({ queryKey: [...FIN, 'cashbook', date], queryFn: () => api.get<CashbookDTO>(`/finance/cashbook${qs({ date })}`), enabled });
 
 export const collectApi = {
   create: (body: Record<string, unknown>, key: string) => api.post<CollectionResultDTO>('/finance/collections', body, { 'Idempotency-Key': key }),
@@ -133,8 +127,6 @@ export async function downloadFile(path: string, fileName: string): Promise<void
 
 // ───────────────────────────────────────────────────────────── banking
 
-export const useStatementImports = (bankAccountId: string | undefined) =>
-  useQuery({ queryKey: [...FIN, 'imports', bankAccountId], queryFn: () => api.get<StatementImportDTO[]>(`/finance/bank-accounts/${bankAccountId}/statements`), enabled: !!bankAccountId });
 export const useStatementLines = (params: { bankAccountId?: string; status?: string; q?: string; page?: number }, enabled = true) =>
   useQuery({
     queryKey: [...FIN, 'lines', params],
@@ -162,7 +154,6 @@ export const bankApi = {
 
 // ───────────────────────────────────────────────────────────── payroll
 
-export const usePayrollPolicy = () => useQuery({ queryKey: [...PAY, 'policy'], queryFn: () => api.get<PayrollPolicyDTO>('/payroll/policy') });
 export const useComponents = () => useQuery({ queryKey: [...PAY, 'components'], queryFn: () => api.get<SalaryComponentDTO[]>('/payroll/components') });
 export const useStructures = () => useQuery({ queryKey: [...PAY, 'structures'], queryFn: () => api.get<SalaryStructureDTO[]>('/payroll/salary-structures') });
 export const useCompensations = (enabled = true) => useQuery({ queryKey: [...PAY, 'compensations'], queryFn: () => api.get<CompensationDTO[]>('/payroll/employee-assignments'), enabled });
@@ -172,7 +163,6 @@ export const useRules = () => useQuery({ queryKey: [...PAY, 'rules'], queryFn: (
 export const useAdvances = () => useQuery({ queryKey: [...PAY, 'advances'], queryFn: () => api.get<AdvanceDTO[]>('/payroll/advances') });
 export const usePayrollRuns = (params: { month?: string; page?: number } = {}) =>
   useQuery({ queryKey: [...PAY, 'runs', params], queryFn: () => api.get<Paged<PayrollRunDTO>>(`/payroll/runs${qs({ ...params, pageSize: 24 })}`), placeholderData: keepPreviousData });
-export const usePayrollRun = (runId: string | undefined) => useQuery({ queryKey: [...PAY, 'run', runId], queryFn: () => api.get<PayrollRunDTO>(`/payroll/runs/${runId}`), enabled: !!runId });
 export const useRunEmployees = (runId: string | undefined, params: { status?: string; q?: string; page?: number }, enabled = true) =>
   useQuery({
     queryKey: [...PAY, 'run-employees', runId, params],
@@ -240,7 +230,6 @@ export const useExpenses = (params: { state?: string; page?: number; locationId?
   useQuery({ queryKey: [...FIN, 'expenses', params], queryFn: () => api.get<Paged<ExpenseDTO>>(`/finance/expenses${qs({ ...params, pageSize: 25 })}`), placeholderData: keepPreviousData });
 export const useVendorBills = (params: { vendorId?: string; open?: boolean; page?: number }) =>
   useQuery({ queryKey: [...FIN, 'vendor-bills', params], queryFn: () => api.get<Paged<VendorBillDTO>>(`/finance/vendor-bills${qs({ ...params, pageSize: 50 })}`), placeholderData: keepPreviousData });
-export const useVendorPayments = (vendorId?: string) => useQuery({ queryKey: [...FIN, 'vendor-payments', vendorId], queryFn: () => api.get<VendorPaymentDTO[]>(`/finance/vendor-payments${qs({ vendorId })}`) });
 export const usePayablesAging = () => useQuery({ queryKey: [...FIN, 'payables-aging'], queryFn: () => api.get<PayablesAgingDTO>('/finance/payables/aging') });
 export const useTaxLines = (params: { itcStatus?: string; month?: string }, enabled = true) =>
   useQuery({ queryKey: [...FIN, 'tax-lines', params], queryFn: () => api.get<Paged<TaxLineDTO>>(`/finance/tax/lines${qs({ ...params, pageSize: 100 })}`), enabled });
@@ -284,8 +273,6 @@ export const useCollectionReport = (type: string, params: Record<string, string 
 export const useFinanceAttention = (params: { locationId?: string; sessionId?: string }, enabled = true) =>
   useQuery({ queryKey: [...FIN, 'attention', params], queryFn: () => api.get<FinanceAttentionDTO>(`/finance/attention${qs(params)}`), enabled });
 export const useFinanceOverview = (enabled = true) => useQuery({ queryKey: [...FIN, 'overview'], queryFn: () => api.get<FinanceOverviewDTO>('/finance/overview'), enabled });
-export const useFinanceSearch = (q: string) =>
-  useQuery({ queryKey: [...FIN, 'search', q], queryFn: () => api.get<SearchResultDTO[]>(`/finance/search${qs({ q })}`), enabled: q.trim().length >= 2, placeholderData: keepPreviousData });
 
 export const bookApi = {
   manualJournal: (body: Record<string, unknown>) => api.post<JournalDetailDTO>('/finance/journals/manual', body),

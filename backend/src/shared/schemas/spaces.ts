@@ -74,7 +74,6 @@ export const updateBuildingSchema = z
 export type UpdateBuildingData = z.output<typeof updateBuildingSchema>;
 
 export const structureStatusSchema = z.object({ to: z.enum(STRUCTURE_TARGET_STATUSES) }).strict();
-export type StructureStatusData = z.output<typeof structureStatusSchema>;
 
 // ───────────────────────────────────────────────────────────── floors
 
@@ -191,10 +190,8 @@ export const updateSpaceSchema = z
 export type UpdateSpaceData = z.output<typeof updateSpaceSchema>;
 
 export const convertTypePreviewSchema = z.object({ spaceTypeId: uuidSchema }).strict();
-export type ConvertTypePreviewData = z.output<typeof convertTypePreviewSchema>;
 
 export const spaceStatusSchema = z.object({ to: z.enum(SPACE_TARGET_STATUSES), reason: optionalText(300) }).strict();
-export type SpaceStatusData = z.output<typeof spaceStatusSchema>;
 
 export const featureChangeSchema = z.object({ add: featureList.default([]), remove: featureList.default([]) }).strict();
 export type FeatureChangeData = z.output<typeof featureChangeSchema>;
@@ -296,7 +293,6 @@ export type CopyStructureData = z.output<typeof copyStructureSchema>;
 
 /** The mapping is `{ field: column header | null }`. The server suggests it from common headers. */
 export const spaceImportMappingSchema = z.object(Object.fromEntries(SPACE_IMPORT_FIELDS.map((f) => [f, z.string().trim().max(120).nullable().optional()]))).strict();
-export type SpaceImportMappingData = z.output<typeof spaceImportMappingSchema>;
 
 export const createSpaceImportFieldsSchema = z.object({ locationId: uuidSchema });
 export type CreateSpaceImportFields = z.output<typeof createSpaceImportFieldsSchema>;
@@ -341,4 +337,3 @@ export const listBlocksQuerySchema = z.object({ includeCancelled: flag.optional(
 export type ListBlocksQuery = z.output<typeof listBlocksQuerySchema>;
 
 export const spaceHistoryQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(500).default(100) });
-export type SpaceHistoryQuery = z.output<typeof spaceHistoryQuerySchema>;

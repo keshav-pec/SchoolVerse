@@ -8,7 +8,7 @@ import { StudentAdmission, StudentEnrollment, StudentSectionAssignment, StudentS
 let registered = false;
 
 /**
- * Module 4 on the two dependency registries (Part 1 item 25), which gives Module 2 a second real user:
+ * Module 4 on the two dependency registries, which gives Module 2 a second real user:
  *  - a location with open enrollments cannot be archived, and any enrollment or admission at all locks its code;
  *  - a class, section or subject offering with open student rows blocks the unsafe change on an ACTIVE session.
  */

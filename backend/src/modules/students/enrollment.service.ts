@@ -37,10 +37,11 @@ import { recordStudentAudit } from './audit';
 import { toSectionAssignmentDTOs, toEnrollmentDTOs } from './enrollment.dto';
 import { assertStudentWritable, assertVersion, assertWithin, loadEnrollment, loadStudent, requireSchool } from './guards';
 import { toTransferEventDTO } from './mappers';
+import { closeEnrollmentInTx } from './rollover';
 import { dayBefore, endPatch } from './rows';
 import { naturalCompare, nextFreeRoll } from './rules';
 import { getEffectiveSettings } from './settings.service';
-import { applyProgrammeChange, assertProgrammeForClass, endAllSubjectRows, initializeMandatoryInTx, previewProgramme } from './subject.service';
+import { applyProgrammeChange, assertProgrammeForClass, initializeMandatoryInTx, previewProgramme } from './subject.service';
 import {
   Student,
   StudentAdmission,
@@ -580,32 +581,7 @@ export async function completeEnrollment(ctx: ServiceContext, enrollmentId: stri
     const lastDay = data.effectiveTo ?? latest(today, before.effectiveFrom);
     if (lastDay < before.effectiveFrom) throw AppError.validation({ effectiveTo: `The last day cannot be before the enrollment starts (${before.effectiveFrom}).` });
 
-    await StudentEnrollment.updateOne(
-      { _id: enrollmentId, tenantId: ctx.tenantId },
-      { $set: { state: 'COMPLETED', effectiveTo: lastDay, outcome: data.outcome ?? null, updatedBy: ctx.userId }, $inc: { version: 1 } },
-      { session: db },
-    );
-    const open = await StudentSectionAssignment.find({ tenantId: ctx.tenantId, enrollmentId, cancelledAt: null, $or: [{ effectiveTo: null }, { effectiveTo: { $gt: lastDay } }] }).session(db).lean<StudentSectionAssignmentDoc[]>();
-    for (const row of open) {
-      const patch = endPatch(row, lastDay);
-      await StudentSectionAssignment.updateOne({ _id: row._id, tenantId: ctx.tenantId }, { $set: { ...patch, updatedBy: ctx.userId } }, { session: db });
-      await recordStudentAudit(ctx, db, {
-        entityType: 'section_assignment',
-        entityId: row._id,
-        action: 'section_assignment.ended',
-        changes: 'effectiveTo' in patch ? [{ field: 'effectiveTo', from: row.effectiveTo ?? null, to: patch.effectiveTo }] : [{ field: 'cancelledAt', from: null, to: new Date().toISOString() }],
-        studentId: before.studentId,
-        metadata: { enrollmentId, reason: 'ENROLLMENT_COMPLETED' },
-      });
-    }
-    await endAllSubjectRows(ctx, db, before, lastDay);
-    await recordStudentAudit(ctx, db, {
-      entityType: 'enrollment',
-      entityId: enrollmentId,
-      action: 'enrollment.completed',
-      changes: diffFields(before, { ...before, state: 'COMPLETED', effectiveTo: lastDay, outcome: data.outcome ?? null }, ['state', 'effectiveTo', 'outcome']),
-      studentId: before.studentId,
-    });
+    await closeEnrollmentInTx(ctx, db, before, { lastDay, state: 'COMPLETED', outcome: data.outcome ?? null });
   });
   return getEnrollment(ctx, enrollmentId);
 }

@@ -493,5 +493,4 @@ export interface TimetableOverviewDTO {
 
 // ───────────────────────────────────────────────────────────── events
 
-export const OPS_EVENT_TYPES = ['timetable.published', 'timetable.version.superseded', 'timetable.substitution.created', 'timetable.room.changed', 'timetable.class.cancelled', 'timetable.override.created', 'timetable.override.cancelled', 'timetable.absence.recorded'] as const;
-export type OpsEventType = (typeof OPS_EVENT_TYPES)[number];
+export const OPS_EVENT_TYPES = ['timetable.published', 'timetable.version.superseded', 'timetable.version.discarded', 'timetable.substitution.created', 'timetable.room.changed', 'timetable.class.cancelled', 'timetable.override.created', 'timetable.override.cancelled', 'timetable.absence.recorded'] as const;

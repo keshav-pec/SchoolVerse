@@ -199,7 +199,6 @@ export interface BulkResultDTO {
 }
 
 export const BULK_OPS = ['MOVE', 'CLEAR', 'MARK_FIXED', 'UNLOCK', 'SET_ROOM', 'DUPLICATE_TO', 'COPY_REQUIREMENTS'] as const;
-export type BulkOp = (typeof BULK_OPS)[number];
 
 export const CHANGE_KINDS = ['CREATE', 'UPDATE', 'MOVE', 'SWAP', 'DELETE', 'BULK', 'UNDO', 'SMART_DRAFT', 'PREVIOUS_COPY', 'RUN_ITEM', 'FIX'] as const;
 export type ChangeKind = (typeof CHANGE_KINDS)[number];
@@ -415,7 +414,6 @@ export type GenerationRunType = (typeof GENERATION_RUN_TYPES)[number];
 export const RUN_STATUSES = ['DONE', 'PARTIAL', 'FAILED'] as const;
 export type RunStatus = (typeof RUN_STATUSES)[number];
 export const SMART_DRAFT_MODES = ['FILL_GAPS', 'START_FRESH'] as const;
-export type SmartDraftMode = (typeof SMART_DRAFT_MODES)[number];
 
 export interface UnresolvedDTO {
   key: string;
@@ -555,7 +553,6 @@ export interface ScheduleAttentionDTO {
 
 // ───────────────────────────────────────────────────────────── events
 
-export const SCHEDULE_EVENT_TYPES = ['timetable.entry.changed'] as const;
-export type ScheduleEventType = (typeof SCHEDULE_EVENT_TYPES)[number];
+export const SCHEDULE_EVENT_TYPES = ['timetable.entry.changed', 'timetable.version.created'] as const;
 
 export type { SuitabilityTagCode };

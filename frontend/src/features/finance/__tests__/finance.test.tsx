@@ -7,7 +7,7 @@ import { bundlePermissions, type AssignmentRecommendationDTO, type BalanceExplan
 import { MoneyField } from '@/components/finance/money';
 import { bpsToPercentText, formatMoney, formatMoneyShort, paiseToText, percentTextToBps, toPaise } from '@/lib/money';
 import { academicSession, classOffering, LOCATION_ID, masterLocation, SESSION_ID, STUDENT_ID, sessionFor } from '@/test/fixtures';
-import { API, Ready, mockApi, pickOption, renderWithApp, type MockResponse } from '@/test/utils';
+import { API, Ready, mockApi, pickOption, renderWithApp, type Handlers } from '@/test/utils';
 import { ParentFeesPage } from '../../parent/parent-fees-page';
 import { FinanceLayout } from '../context';
 import { FeesPage } from '../fees-page';
@@ -31,8 +31,6 @@ const PLAN_ID = 'c1c1c1c1-0000-4000-8000-000000000001';
 const VERSION_ID = 'c2c2c2c2-0000-4000-8000-000000000001';
 const V_A = 'd1d1d1d1-0000-4000-8000-000000000001';
 const V_B = 'd2d2d2d2-0000-4000-8000-000000000002';
-
-type Handlers = Record<string, MockResponse | ((r: { url: URL; method: string; body: unknown }) => MockResponse | undefined)>;
 
 /** A Staff login holding the given finance jobs. */
 function staffWith(bundles: FinanceBundle[]): SessionDTO {

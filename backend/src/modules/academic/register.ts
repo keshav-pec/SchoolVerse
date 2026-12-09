@@ -6,7 +6,7 @@ import { AcademicSession } from './session.model';
 let registered = false;
 
 /**
- * Module 2 on the location dependency registry (AS-02 / Part 1 item 19): a location with class offerings
+ * Module 2 on the location dependency registry (AS-02): a location with class offerings
  * in a non-closed session cannot be archived, and a location any session has used keeps its code.
  */
 export function registerAcademicLocationDependency() {

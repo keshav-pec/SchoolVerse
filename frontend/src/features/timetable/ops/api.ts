@@ -38,9 +38,6 @@ export const useDaily = (planId: string | undefined, date: string) =>
 export const useOverrides = (planId: string | undefined, date: string) =>
   useQuery({ queryKey: [...TT, 'overrides', planId, date], queryFn: () => api.get<OverrideDTO[]>(`/timetable-overrides${qs({ planId, date })}`), enabled: !!planId && !!date });
 
-export const useAbsences = (planId: string | undefined, date: string) =>
-  useQuery({ queryKey: [...TT, 'absences', planId, date], queryFn: () => api.get<AbsenceDTO[]>(`/faculty-absence${qs({ planId, date })}`), enabled: !!planId && !!date });
-
 export interface AbsenceInput {
   planId: string;
   employeeId: string;

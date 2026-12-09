@@ -2,7 +2,6 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { toast } from 'sonner';
 import type {
   AccountDTO,
-  AccountingPeriodDTO,
   AdjustmentResultDTO,
   ApprovalPolicyDTO,
   ApprovalRequestDTO,
@@ -37,7 +36,6 @@ import type {
   ParentStudentFeesDTO,
   PlanValidationDTO,
   RevealedBankNumberDTO,
-  StatementDTO,
   StudentAccountDTO,
   StudentAccountListDTO,
   StudentAssignmentDTO,
@@ -72,8 +70,6 @@ export const useLegalEntity = () => useQuery({ queryKey: [...FIN, 'entity'], que
 export const useTaxProfile = () => useQuery({ queryKey: [...FIN, 'tax-profile'], queryFn: () => api.get<TaxProfileDTO>('/finance/tax-profile') });
 export const useTaxCodes = () => useQuery({ queryKey: [...FIN, 'tax-codes'], queryFn: () => api.get<TaxCodeDTO[]>('/finance/tax-codes') });
 export const useFinancialYears = () => useQuery({ queryKey: [...FIN, 'years'], queryFn: () => api.get<FinancialYearDTO[]>('/finance/financial-years') });
-export const usePeriods = (financialYearId?: string) =>
-  useQuery({ queryKey: [...FIN, 'periods', financialYearId], queryFn: () => api.get<AccountingPeriodDTO[]>(`/finance/accounting-periods${qs({ financialYearId })}`) });
 export const useChart = (q?: string) => useQuery({ queryKey: [...FIN, 'chart', q ?? ''], queryFn: () => api.get<AccountDTO[]>(`/finance/chart-of-accounts${qs({ q })}`), placeholderData: keepPreviousData });
 export const useBankAccounts = () => useQuery({ queryKey: [...FIN, 'banks'], queryFn: () => api.get<BankAccountDTO[]>('/finance/bank-accounts') });
 export const useCashAccounts = () => useQuery({ queryKey: [...FIN, 'cash'], queryFn: () => api.get<CashAccountDTO[]>('/finance/cash-accounts') });
@@ -90,7 +86,6 @@ export const useFeePlans = (sessionId: string | undefined) =>
 export const useConcessionPolicies = () => useQuery({ queryKey: [...FIN, 'concession-policies'], queryFn: () => api.get<ConcessionPolicyDTO[]>('/finance/concession-policies') });
 export const useAwards = (params: { status?: string; page?: number }) =>
   useQuery({ queryKey: [...FIN, 'awards', params], queryFn: () => api.get<Paged<ConcessionAwardDTO>>(`/finance/concessions${qs({ ...params, pageSize: 25 })}`), placeholderData: keepPreviousData });
-export const useLateFeePolicies = () => useQuery({ queryKey: [...FIN, 'late-fee-policies'], queryFn: () => api.get<LateFeePolicyDTO[]>('/finance/late-fee-policies') });
 export const useBillingRuns = (sessionId: string | undefined) =>
   useQuery({ queryKey: [...FIN, 'runs', sessionId], queryFn: () => api.get<Paged<BillingRunDTO>>(`/finance/billing-runs${qs({ sessionId, pageSize: 20 })}`), enabled: !!sessionId });
 export const useRun = (runId: string | undefined) => useQuery({ queryKey: [...FIN, 'run', runId], queryFn: () => api.get<BillingRunDTO>(`/finance/billing-runs/${runId}`), enabled: !!runId });
@@ -126,8 +121,6 @@ export const useStudentAccount = (studentId: string | undefined) =>
   useQuery({ queryKey: [...FIN, 'account', studentId], queryFn: () => api.get<StudentAccountDTO>(`/finance/students/${studentId}/account`), enabled: !!studentId, retry: false });
 export const useLedger = (studentId: string | undefined) => useQuery({ queryKey: [...FIN, 'ledger', studentId], queryFn: () => api.get<LedgerEntryDTO[]>(`/finance/students/${studentId}/ledger`), enabled: !!studentId });
 export const useUpcoming = (studentId: string | undefined) => useQuery({ queryKey: [...FIN, 'upcoming', studentId], queryFn: () => api.get<UpcomingDTO>(`/finance/students/${studentId}/upcoming`), enabled: !!studentId });
-export const useStatement = (studentId: string | undefined, enabled: boolean) =>
-  useQuery({ queryKey: [...FIN, 'statement', studentId], queryFn: () => api.get<StatementDTO>(`/finance/students/${studentId}/statement`), enabled: !!studentId && enabled });
 export const useExplanation = (studentId: string | undefined, enabled = true) =>
   useQuery({ queryKey: [...FIN, 'explain', studentId], queryFn: () => api.get<BalanceExplanationDTO>(`/finance/students/${studentId}/balance-explanation`), enabled: !!studentId && enabled });
 export const useStudentBills = (studentId: string | undefined) =>

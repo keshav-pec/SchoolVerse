@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { chooseOption, createPersonWithLogin, DEMO_PASSWORD, expectToast, login, outboxLink, WEB } from './helpers';
+import { chooseOption, createPersonWithLogin, DEMO_PASSWORD, expectToast, login, outboxLink, VIEWPORTS, visualPage, WEB } from './helpers';
 
 test.describe('onboarding', () => {
   test.describe.configure({ mode: 'serial' });
@@ -373,28 +373,8 @@ test.describe('visual', () => {
   test('visual pass: directory, profile tabs, requests, settings, /me, colleagues and the auth pages at 1280px and 390px', async ({
     browser,
   }) => {
-    for (const [label, width, height] of [
-      ['desktop', 1280, 860],
-      ['phone', 390, 844],
-    ] as const) {
-      const make = async () => {
-        const context = await browser.newContext({
-          viewport: { width, height },
-          baseURL: WEB,
-        });
-        const page = await context.newPage();
-        const shot = (name: string) =>
-          page.screenshot({ path: `e2e/screenshots/people-${label}-${name}.png`, fullPage: true });
-        const noOverflow = async (name: string) => {
-          const overflow = await page.evaluate(
-            () => document.documentElement.scrollWidth - window.innerWidth,
-          );
-          expect
-            .soft(overflow, `${label} ${name} scrolls sideways by ${overflow}px`)
-            .toBeLessThanOrEqual(1);
-        };
-        return { context, page, shot, noOverflow };
-      };
+    for (const [label, width, height] of VIEWPORTS) {
+      const make = () => visualPage(browser, 'people', label, width, height);
 
       // ── public pages (nobody signed in)
       {

@@ -56,7 +56,6 @@ export type BellSource = BellScope;
 
 /** The breaks the generator may place between periods. */
 export const GENERATED_BLOCK_TYPES = ['BREAK', 'LUNCH', 'ASSEMBLY', 'NON_INSTRUCTIONAL'] as const;
-export type GeneratedBlockType = (typeof GENERATED_BLOCK_TYPES)[number];
 
 // ───────────────────────────────────────────────────────────── Subject Needs
 
@@ -451,4 +450,3 @@ export interface TimetableAccessGrantDTO {
 }
 
 export const TIMETABLE_EVENT_TYPES = ['timetable.plan.created', 'timetable.plan.updated', 'timetable.plan.archived'] as const;
-export type TimetableEventType = (typeof TIMETABLE_EVENT_TYPES)[number];

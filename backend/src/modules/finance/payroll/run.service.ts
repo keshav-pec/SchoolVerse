@@ -215,13 +215,11 @@ export async function calculateRun(ctx: ServiceContext, runId: string): Promise<
       if (!restricted?.bank) exceptions.push({ code: 'BANK_UNVERIFIED', level: 'REVIEW', message: 'This employee has no bank account on record, so the salary cannot go in a bank file.', fixHint: 'Add the bank details in the employee profile, or pay by cash or cheque with a reason.' });
       hashParts.push([e._id, comp?._id ?? '', comp?.basicPaise ?? '', input ? JSON.stringify([input.workingDays, input.lopDays, input.unitsWorked, input.extras]) : '', decl?.estimatedYearlyTaxPaise ?? '', advances.map((a) => a.remainingPaise).join('+'), (prior?.oneOffLines ?? []).map((l) => `${l.label}${l.amountPaise}`).join('+')].join('|'));
     }
-    const blockers = exceptions.some((x) => x.level === 'BLOCKER');
     const status: PayrollRunEmployeeDoc['status'] = held ? 'HELD' : exceptions.length ? 'NEEDS_ACTION' : 'READY';
     rowDocs.push({
       _id: rowId, ...base, runId, employeeId: e._id, locationId, departmentId: label.departmentId, designationId: label.designationId, status, held, holdReason: prior?.holdReason ?? null, oneOffLines: prior?.oneOffLines ?? [], grossPaise: held ? 0 : out?.grossPaise ?? 0, deductionsPaise: held ? 0 : out?.deductionsPaise ?? 0, employerCostPaise: held ? 0 : out?.employerCostPaise ?? 0,
       netPaise: held ? 0 : out?.netPaise ?? 0, fullMonthGrossPaise: out?.fullMonthGrossPaise ?? 0, paidNum: out?.paidNum ?? 0, paidDen: out?.paidDen ?? 0, exceptions: exceptions.map((x) => ({ code: x.code, level: x.level, message: x.message, fixHint: x.fixHint })), compensationId: comp?._id ?? null, advanceRecoveries, arrearRevisionIds: arrearIds,
     } as PayrollRunEmployeeDoc);
-    void blockers;
     (out?.lines ?? []).forEach((l, n) => lineDocs.push({ _id: randomUUID(), ...base, runId, runEmployeeId: rowId, employeeId: e._id, kind: l.kind, componentKey: l.componentKey, label: l.label, amountPaise: l.amountPaise, formula: l.formula, glAccountId: l.glAccountId, ruleVersionId: l.ruleVersionId, sortOrder: n }));
   }
 

@@ -77,13 +77,11 @@ export type LocationAction = (typeof LOCATION_ACTIONS)[number];
 
 /** "Save as Draft" vs "Activate Location" at the end of the Add Location flow (PRD §12). */
 export const LOCATION_CREATE_INTENTS = ['DRAFT', 'ACTIVE'] as const;
-export type LocationCreateIntent = (typeof LOCATION_CREATE_INTENTS)[number];
 
 // ───────────────────────────────────────────────────────────── Setup wizard & overview (PRD §12, §14)
 
 /** Wizard steps (PRD §12). */
 export const SETUP_STEPS = ['IDENTITY', 'CONTACT', 'PRIMARY_LOCATION', 'ADDITIONAL_LOCATIONS', 'REVIEW_AND_FINISH'] as const;
-export type SetupStep = (typeof SETUP_STEPS)[number];
 export const SETUP_STEP_COUNT = SETUP_STEPS.length;
 
 /** `upcoming` = belongs to a module that is not built yet; it never counts as an error. */
@@ -622,7 +620,6 @@ export type StudentAction = (typeof STUDENT_ACTIONS)[number];
 
 /** Targets accepted by `POST /students/:id/status`. Drafts are confirmed with `/activate`; exits have their own workflows. */
 export const STUDENT_STATUS_TARGETS = ['ACTIVE', 'INACTIVE'] as const;
-export type StudentStatusTarget = (typeof STUDENT_STATUS_TARGETS)[number];
 
 export const ADMISSION_MODES = ['NEW_ADMISSION', 'MIGRATION', 'READMISSION'] as const;
 export type AdmissionMode = (typeof ADMISSION_MODES)[number];

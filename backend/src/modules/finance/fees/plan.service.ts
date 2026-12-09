@@ -14,7 +14,7 @@ import { auditFinance, emitFinance, financeCtx, type FinanceCtx } from '../core/
 import { StudentEnrollment } from '../../students/student.models';
 import { ClassOffering } from '../../academic/offering.model';
 import { occurrencesIn } from './schedule';
-import { FeeDocumentLine, FeeHead, FeePlan, FeePlanItem, FeePlanVersion, StudentFeeAssignment, type FeeHeadDoc, type FeePlanDoc, type FeePlanItemDoc, type FeePlanVersionDoc } from './models';
+import { FeeDocumentLine, FeeHead, FeePlan, FeePlanItem, FeePlanVersion, type FeeHeadDoc, type FeePlanDoc, type FeePlanItemDoc, type FeePlanVersionDoc } from './models';
 
 // ───────────────────────────────────────────────────────────── fee heads (FEE-01)
 
@@ -319,8 +319,5 @@ export async function publishVersion(ctx: ServiceContext, versionId: string): Pr
   });
   return getPlan(ctx, plan._id);
 }
-
-/** Does anything still point at this version (assignments)? Used by the readiness check. */
-export const versionInUse = async (f: FinanceCtx, versionId: string) => Boolean(await StudentFeeAssignment.exists({ tenantId: f.tenantId, planVersionId: versionId }));
 
 export { loadItems, loadVersion };

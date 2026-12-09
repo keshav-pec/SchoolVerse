@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { REPORT_TYPES, SCHEDULE_TARGETS } from '../timetable-ops';
+import { REPORT_TYPES } from '../timetable-ops';
 import { RULE_CODES } from '../timetable-schedule';
 import { uuidSchema } from './common';
 import { requiredDateSchema, requiredText } from './fields';
@@ -180,5 +180,3 @@ export const reportTypeParams = z.object({ type: z.enum(REPORT_TYPES) });
 
 export const overviewQuerySchema = z.object({ locationId: uuidSchema, academicSessionId: uuidSchema.optional() });
 export type OverviewQuery = z.output<typeof overviewQuerySchema>;
-
-export const scheduleTargetSchema = z.enum(SCHEDULE_TARGETS);

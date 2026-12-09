@@ -1,4 +1,4 @@
-import type { AssignmentStatus, ChoiceRuleType, EnrollmentState, EnrollmentStatus, ProgrammeKind, ProgrammeRequirement, PromotionReviewReason, StudentStatus, SubjectOfferingType, SubjectProblemDTO, SubjectSelectionResultDTO } from '@shared';
+import type { ChoiceRuleType, EnrollmentState, EnrollmentStatus, ProgrammeKind, ProgrammeRequirement, PromotionReviewReason, StudentStatus, SubjectOfferingType, SubjectProblemDTO, SubjectSelectionResultDTO } from '@shared';
 import { describeGroup } from '../academic/rules.service';
 
 /**
@@ -95,8 +95,6 @@ export function isOpenOn(row: { effectiveFrom: string; effectiveTo?: string | nu
   if (date < row.effectiveFrom) return false;
   return !row.effectiveTo || date <= row.effectiveTo;
 }
-
-export type RowStatus = AssignmentStatus;
 
 // ───────────────────────────────────────────────────────────── subject choice check
 

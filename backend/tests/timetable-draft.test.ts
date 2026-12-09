@@ -7,14 +7,10 @@ import { AcademicAssignment } from '../src/modules/staff/assignment.models';
 import { SecurityEvent } from '../src/platform/identity/security-event.model';
 import { GenerationRun, Requirement, RunItem, TimetableEntry, TimetableVersion } from '../src/modules/timetable/models';
 import { smartDraftHooks } from '../src/modules/timetable/schedule/smartdraft.service';
-import { addActiveEmployee, API, data, expectError, forceStatus, loginAs, scheduleSchool, useTestDatabase, type ScheduleSchool } from './helpers';
+import { addActiveEmployee, API, data, expectError, forceStatus, loginAs, ok, scheduleSchool, type ScheduleSchool, useTestDatabase } from './helpers';
 
 useTestDatabase();
 
-const ok = <T>(res: { status: number; body: { data: T } }, status = 200): T => {
-  expect(res.status, JSON.stringify(res.body)).toBe(status);
-  return res.body.data;
-};
 const saved = (res: { status: number; body: { data: WriteResultDTO } }) => ok(res, 201);
 
 const smartDraft = (t: ScheduleSchool, body: Record<string, unknown> = {}) => t.send('post', `/timetable-versions/${t.versionId}/smart-draft`, body);

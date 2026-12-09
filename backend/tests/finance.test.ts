@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import mongoose from 'mongoose';
-import { FINANCE_BUNDLE_PERMISSIONS, FINANCE_DATA_CLASSIFICATION, FINANCE_DTO_ALLOWED_CLASSES, SYSTEM_FIELDS, type AccountDTO, type AdjustmentResultDTO, type ApprovalRequestDTO, type AssignmentRecommendationDTO, type BalanceExplanationDTO, type ConcessionAwardDTO, type ConcessionPolicyDTO, type ConcessionSuggestionDTO, type FamilyDTO, type FinanceReadinessDTO, type LateFeePolicyDTO, type LateFeePreviewDTO, type OutstandingDTO, type ParentFeeSummaryDTO, type ParentStudentFeesDTO, type UpcomingDTO, type BankAccountDTO, type BillingCommitDTO, type BillingRowDTO, type BillingRunDTO, type BillingValidationDTO, type BulkAssignResultDTO, type FeeDocumentDTO, type FeeDocumentListDTO, type FeeHeadDTO, type FeePlanDTO, type FinancialYearDTO, type JournalDetailDTO, type PlanValidationDTO, type StudentAccountDTO, type StudentAccountListDTO, type FinancePulseDTO, type TrialBalanceDTO } from '@shared';
+import { FINANCE_BUNDLE_PERMISSIONS, FINANCE_DATA_CLASSIFICATION, FINANCE_DTO_ALLOWED_CLASSES, type AccountDTO, type AdjustmentResultDTO, type ApprovalRequestDTO, type AssignmentRecommendationDTO, type BalanceExplanationDTO, type ConcessionAwardDTO, type ConcessionPolicyDTO, type ConcessionSuggestionDTO, type FamilyDTO, type FinanceReadinessDTO, type LateFeePolicyDTO, type LateFeePreviewDTO, type OutstandingDTO, type ParentFeeSummaryDTO, type ParentStudentFeesDTO, type UpcomingDTO, type BankAccountDTO, type BillingCommitDTO, type BillingRowDTO, type BillingRunDTO, type BillingValidationDTO, type BulkAssignResultDTO, type FeeDocumentDTO, type FeeDocumentListDTO, type FeeHeadDTO, type FeePlanDTO, type FinancialYearDTO, type JournalDetailDTO, type PlanValidationDTO, type StudentAccountDTO, type StudentAccountListDTO, type FinancePulseDTO, type TrialBalanceDTO } from '@shared';
 import { AuditEvent } from '../src/modules/audit/audit.model';
 import { AccessGrant, AccountingPeriod, ApprovalPolicy, ApprovalRequest, BankAccount, CashAccount, ChartAccount, FinanceAudit, FinanceCounter, FinancialYear, JournalEntry, JournalLine, LegalEntity, TaxCode } from '../src/modules/finance/core/models';
 import { calculateTax } from '../src/modules/finance/tax/tax';
@@ -18,7 +18,7 @@ import { SecurityEvent } from '../src/platform/identity/security-event.model';
 import { postJournal, reverseJournal } from '../src/modules/finance/core/posting';
 import { financeCtx } from '../src/modules/finance/core/context';
 import { withTransaction } from '../src/db/transaction';
-import { activatedParent, addActiveEmployee, addStudent, API, created, createUserAndLogin, data, expectError, financeBase, getOk, loginAs, nextPhone, patch, post, put, seededSchool, staffSchool, staffWith, useTestDatabase } from './helpers';
+import { activatedParent, addActiveEmployee, addStudent, API, created, createUserAndLogin, data, expectClassified, expectError, financeBase, getOk, loginAs, nextPhone, patch, post, put, seededSchool, staffSchool, staffWith, useTestDatabase } from './helpers';
 
 useTestDatabase();
 
@@ -508,7 +508,8 @@ describe('smart assignment (FEE-04)', () => {
 describe('billing runs (FEE-09, 10)', () => {
   it('QA FEE-09: the run says "ready · need attention", isolates the exceptions, and issues the rest with journal and ledger written together', async () => {
     const t = await feeSchool();
-    const [a, b] = [await enrolled(t), await enrolled(t)];
+    const a = await enrolled(t);
+    await enrolled(t);
     const noPlan = await enrolled(t);
     await StudentFeeAssignment.deleteOne({ tenantId: t.tenantId, studentId: noPlan.studentId });
     const noTax = await enrolled(t);
@@ -539,7 +540,6 @@ describe('billing runs (FEE-09, 10)', () => {
     expect(journal.lines.map((l) => [l.accountCode, l.debitPaise, l.creditPaise])).toEqual([['1100', money(4000), 0], ['4100', 0, money(4000)]]);
     expect(await StudentLedgerEntry.countDocuments({ tenantId: t.tenantId, kind: 'BILL', journalId: bill.journalId! })).toBe(1);
     expect((await getOk<TrialBalanceDTO>(t, '/trial-balance')).balanced).toBe(true);
-    void b;
   });
 
   it('QA FEE-09: issuing twice, or a second run for the same month, never makes a bill twice', async () => {
@@ -785,7 +785,7 @@ describe('late fees (FEE-07)', () => {
   it('QA FEE-07: preview shows the sum in words; apply makes one late-fee bill per overdue bill; a second apply makes none', async () => {
     const t = await feeSchool();
     const a = await enrolled(t);
-    const b = await enrolled(t);
+    await enrolled(t);
     await issueMonth(t);
     expectError(await post(t, '/late-fees/preview', { asOf: '2026-12-01' }), 409, 'FINANCE_NOT_READY');
     await created<LateFeePolicyDTO>(await post(t, '/late-fee-policies', { feeHeadId: t.heads.lateFee.feeHeadId, kind: 'FIXED', period: 'ONCE', value: money(100), graceDays: 5 }));
@@ -809,12 +809,11 @@ describe('late fees (FEE-07)', () => {
     expect((await getOk<FeeDocumentDTO>(t, `/fee-documents/${lateBill.documentId}`)).status).toBe('CANCELLED');
     const third = data(await post(t, '/late-fees/commit', { asOf: '2026-12-01' }).expect(200)) as { created: number };
     expect(third.created).toBe(0); // a reversed fee is not charged again
-    void b;
   });
 
   it('QA FEE-07: a percentage fee per month is capped, and a second month charges only the new part', async () => {
     const t = await feeSchool();
-    const kid = await enrolled(t);
+    await enrolled(t);
     await issueMonth(t);
     await post(t, '/late-fee-policies', { feeHeadId: t.heads.lateFee.feeHeadId, kind: 'PERCENT', period: 'PER_MONTH', value: 200, capPaise: money(120) }).expect(201); // 2% a month, at most ₹120
     const one = data(await post(t, '/late-fees/preview', { asOf: '2026-12-05' }).expect(200)) as LateFeePreviewDTO;
@@ -823,7 +822,6 @@ describe('late fees (FEE-07)', () => {
     const later = data(await post(t, '/late-fees/preview', { asOf: '2027-02-15' }).expect(200)) as LateFeePreviewDTO;
     expect(later.items[0]!.formula).toBe('2% of ₹4,000 = ₹80 × 4 months (limited to ₹120) = ₹120 − ₹80 already charged = ₹40');
     expect(later.items[0]!.feePaise).toBe(money(40));
-    void kid;
   });
 });
 
@@ -873,8 +871,8 @@ describe('student account, explanation and aging (FEE-12 to 14)', () => {
 
   it('QA FEE-14: aging puts each bill in its bucket, totals by class, and lists the students who owe most first', async () => {
     const t = await feeSchool();
-    const a = await enrolled(t);
-    const b = await enrolled(t);
+    await enrolled(t);
+    await enrolled(t);
     await issueMonth(t, { periodKey: '2026-08', issueDate: '2026-08-05' }); // due 10 Aug
     await issueMonth(t, { periodKey: '2026-11', issueDate: '2026-11-05' }); // due 10 Nov
     const report = await getOk<OutstandingDTO>(t, '/outstanding?asOf=2026-11-20');
@@ -889,7 +887,6 @@ describe('student account, explanation and aging (FEE-12 to 14)', () => {
     expect(only.totalPaise).toBe(money(8000));
     const overdue = await getOk<FeeDocumentListDTO>(t, '/fee-documents?overdue=true');
     expect(overdue.total).toBeGreaterThan(0);
-    void a; void b;
   });
 
   it('QA FEE-14: a family is a view of each child\'s own account, never a merged ledger', async () => {
@@ -1006,7 +1003,7 @@ describe('who can see money (FIN-08, FEE-15)', () => {
     const kid = await enrolled(t);
     await issueMonth(t);
     expect(await hasRegisteredStudentHistory({ tenantId: t.tenantId, studentId: kid.studentId, personId: 'x' })).toBe(true);
-    const bank = await created<BankAccountDTO>(await post(t, '/bank-accounts', { label: 'A', bankName: 'HDFC', accountNumber: '1111222233', ifsc: 'HDFC0000001', purpose: 'FEES', locationIds: [t.chd.locationId] }));
+    await created<BankAccountDTO>(await post(t, '/bank-accounts', { label: 'A', bankName: 'HDFC', accountNumber: '1111222233', ifsc: 'HDFC0000001', purpose: 'FEES', locationIds: [t.chd.locationId] }));
     const deps = await findActiveDependencies({ tenantId: t.tenantId, schoolId: t.school.schoolId, locationId: t.chd.locationId });
     expect(deps.map((d) => d.key)).toContain('finance.records');
     const mohDeps = await findActiveDependencies({ tenantId: t.tenantId, schoolId: t.school.schoolId, locationId: t.moh.locationId });
@@ -1017,7 +1014,6 @@ describe('who can see money (FIN-08, FEE-15)', () => {
     expect(await financeService.getStudentClearance(t.ctx, kid.studentId)).toMatchObject({ status: 'DUES', outstandingPaise: money(4000), billedPaise: money(4000) });
     const clean = await enrolled(t);
     expect(await financeService.getStudentClearance(t.ctx, clean.studentId)).toMatchObject({ status: 'CLEAR', outstandingPaise: 0 });
-    void bank;
   });
 
   it('QA FIN-19: every money change writes a domain event in the same transaction', async () => {
@@ -1054,19 +1050,14 @@ describe('finance readiness (FUX-01)', () => {
 // ───────────────────────────────────────────────────────────── data classification
 
 describe('finance data classification (SEC-FIN-03)', () => {
-  const systemFields: readonly string[] = SYSTEM_FIELDS;
-  const businessPaths = (schema: { paths: Record<string, unknown> }) => [...new Set(Object.keys(schema.paths).map((p) => p.split('.')[0]!))].filter((p) => !systemFields.includes(p));
-
   it('every stored field of every finance collection has a class, and nothing in the map is stale', () => {
-    const cases: [keyof typeof FINANCE_DATA_CLASSIFICATION, { schema: { paths: Record<string, unknown> } }][] = [
-      ['finance_legal_entity', LegalEntity], ['finance_access_grant', AccessGrant], ['financial_year', FinancialYear], ['accounting_period', AccountingPeriod], ['chart_account', ChartAccount], ['finance_bank_account', BankAccount],
-      ['cash_account', CashAccount], ['journal_entry', JournalEntry], ['journal_line', JournalLine], ['finance_approval_policy', ApprovalPolicy], ['finance_approval_request', ApprovalRequest], ['finance_audit_event', FinanceAudit],
-      ['finance_counter', FinanceCounter], ['tax_code', TaxCode], ['fee_head', FeeHead], ['fee_plan', FeePlan], ['fee_plan_version', FeePlanVersion], ['fee_plan_item', FeePlanItem], ['student_fee_assignment', StudentFeeAssignment],
-      ['concession_policy', ConcessionPolicy], ['student_concession_award', ConcessionAward], ['late_fee_policy', LateFeePolicy], ['billing_run', BillingRun], ['billing_run_row', BillingRunRow], ['fee_document', FeeDocument],
-      ['fee_document_line', FeeDocumentLine], ['student_ledger_entry', StudentLedgerEntry], ['financial_adjustment', FinancialAdjustment],
-    ];
-    for (const [entity, model] of cases) expect(businessPaths(model.schema).sort(), entity).toEqual(Object.keys(FINANCE_DATA_CLASSIFICATION[entity]).sort());
-    expect(cases).toHaveLength(Object.keys(FINANCE_DATA_CLASSIFICATION).length);
+    expectClassified(FINANCE_DATA_CLASSIFICATION, {
+      finance_legal_entity: LegalEntity, finance_access_grant: AccessGrant, financial_year: FinancialYear, accounting_period: AccountingPeriod, chart_account: ChartAccount, finance_bank_account: BankAccount,
+      cash_account: CashAccount, journal_entry: JournalEntry, journal_line: JournalLine, finance_approval_policy: ApprovalPolicy, finance_approval_request: ApprovalRequest, finance_audit_event: FinanceAudit,
+      finance_counter: FinanceCounter, tax_code: TaxCode, fee_head: FeeHead, fee_plan: FeePlan, fee_plan_version: FeePlanVersion, fee_plan_item: FeePlanItem, student_fee_assignment: StudentFeeAssignment,
+      concession_policy: ConcessionPolicy, student_concession_award: ConcessionAward, late_fee_policy: LateFeePolicy, billing_run: BillingRun, billing_run_row: BillingRunRow, fee_document: FeeDocument,
+      fee_document_line: FeeDocumentLine, student_ledger_entry: StudentLedgerEntry, financial_adjustment: FinancialAdjustment,
+    });
   });
 
   it('bank numbers, tax identity and approval payloads are restricted, and student money is personal', () => {

@@ -2,7 +2,6 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type {
   AcceptGroupResultDTO,
   BulkResultDTO,
-  ChangeSetDTO,
   CheckResultDTO,
   ChoiceDTO,
   CopyPreviousResultDTO,
@@ -51,9 +50,6 @@ export const useRunItems = (versionId: string | undefined) =>
 
 export const usePreviousSession = (planId: string | undefined) =>
   useQuery({ queryKey: [...TT, 'previous', planId], queryFn: () => api.get<PreviousSessionDTO>(`/timetable-plans/${planId}/previous-session`), enabled: !!planId });
-
-export const useHistory = (versionId: string | undefined) =>
-  useQuery({ queryKey: [...TT, 'history', versionId], queryFn: () => api.get<ChangeSetDTO[]>(`/timetable-versions/${versionId}/history`), enabled: !!versionId });
 
 export interface SlotTarget {
   versionId: string;

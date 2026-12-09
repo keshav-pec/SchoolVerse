@@ -8,7 +8,7 @@ import { todayForTenant } from './status';
 let registered = false;
 
 /**
- * Module 3 on the two dependency registries (Part 1 item 14):
+ * Module 3 on the two dependency registries:
  *  - a location with staff placed there cannot be archived, and any assignment at all locks its code;
  *  - a section, subject or class offering with active faculty assignments blocks unsafe changes on an ACTIVE session.
  */

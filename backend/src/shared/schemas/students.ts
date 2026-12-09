@@ -13,8 +13,8 @@ import {
   STUDENT_STATUS_TARGETS,
 } from '../enums';
 import { paginationQuerySchema, personNameSchema, uuidSchema } from './common';
-import { optionalDateSchema, optionalEmailSchema, optionalPhoneSchema, optionalText, requiredDateSchema, requiredText, countrySchema, postalCodeError } from './fields';
-import { dateOfBirthValueSchema } from './staff';
+import { optionalDateSchema, optionalEmailSchema, optionalPhoneSchema, optionalText, requiredDateSchema, requiredText } from './fields';
+import { dateOfBirthValueSchema, personAddressSchema } from './staff';
 
 /**
  * Student & Parent contracts (Module 4). Every body schema is `.strict()`: an unknown key such as `status`,
@@ -35,23 +35,6 @@ const lastNameSchema = z.preprocess(
   (v) => (v === null || v === undefined ? '' : v),
   z.string({ message: 'Enter a valid name.' }).trim().max(100, { message: 'Use at most 100 characters.' }),
 );
-
-const addressSchema = z
-  .object({
-    line1: optionalText(120),
-    line2: optionalText(120),
-    city: optionalText(80),
-    state: optionalText(80),
-    postalCode: optionalText(12),
-    country: countrySchema.optional(),
-  })
-  .strict()
-  .superRefine((value, ctx) => {
-    if (value.postalCode) {
-      const message = postalCodeError(value.postalCode, value.country ?? 'IN');
-      if (message) ctx.addIssue({ code: 'custom', message, path: ['postalCode'] });
-    }
-  });
 
 // ───────────────────────────────────────────────────────────── admission number
 
@@ -197,7 +180,7 @@ export const updateGuardianPersonSchema = z
     legalLastName: lastNameSchema,
     primaryPhone: optionalPhoneSchema,
     primaryEmail: optionalEmailSchema,
-    address: addressSchema.nullable().optional(),
+    address: personAddressSchema.nullable().optional(),
   })
   .partial()
   .strict();
@@ -231,12 +214,11 @@ const studentPersonShape = {
   gender: genderSchema,
   primaryPhone: optionalPhoneSchema,
   primaryEmail: optionalEmailSchema,
-  address: addressSchema.nullable().optional(),
+  address: personAddressSchema.nullable().optional(),
 };
 
 export const STUDENT_PERSON_FIELDS = ['legalFirstName', 'legalMiddleName', 'legalLastName', 'preferredName', 'dateOfBirth', 'gender', 'primaryPhone', 'primaryEmail', 'address'] as const;
 export const STUDENT_RECORD_FIELDS = ['bloodGroup', 'notes'] as const;
-export const STUDENT_EDITABLE_FIELDS = [...STUDENT_PERSON_FIELDS, ...STUDENT_RECORD_FIELDS] as const;
 
 /**
  * Quick Add (`POST /students`). A full add needs a location, a class (by offering or by class) and a guardian; a draft needs only a name.
@@ -368,13 +350,11 @@ export const listFamiliesQuerySchema = paginationQuerySchema.extend({ q: z.strin
 export type ListFamiliesQuery = z.output<typeof listFamiliesQuerySchema>;
 
 export const studentAttentionQuerySchema = z.object({ academicSessionId: uuidSchema.optional(), locationId: uuidSchema.optional() });
-export type StudentAttentionQuery = z.output<typeof studentAttentionQuerySchema>;
 
 export const studentContextQuerySchema = z.object({ date: requiredDateSchema.optional() });
 export type StudentContextQuery = z.output<typeof studentContextQuerySchema>;
 
 export const studentHistoryQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(500).default(200) });
-export type StudentHistoryQuery = z.output<typeof studentHistoryQuerySchema>;
 
 export const duplicateCheckSchema = z
   .object({
@@ -470,7 +450,6 @@ export type RecommendSectionData = z.output<typeof recommendSectionSchema>;
 export const subjectSelectionSchema = z
   .object({ subjectOfferingIds: z.array(uuidSchema).max(40, { message: 'Too many subjects.' }) })
   .strict();
-export type SubjectSelectionData = z.output<typeof subjectSelectionSchema>;
 
 export const endSubjectEnrollmentSchema = z.object({ effectiveDate: requiredDateSchema.optional() }).strict();
 export type EndSubjectEnrollmentData = z.output<typeof endSubjectEnrollmentSchema>;
