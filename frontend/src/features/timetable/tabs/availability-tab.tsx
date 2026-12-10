@@ -335,7 +335,7 @@ export function AvailabilityTab({ plan, canEdit }: { plan: TimetablePlanDTO; can
               ))}
               <InfoTip label="About these choices">{TIPS.notPreferred}</InfoTip>
             </div>
-            {periods.length === 0 && !bells.isLoading && <EmptyState title="Set up Daily Periods first" description="The grid shows the periods of the school day, so it needs Daily Periods." action={<Button asChild variant="outline"><a href="/timetable/setup?tab=week">Go To School Week</a></Button>} />}
+            {periods.length === 0 && !bells.isLoading && <EmptyState title="Set up Daily Periods first" description="The grid shows the periods of the school day, so it needs Daily Periods." action={<Button asChild variant="outline"><a href="/timetable/setup?tab=week">Go To School Day Setup</a></Button>} />}
             {availability.isLoading && <Skeleton className="h-48" role="status" aria-label="Loading availability" />}
             {availability.isError && <ErrorState error={availability.error} onRetry={() => void availability.refetch()} />}
             {availability.data && periods.length > 0 && <Grid key={teacher.employeeId} plan={plan} teacher={teacher} periods={periods} initial={availability.data} canEdit={canEdit} onStatus={(s, e) => setStatus({ s, e })} />}

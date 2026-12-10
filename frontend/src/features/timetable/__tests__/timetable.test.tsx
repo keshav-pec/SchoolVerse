@@ -22,7 +22,7 @@ import { TimetableLayout } from '../context';
 import { TimetableOverviewPage } from '../overview-page';
 import { TimetableSetupPage } from '../setup-page';
 import { setCell } from '../tabs/availability-tab';
-import { periodProblem } from '../tabs/periods-tab';
+import { periodProblem } from '../tabs/schedule-editor';
 
 const BELL_ID = 'b1b1b1b1-0000-4000-8000-000000000001';
 const JUNIOR_ID = 'b2b2b2b2-0000-4000-8000-000000000002';
@@ -195,7 +195,7 @@ describe('Timetable overview (TT-UX-01)', () => {
   });
 });
 
-describe('School Week and Daily Periods (TT-03 to 05)', () => {
+describe('School Day Setup, School Week and Daily Periods (TT-03 to 05)', () => {
   const preview: BellGeneratePreviewDTO = {
     name: 'Regular',
     periods: [
@@ -207,7 +207,7 @@ describe('School Week and Daily Periods (TT-03 to 05)', () => {
     message: '5 minutes left at the end of the day. A full period does not fit there.',
   };
 
-  it('(TT-03) the School Week tab previews the day with its lesson count and leftover minutes, then creates the Daily Periods from the form', async () => {
+  it('(TT-03) the School Day Setup tab previews the day with its lesson count and leftover minutes, then creates the Daily Periods from the form', async () => {
     const mock = mockApi('SCHOOL_ADMIN', base({
       [`GET ${API}/timetable-plans/${PLAN_ID}/bell-schedules`]: { data: [] },
       [`POST ${API}/timetable-plans/${PLAN_ID}/bell-schedules/generate/preview`]: { data: preview },
@@ -222,7 +222,15 @@ describe('School Week and Daily Periods (TT-03 to 05)', () => {
     const body = mock.callsTo('/bell-schedules/generate', 'POST').find((c) => !c.path.includes('preview'))!.body as { name: string; start: string; end: string; periodMinutes: number; breaks: unknown[] };
     expect(body).toMatchObject({ name: 'Regular', start: '08:00', end: '14:30', periodMinutes: 45 });
     expect(body.breaks).toHaveLength(2);
-    expect(await screen.findByRole('link', { name: 'Go To Daily Periods' })).toHaveAttribute('href', '/timetable/setup?tab=periods');
+    expect(screen.queryByRole('link', { name: 'Go To Daily Periods' })).not.toBeInTheDocument();
+  });
+
+  it('(TT-03) the School Day Setup tab lists the Daily Periods made so far under the day form, ready to edit', async () => {
+    mockApi('SCHOOL_ADMIN', base());
+    renderAt('/timetable/setup');
+    expect(await screen.findByRole('combobox', { name: 'Which Daily Periods' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Periods of Regular' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Make A Copy' })).toBeInTheDocument();
   });
 
   it('(TT-03) the seven day buttons toggle, and Save School Days sends the days in week order with the plan’s version', async () => {
@@ -244,9 +252,9 @@ describe('School Week and Daily Periods (TT-03 to 05)', () => {
 
   it('(TT-04) a period that runs into the next one turns red with the reason, and nothing is sent', async () => {
     const mock = mockApi('SCHOOL_ADMIN', base());
-    renderAt('/timetable/setup?tab=periods');
+    renderAt('/timetable/setup');
     const user = userEvent.setup();
-    const rows = await screen.findAllByLabelText(/^to\*?$/i);
+    const rows = within(await screen.findByRole('list', { name: 'Periods of Regular' })).getAllByLabelText(/^to\*?$/i);
     const first = rows[0] as HTMLInputElement;
     await user.clear(first);
     await user.type(first, '09:00');
@@ -259,9 +267,9 @@ describe('School Week and Daily Periods (TT-03 to 05)', () => {
 
   it('(TT-04) a clean time edit is saved on leaving the box', async () => {
     const mock = mockApi('SCHOOL_ADMIN', base({ [`PATCH ${API}/bell-schedule-periods/p3`]: { data: { ...regular.periods[2]!, end: '10:20' } } }));
-    renderAt('/timetable/setup?tab=periods');
+    renderAt('/timetable/setup');
     const user = userEvent.setup();
-    const ends = await screen.findAllByLabelText(/^to\*?$/i);
+    const ends = within(await screen.findByRole('list', { name: 'Periods of Regular' })).getAllByLabelText(/^to\*?$/i);
     await user.clear(ends[2]!);
     await user.type(ends[2]!, '10:20');
     await user.tab();
@@ -281,6 +289,16 @@ describe('School Week and Daily Periods (TT-03 to 05)', () => {
     await waitFor(() => expect(mock.callsTo('/bell-assignments/bulk', 'POST')).toHaveLength(1));
     expect(mock.callsTo('/bell-assignments/bulk', 'POST')[0]!.body).toEqual({ bellScheduleId: JUNIOR_ID, scope: 'CLASS', classOfferingIds: [CLASS_OFFERING_ID, 'c9c9c9c9-0000-4000-8000-000000000009'], weekdays: ['SAT'] });
     expect(await screen.findByText('Daily Periods set for 2 items.')).toBeInTheDocument();
+  });
+
+  it('(TT-05) the School Week tab is three cards: class-wise, school default and one section. The period editor is not here', async () => {
+    mockApi('SCHOOL_ADMIN', base());
+    renderAt('/timetable/setup?tab=periods');
+    expect(await screen.findByRole('heading', { name: /^Apply class-wise Daily Periods/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^Set school default/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^Different for one section/ })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /^Section/ })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Which Daily Periods' })).not.toBeInTheDocument();
   });
 
   it('(TT-05) sections with no Daily Periods are listed, and the school default is one pick', async () => {

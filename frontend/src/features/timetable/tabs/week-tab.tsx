@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router';
 import { Plus, Trash2 } from 'lucide-react';
 import { WEEKDAYS, WEEKDAY_LABELS, type BellGenerateResultDTO, type TimetablePlanDTO, type Weekday } from '@shared';
 import { Alert } from '@/components/ui/alert';
@@ -13,6 +12,7 @@ import { cn } from '@/lib/utils';
 import { useBellPreview, useBellSchedules, useTimetableMutation, type GenerateBody } from '../api';
 import { WEEK_INTRO } from '../help-copy';
 import { Timeline, TimelineLegend } from '../timeline';
+import { DailyPeriodsEditor } from './schedule-editor';
 
 interface BreakRow {
   id: number;
@@ -58,7 +58,7 @@ function SchoolDays({ plan, canEdit }: { plan: TimetablePlanDTO; canEdit: boolea
   );
 }
 
-/** Tab 1: the school day. The right side shows the day as it will be made, before anything is saved. */
+/** Tab 1: the school day. The right side shows the day as it will be made, before anything is saved. Under it, the Daily Periods already made can be edited. */
 export function WeekTab({ plan, canEdit }: { plan: TimetablePlanDTO; canEdit: boolean }) {
   const bells = useBellSchedules(plan.planId);
   const [name, setName] = useState('Regular');
@@ -98,7 +98,7 @@ export function WeekTab({ plan, canEdit }: { plan: TimetablePlanDTO; canEdit: bo
 
   return (
     <div className="space-y-4">
-      <TabIntro title="School Week" need="required">
+      <TabIntro title="School Day Setup" need="required">
         {WEEK_INTRO}
       </TabIntro>
       <SchoolDays plan={plan} canEdit={canEdit} />
@@ -179,16 +179,12 @@ export function WeekTab({ plan, canEdit }: { plan: TimetablePlanDTO; canEdit: bo
               <Button disabled={!body || preview.isError || !!exists} loading={create.isPending} loadingText="Creating…" onClick={() => body && create.mutate(body)}>
                 Create Daily Periods
               </Button>
-              {exists && <p className="text-sm text-muted">There are already Daily Periods called “{name.trim()}”. Use another name, or change them in Daily Periods.</p>}
-              {create.data && (
-                <Button asChild variant="outline">
-                  <Link to="/timetable/setup?tab=periods">Go To Daily Periods</Link>
-                </Button>
-              )}
+              {exists && <p className="text-sm text-muted">There are already Daily Periods called “{name.trim()}”. Use another name, or change them below.</p>}
             </div>
           )}
         </Card>
       </div>
+      <DailyPeriodsEditor plan={plan} canEdit={canEdit} focusId={create.data?.schedule.bellScheduleId} />
     </div>
   );
 }

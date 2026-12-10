@@ -11,8 +11,8 @@ import { PeriodsTab } from './tabs/periods-tab';
 import { WeekTab } from './tabs/week-tab';
 
 const TABS = [
-  { id: 'week', label: 'School Week' },
-  { id: 'periods', label: 'Daily Periods' },
+  { id: 'week', label: 'School Day Setup' },
+  { id: 'periods', label: 'School Week' },
   { id: 'needs', label: 'Subject Needs' },
   { id: 'availability', label: 'Teacher Availability' },
   { id: 'groups', label: 'Teaching Groups' },

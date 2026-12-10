@@ -12,14 +12,14 @@ export const OVERVIEW_INTRO = (
 export const WEEK_INTRO = (
   <>
     <p>Choose the days the school runs and how the day is split into periods. Example: 8:00 to 14:30, 45-minute periods, a break and a lunch.</p>
-    <p>Check the preview on the right, then press Create Daily Periods.</p>
+    <p>Check the preview on the right, then press Create Daily Periods. The Daily Periods you have made are listed below, where you can change them.</p>
   </>
 );
 
 export const PERIODS_INTRO = (
   <>
-    <p>The bell: the periods of a school day, with the breaks. Most schools need one set. Make a second set for Junior classes or for Saturday.</p>
-    <p>Below, choose which classes use which set.</p>
+    <p>Choose which classes use which Daily Periods. Most schools need one set for everyone. Make a second set in School Day Setup for Junior classes or for Saturday.</p>
+    <p>Start with the school default, then pick other Daily Periods for some classes or one section.</p>
   </>
 );
 

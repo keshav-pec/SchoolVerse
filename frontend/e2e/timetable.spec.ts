@@ -25,10 +25,10 @@ test.describe('timetable setup', () => {
     await expect(page.getByRole('heading', { name: /timetable setup needs \d+ actions?/i })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Time' }).getByText('Daily Periods are not set up yet.')).toBeVisible();
 
-    // The Fix button of the Time tile lands on the Daily Periods tab, which points to School Week.
+    // The Fix button of the Time tile lands on the School Week tab, which points to School Day Setup.
     await page.getByRole('link', { name: /set daily periods/i }).click();
     await expect(page.getByText('No Daily Periods yet')).toBeVisible();
-    await page.getByRole('link', { name: 'Go To School Week' }).click();
+    await page.getByRole('link', { name: 'Go To School Day Setup' }).click();
 
     await expect(page.getByTestId('preview-summary')).toContainText(/\d+ lesson periods a day/);
     await page.getByRole('button', { name: 'Create Daily Periods' }).click();
@@ -65,7 +65,7 @@ test.describe('timetable setup', () => {
 
   test('admin makes Junior Daily Periods and gives them to two classes', async ({ page }) => {
     await login(page, 'admin@greenfield.demo');
-    await page.goto('/timetable/setup?tab=periods');
+    await page.goto('/timetable/setup');
     await financeBar(page);
     await page.getByRole('button', { name: 'Make A Copy' }).click();
     const copy = page.getByRole('dialog', { name: 'Make A Copy' });
@@ -73,6 +73,8 @@ test.describe('timetable setup', () => {
     await copy.getByRole('button', { name: 'Make Copy' }).click();
     await expectToast(page, /copy made/i);
 
+    // Giving the sets to classes happens in the School Week tab.
+    await page.getByRole('tab', { name: 'School Week' }).click();
     await page.getByRole('checkbox', { name: /^Choose / }).nth(0).check();
     await page.getByRole('checkbox', { name: /^Choose / }).nth(1).check();
     await chooseOption(page.getByRole('combobox', { name: 'Apply these Daily Periods' }), /^Junior/);
