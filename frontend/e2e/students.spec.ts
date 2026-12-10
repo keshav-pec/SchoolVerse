@@ -312,18 +312,34 @@ test.describe('lifecycle and parents', () => {
     await page.goto('/students/imports');
     await page.getByLabel('CSV file').setInputFiles(path.resolve(process.cwd(), '../backend/seed/students-sample.csv'));
     await page.getByRole('button', { name: /upload and match columns/i }).click();
-    await expect(page.getByText(/we matched \d+ of 13 columns by ourselves/i)).toBeVisible();
+    await expect(page.getByText(/we matched \d+ of 12 columns by ourselves/i)).toBeVisible();
     await page.getByRole('button', { name: /check the file/i }).click();
 
     const summary = page.getByTestId('import-summary');
     await expect(summary).toHaveText(/\d+ rows: \d+ ready, \d+ need attention/);
     await expect(page.getByTestId('issue-group').first()).toBeVisible();
+
+    // Every row can be read and searched, with all of the file's columns; a row can be left out and brought back (it is then checked again).
+    await page.getByRole('button', { name: 'Show all rows' }).click();
+    await page.getByLabel('Search rows').fill('Aadhya Verma');
+    const aadhyaRow = page.getByRole('listitem').filter({ hasText: 'Aadhya Verma' });
+    await expect(aadhyaRow).toHaveCount(1);
+    await aadhyaRow.getByText('All columns').click();
+    await expect(aadhyaRow.getByText('Student Name:')).toBeVisible();
+    await aadhyaRow.getByRole('button', { name: /leave out/i }).click();
+    await expect(aadhyaRow.getByText('Left out', { exact: true })).toBeVisible();
+    await aadhyaRow.getByRole('button', { name: /bring back/i }).click();
+    await expect(aadhyaRow.getByText('Ready', { exact: true })).toBeVisible();
+    await expect(summary).not.toHaveText(/left out/);
+
     const ready = Number((await summary.textContent())!.match(/(\d+) ready/)![1]);
     expect(ready).toBeGreaterThan(0);
     const importId = page.url().split('/students/imports/')[1]!;
 
+    // The last look shows the exact number and where the students go.
     await page.getByRole('button', { name: /import ready rows/i }).click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Import Rows' }).click();
+    await expect(page.getByTestId('import-preview')).toContainText(`Will be imported${ready}`);
+    await page.getByRole('alertdialog').getByRole('button', { name: new RegExp(`^Import ${ready} Students?$`) }).click();
     await expectToast(page, new RegExp(`${ready} imported`));
     await expect(page.getByRole('button', { name: /import ready rows/i })).toBeDisabled();
 

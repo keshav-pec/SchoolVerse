@@ -37,7 +37,7 @@ import { expectClassified } from './helpers';
 import { MASKED_DTO_ALLOWED_CLASSES } from '@shared';
 import { createFieldCrypto, mask, signFileToken, verifyFileToken } from '../src/platform/identity/crypto';
 import { csvCell, parseCsv, toCsv } from '../src/platform/identity/csv';
-import { classKey, parseGender, parseImportDate, parseRelationship, sectionKey, splitName, splitSubjects, suggestMapping } from '../src/modules/students/import-rules';
+import { classKey, parseGender, parseImportDate, parseRelationship, sectionKey, splitName, suggestMapping } from '../src/modules/students/import-rules';
 import { formatTcNumber, isFinalClass, pickSection, PROMOTION_REASON_TEXT, promotionReviewReasons, resolveNextClass } from '../src/modules/students/rules';
 import { simplePdf } from '../src/modules/students/tc.service';
 import { StudentChangeRequest, StudentCounter, StudentDocument, StudentExport, StudentImport, StudentImportRow, StudentTransferCertificate } from '../src/modules/students/records.models';
@@ -905,7 +905,6 @@ describe('student import rules (SPM-32)', () => {
   it('reads gender, relationship, subjects and full names', () => {
     expect([parseGender('M'), parseGender('female'), parseGender('Boy'), parseGender('x'), parseGender('')]).toEqual(['MALE', 'FEMALE', 'MALE', 'OTHER', null]);
     expect([parseRelationship('mother'), parseRelationship('', 'Father Name'), parseRelationship('', 'Guardian'), parseRelationship('Uncle')]).toEqual(['Mother', 'Father', 'Other', 'Uncle']);
-    expect(splitSubjects('Maths; Hindi, Physics | Art')).toEqual(['Maths', 'Hindi', 'Physics', 'Art']);
     expect(splitName('Riya')).toEqual({ first: 'Riya', middle: null, last: '' });
     expect(splitName('Riya Kaur')).toEqual({ first: 'Riya', middle: null, last: 'Kaur' });
     expect(splitName('Riya Preet  Kaur')).toEqual({ first: 'Riya', middle: 'Preet', last: 'Kaur' });

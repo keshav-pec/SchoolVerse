@@ -177,6 +177,7 @@ export const ERROR_CODES = {
   IMPORT_FILE_INVALID: { status: 422, message: 'This file could not be read. Upload a CSV file with a header row.' },
   IMPORT_NOT_READY: { status: 409, message: 'Check the file first. It has not been validated yet.' },
   IMPORT_MAPPING_INCOMPLETE: { status: 422, message: 'Match the required columns before checking the file.' },
+  IMPORT_PREVIEW_STALE: { status: 409, message: 'The rows changed since you reviewed them. Look at the numbers again, then import.' },
   EXPORT_TOO_LARGE: { status: 413, message: 'This export has too many rows. Narrow the filters and try again.' },
 
   // Buildings, floors and rooms (Module 5)

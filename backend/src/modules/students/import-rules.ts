@@ -24,7 +24,6 @@ const SYNONYMS: Record<ImportField, string[]> = {
   guardianPhone: ['father mobile', 'parent mobile', 'mobile', 'phone', 'parent phone', 'contact', 'guardian phone', 'mother mobile', 'father phone', 'contact no', 'mobile no', 'mobile number', 'phone number', 'parent contact'],
   guardianEmail: ['parent email', 'email', 'father email', 'guardian email', 'e mail', 'mother email', 'email id', 'parent email id'],
   guardianRelationship: ['relationship', 'relation', 'parent relation', 'relationship with student', 'parent guardian relationship', 'guardian relationship'],
-  subjects: ['subjects', 'electives', 'optional subjects', 'subject choice', 'subject choices', 'elective subjects'],
 };
 
 /** Suggests which file column fills which field, from common headers ("Student Name", "Admission No", "Class", "Section", "Father Mobile"). A column is used once. */
@@ -92,11 +91,6 @@ export function parseRelationship(value: string, headerHint = ''): RelationshipT
   if (hint.includes('father')) return 'Father';
   if (hint.includes('mother')) return 'Mother';
   return 'Other';
-}
-
-/** "Maths; Hindi, Physics" → ["Maths", "Hindi", "Physics"]. */
-export function splitSubjects(value: string): string[] {
-  return value.split(/[;,|]/).map((s) => s.trim()).filter(Boolean);
 }
 
 /** A full name in one cell: the first word is the first name, the last word the last name, anything between is the middle name. */

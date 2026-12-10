@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { BulkPromotionResultDTO, ImportCommitResultDTO, ImportDTO, ImportIssuesDTO, ImportRowListDTO, LocationTransferResultDTO, LocationTransferValidationDTO, PromotionReadinessDTO, ReadmissionResultDTO, RepeatResultDTO, SignedFileLinkDTO, StudentAdminProfileDTO, StudentAttentionDTO, StudentContextDTO, StudentDocumentsDTO, StudentHistoryDTO, StudentTransfersDTO, TransferCertificateDTO, WithdrawalDTO, BulkInvitationResultDTO, DocumentCompletenessDTO, ParentAccessDTO, ParentChildrenDTO, ParentStudentSummaryDTO, StudentChangeRequestDTO, StudentChangeRequestListDTO, StudentDocumentDTO, StudentExportResultDTO } from '@shared';
+import type { BulkPromotionResultDTO, ImportBulkFixResultDTO, ImportChoicesDTO, ImportCommitResultDTO, ImportDTO, ImportRowsChangedDTO, StudentImportPreviewDTO, ImportIssuesDTO, ImportRowListDTO, LocationTransferResultDTO, LocationTransferValidationDTO, PromotionReadinessDTO, ReadmissionResultDTO, RepeatResultDTO, SignedFileLinkDTO, StudentAdminProfileDTO, StudentAttentionDTO, StudentContextDTO, StudentDocumentsDTO, StudentHistoryDTO, StudentTransfersDTO, TransferCertificateDTO, WithdrawalDTO, BulkInvitationResultDTO, DocumentCompletenessDTO, ParentAccessDTO, ParentChildrenDTO, ParentStudentSummaryDTO, StudentChangeRequestDTO, StudentChangeRequestListDTO, StudentDocumentDTO, StudentExportResultDTO } from '@shared';
 import { addDays } from '../src/core/dates';
 import { ClassOffering } from '../src/modules/academic/offering.model';
 import { AcademicSession } from '../src/modules/academic/session.model';
@@ -375,7 +375,7 @@ describe('Exit, Transfer Certificate and readmission (Module 4, Part 3 · D)', (
 // ───────────────────────────────────────────────────────────── import
 
 describe('Importing existing students (Module 4, Part 3 · E)', () => {
-  const HEADER = 'Student Name,DOB,Admission No,Admission Date,Class,Section,Roll No,Father Name,Father Mobile,Father Email,Subjects';
+  const HEADER = 'Student Name,DOB,Admission No,Admission Date,Class,Section,Roll No,Father Name,Father Mobile,Father Email';
   const csvOf = (...rows: string[]) => [HEADER, ...rows].join('\n');
 
   async function importScene() {
@@ -392,22 +392,22 @@ describe('Importing existing students (Module 4, Part 3 · E)', () => {
   it('QA M1–M9: matches the columns, groups the problems, imports only the ready rows, and a retry never duplicates anyone', async () => {
     const { t, existing } = await importScene();
     const rows = [
-      /* 2 */ 'Aanya Roy,2012-02-01,GPS/2020/00201,2020-04-01,VIII,A,1,Ravi Roy,+91 98140 20001,ravi.roy.p3@greenfield.demo,',
-      /* 3 */ 'Bhavya Sen,2012-03-02,GPS/2020/00202,2020-04-01,Class 8,B,1,Amit Sen,+91 98140 20002,amit.sen.p3@greenfield.demo,',
-      /* 4 */ 'Chirag Das,2012-04-03,GPS/2020/00201,2020-04-01,VIII,A,2,Nitin Das,+91 98140 20003,nitin.das.p3@greenfield.demo,',
-      /* 5 */ `Dev Rao,2012-05-04,${existing.student.admissionNumber},2019-04-01,VIII,A,3,Sunil Rao,+91 98140 20004,sunil.rao.p3@greenfield.demo,`,
-      /* 6 */ 'Esha Nair,2012-06-05,GPS/2020/00205,2020-04-01,VIII,D,4,Vijay Nair,+91 98140 20005,vijay.nair.p3@greenfield.demo,',
-      /* 7 */ 'Farhan Ali,2012-07-06,GPS/2020/00206,2020-04-01,VIII,A,1,Imran Ali,+91 98140 20006,imran.ali.p3@greenfield.demo,',
-      /* 8 */ 'Gauri Menon,2012-08-07,GPS/2020/00207,2020-04-01,VIII,B,2,Deepak Menon,+91 98140 20007,deepak.menon.p3@greenfield.demo,Underwater Basket Weaving',
-      /* 9 */ 'Hari Om,2012-09-08,GPS/2020/00208,2020-04-01,XII,A,5,Om Prakash,+91 98140 20008,om.prakash.p3@greenfield.demo,',
-      /* 10 */ 'Isha Gupta,2012-13-45,GPS/2020/00209,2020-04-01,VIII,C,6,Ravi Gupta,+91 98140 20009,ravi.gupta.p3@greenfield.demo,',
-      /* 11 */ 'Jai Roy,2013-01-09,GPS/2020/00210,2020-04-01,VIII,C,7,Meena Roy,+91 98140 55555,meena.roy.p3@greenfield.demo,',
-      /* 12 */ 'Kiran Bose,2013-02-10,GPS/2020/00211,2020-04-01,VIII,C,8,Anil Bose,+91 98140 20011,anil.bose.p3@greenfield.demo,',
+      /* 2 */ 'Aanya Roy,2012-02-01,GPS/2020/00201,2020-04-01,VIII,A,1,Ravi Roy,+91 98140 20001,ravi.roy.p3@greenfield.demo',
+      /* 3 */ 'Bhavya Sen,2012-03-02,GPS/2020/00202,2020-04-01,Class 8,B,1,Amit Sen,+91 98140 20002,amit.sen.p3@greenfield.demo',
+      /* 4 */ 'Chirag Das,2012-04-03,GPS/2020/00201,2020-04-01,VIII,A,2,Nitin Das,+91 98140 20003,nitin.das.p3@greenfield.demo',
+      /* 5 */ `Dev Rao,2012-05-04,${existing.student.admissionNumber},2019-04-01,VIII,A,3,Sunil Rao,+91 98140 20004,sunil.rao.p3@greenfield.demo`,
+      /* 6 */ 'Esha Nair,2012-06-05,GPS/2020/00205,2020-04-01,VIII,D,4,Vijay Nair,+91 98140 20005,vijay.nair.p3@greenfield.demo',
+      /* 7 */ 'Farhan Ali,2012-07-06,GPS/2020/00206,2020-04-01,VIII,A,1,Imran Ali,+91 98140 20006,imran.ali.p3@greenfield.demo',
+      /* 8 */ 'Gauri Menon,2012-08-07,GPS/2020/00207,2020-04-01,VIII,B,2,,+91 98140 20007,deepak.menon.p3@greenfield.demo',
+      /* 9 */ 'Hari Om,2012-09-08,GPS/2020/00208,2020-04-01,XII,A,5,Om Prakash,+91 98140 20008,om.prakash.p3@greenfield.demo',
+      /* 10 */ 'Isha Gupta,2012-13-45,GPS/2020/00209,2020-04-01,VIII,C,6,Ravi Gupta,+91 98140 20009,ravi.gupta.p3@greenfield.demo',
+      /* 11 */ 'Jai Roy,2013-01-09,GPS/2020/00210,2020-04-01,VIII,C,7,Meena Roy,+91 98140 55555,meena.roy.p3@greenfield.demo',
+      /* 12 */ 'Kiran Bose,2013-02-10,GPS/2020/00211,2020-04-01,VIII,C,8,Anil Bose,+91 98140 20011,anil.bose.p3@greenfield.demo',
     ];
     const created = (await upload(t, csvOf(...rows)).expect(201)).body.data as ImportDTO;
     // M1: every column was matched from its heading.
     expect(created).toMatchObject({ status: 'MAPPED', mode: 'EXISTING_STUDENTS', missingRequired: [] });
-    expect(created.mapping).toMatchObject({ studentName: 'Student Name', dateOfBirth: 'DOB', admissionNumber: 'Admission No', className: 'Class', sectionName: 'Section', rollNumber: 'Roll No', guardianName: 'Father Name', guardianPhone: 'Father Mobile', guardianEmail: 'Father Email', subjects: 'Subjects' });
+    expect(created.mapping).toMatchObject({ studentName: 'Student Name', dateOfBirth: 'DOB', admissionNumber: 'Admission No', className: 'Class', sectionName: 'Section', rollNumber: 'Roll No', guardianName: 'Father Name', guardianPhone: 'Father Mobile', guardianEmail: 'Father Email' });
     expect(created.summary.total).toBe(rows.length);
 
     const checked = await post<ImportDTO>(t.agent, `/students/imports/${created.importId}/validate`);
@@ -422,7 +422,7 @@ describe('Importing existing students (Module 4, Part 3 · E)', () => {
     expect(group('ADMISSION_NUMBER_TAKEN')).toMatchObject({ count: 1, rowNumbers: [5] }); // M2 (in the school)
     expect(group('SECTION_CLASS_MISMATCH')).toMatchObject({ rowNumbers: [6] }); // M3: section D belongs to Class IX, not VIII
     expect(group('ROLL_NUMBER_CLASH')).toMatchObject({ rowNumbers: [7] }); // M5: row 7 takes roll 1 in VIII-A, which row 2 already has
-    expect(group('INVALID_SUBJECT_CHOICE')).toMatchObject({ rowNumbers: [8] }); // M6
+    expect(group('GUARDIAN_PROBLEM')).toMatchObject({ rowNumbers: [8] }); // M6: no parent name
     expect(group('CLASS_NOT_OFFERED')).toMatchObject({ rowNumbers: [9] });
     expect(group('INVALID_DATE')).toMatchObject({ rowNumbers: [10] });
     expect(group('PARENT_FOUND')).toMatchObject({ level: 'INFO', rowNumbers: [11] }); // M4: the parent is reused
@@ -471,6 +471,86 @@ describe('Importing existing students (Module 4, Part 3 · E)', () => {
     expect(rechecked.summary.ready).toBe(1);
     expect(await post<ImportCommitResultDTO>(t.agent, `/students/imports/${created.importId}/commit`)).toMatchObject({ imported: 1 });
     expect((await get<{ items: { rollNumber: string }[] }>(t.agent, '/students?q=Farhan')).items[0]!.rollNumber).toBe('9');
+  }, 60_000);
+
+  it('BI-1–BI-9: the whole file can be searched and fixed, repeated values changed once, "different student" accepted, rows left out and brought back, and the confirmed number is checked', async () => {
+    const { t } = await importScene();
+    const head = 'Student Name,DOB,Class,Section,Father Name,Father Mobile';
+    const base = `/students/imports`;
+    const created = (await upload(t, [head,
+      /* 2 */ 'Aanya Roy,2012-02-01,Class Eight,A,Ravi Roy,+91 98140 31001',
+      /* 3 */ 'Bhavya Sen,2012-03-02,Class Eight,B,Amit Sen,+91 98140 31002',
+      /* 4 */ 'Chirag Das,2012-04-03,VIII,A,Nitin Das,+91 98140 31003',
+      /* 5 */ 'Chirag Das,2012-04-03,VIII,A,Other Das,+91 98140 31004',
+      /* 6 */ 'Dev Rao,2012-05-04,VIII,A,,+91 98140 31005',
+    ].join('\n'), 'NEW_ADMISSIONS').expect(201)).body.data as ImportDTO;
+    const id = created.importId;
+    const checked = await post<ImportDTO>(t.agent, `${base}/${id}/validate`);
+    expect(checked.summary).toMatchObject({ total: 5, ready: 1, needsAttention: 4, excluded: 0 });
+
+    // BI-1: every row and every file column can be read, and searched, not only the problem rows.
+    const all = await get<ImportRowListDTO>(t.agent, `${base}/${id}/rows?status=ALL`);
+    expect(all.total).toBe(5);
+    expect(all.items[0]!.source).toMatchObject({ 'Student Name': 'Aanya Roy', DOB: '2012-02-01', Class: 'Class Eight', Section: 'A', 'Father Name': 'Ravi Roy', 'Father Mobile': '+91 98140 31001' });
+    expect((await get<ImportRowListDTO>(t.agent, `${base}/${id}/rows?status=ALL&search=bhavya`)).items.map((r) => r.rowNumber)).toEqual([3]);
+    expect((await get<ImportRowListDTO>(t.agent, `${base}/${id}/rows?status=ALL&search=VIII`)).total).toBe(3);
+
+    // BI-2: one repeated bad value is shown with its count, and changed once for every row. The rows are then checked again, not assumed ready.
+    const issues = await get<ImportIssuesDTO>(t.agent, `${base}/${id}/issues`);
+    expect(issues.groups.find((g) => g.code === 'CLASS_NOT_OFFERED')!.values).toEqual([{ field: 'className', value: 'Class Eight', count: 2 }]);
+    expect(issues.groups.find((g) => g.code === 'POSSIBLE_DUPLICATE_STUDENT')).toMatchObject({ ignorable: true, rowNumbers: [5] });
+    const choices = await get<ImportChoicesDTO>(t.agent, `${base}/${id}/choices`);
+    const eight = choices.classes.find((c) => c.code === '8')!;
+    expect(eight.sections).toEqual(expect.arrayContaining(['A', 'B']));
+    expectError(await t.agent.post(`${API}${base}/${id}/bulk-fix`).send({ field: 'studentName', from: 'Dev Rao', to: 'X' }), 400, 'VALIDATION_FAILED');
+    expect(await post<ImportBulkFixResultDTO>(t.agent, `${base}/${id}/bulk-fix`, { field: 'className', from: 'Class Eight', to: eight.name })).toEqual({ matched: 2, changed: 2 });
+    expect((await post<ImportDTO>(t.agent, `${base}/${id}/validate`)).summary).toMatchObject({ ready: 3, needsAttention: 2 }); // rows 2, 3, 4 ready; 5 (maybe the same child) and 6 (no parent) not
+
+    // BI-3: "different student" is accepted only for a possible duplicate, and it is audited. A row with no such problem cannot be accepted.
+    const row = async (n: number) => (await get<ImportRowListDTO>(t.agent, `${base}/${id}/rows?status=ALL`)).items.find((r) => r.rowNumber === n)!;
+    expect(await post<ImportRowsChangedDTO>(t.agent, `${base}/${id}/rows/acknowledge`, { rowIds: [(await row(6)).rowId] })).toEqual({ changed: 0 });
+    expect(await post<ImportRowsChangedDTO>(t.agent, `${base}/${id}/rows/acknowledge`, { rowIds: [(await row(5)).rowId] })).toEqual({ changed: 1 });
+    const accepted = await post<ImportDTO>(t.agent, `${base}/${id}/validate`);
+    expect(accepted.summary).toMatchObject({ ready: 4, needsAttention: 1 });
+    expect((await row(5)).issues).toEqual([expect.objectContaining({ code: 'POSSIBLE_DUPLICATE_STUDENT', level: 'WARNING' })]);
+    expect(await AuditEvent.countDocuments({ tenantId: t.tenantId, entityId: id, action: 'import.warning_accepted' })).toBe(1);
+    // A blocking problem can never be accepted this way, and the correction audit holds field names, not values.
+    expect(await AuditEvent.findOne({ tenantId: t.tenantId, entityId: id, action: 'import.value_changed' }).lean()).toMatchObject({ metadata: { field: 'className', rows: 2 } });
+
+    // BI-4: rows can be left out and brought back. A left-out row is kept, is never imported, and comes back only as "to be checked".
+    expect(await post<ImportRowsChangedDTO>(t.agent, `${base}/${id}/rows/exclude`, { allWithErrors: true })).toEqual({ changed: 1 });
+    expect((await post<ImportDTO>(t.agent, `${base}/${id}/validate`)).summary).toMatchObject({ ready: 4, needsAttention: 0, excluded: 1 });
+    expect((await get<ImportIssuesDTO>(t.agent, `${base}/${id}/issues`)).groups.some((g) => g.code === 'GUARDIAN_PROBLEM')).toBe(false);
+    const devId = (await row(6)).rowId;
+    expect(await post<ImportRowsChangedDTO>(t.agent, `${base}/${id}/rows/restore`, { rowIds: [devId] })).toEqual({ changed: 1 });
+    expect((await row(6)).status).toBe('NEEDS_ATTENTION');
+    expect((await post<ImportDTO>(t.agent, `${base}/${id}/validate`)).summary).toMatchObject({ ready: 4, needsAttention: 1, excluded: 0 });
+    expect(await post<ImportRowsChangedDTO>(t.agent, `${base}/${id}/rows/exclude`, { rowIds: [devId] })).toEqual({ changed: 1 });
+    // Fixing a left-out row does not bring it back on its own.
+    await t.agent.patch(`${API}${base}/${id}/rows/${devId}`).send({ values: { guardianName: 'Sunil Rao' } }).expect(200);
+    expect((await row(6)).status).toBe('EXCLUDED');
+
+    // BI-5: the final preview adds up and names the destination.
+    const preview = await get<StudentImportPreviewDTO>(t.agent, `${base}/${id}/preview`);
+    expect(preview).toMatchObject({ total: 5, eligible: 4, excluded: 1, needsAttention: 0, imported: 0, correctedRows: 2, acceptedWarnings: 1 });
+    expect(preview.distribution).toEqual([{ className: eight.name, count: 4 }]);
+    expect(preview.destination.locationName.length).toBeGreaterThan(0);
+
+    // BI-6: confirming a different number than the one reviewed imports nobody; the right number imports exactly those rows.
+    const before = await Student.countDocuments({ tenantId: t.tenantId });
+    expectError(await t.agent.post(`${API}${base}/${id}/commit`).send({ expectedCount: 3 }), 409, 'IMPORT_PREVIEW_STALE');
+    expect(await Student.countDocuments({ tenantId: t.tenantId })).toBe(before);
+    expect(await post<ImportCommitResultDTO>(t.agent, `${base}/${id}/commit`, { expectedCount: 4 })).toMatchObject({ imported: 4, failed: 0 });
+    expect(await Student.countDocuments({ tenantId: t.tenantId })).toBe(before + 4);
+    expect((await get<ImportRowListDTO>(t.agent, `${base}/${id}/rows?status=EXCLUDED`)).total).toBe(1);
+
+    // BI-7: the report names every row's result and the new student, and holds no formula.
+    const report = await t.agent.get(`${API}${base}/${id}/report.csv`).expect(200);
+    expect(report.text).toContain('Row,Student name,Class,Section,Admission number,Result,Student ID,Notes');
+    expect(report.text.match(/,Imported,/g)).toHaveLength(4);
+    expect(report.text).toMatch(/Dev Rao,.*,Left out,/);
+    // Importing again creates nobody twice.
+    expect(await post<ImportCommitResultDTO>(t.agent, `${base}/${id}/commit`, { expectedCount: 0 })).toMatchObject({ imported: 0 });
   }, 60_000);
 
   it('columns that are not recognised are matched by hand; the file is checked first; and the file itself is checked', async () => {

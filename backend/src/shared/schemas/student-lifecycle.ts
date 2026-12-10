@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   DUES_STATUSES,
+  IMPORT_BULK_FIELDS,
   IMPORT_FIELDS,
   IMPORT_MODES,
   IMPORT_ROW_STATUSES,
@@ -227,10 +228,29 @@ export const fixImportRowSchema = z
   .strict();
 export type FixImportRowData = z.output<typeof fixImportRowSchema>;
 
+/** No `status` lists the rows that need attention; `ALL` lists every row of the file. `search` looks in every cell. */
 export const importRowsQuerySchema = paginationQuerySchema.extend({
-  status: z.enum(IMPORT_ROW_STATUSES).optional(),
+  status: z.enum([...IMPORT_ROW_STATUSES, 'ALL']).optional(),
+  search: z.string().trim().max(100).optional(),
 });
 export type ImportRowsQuery = z.output<typeof importRowsQuerySchema>;
+
+/** Rows to leave out, bring back, or mark as "different student". `allWithErrors` (leave out only) takes every row that has a must-fix problem. */
+export const importRowIdsSchema = z.object({ rowIds: z.array(uuidSchema).min(1).max(500) }).strict();
+export type ImportRowIdsData = z.output<typeof importRowIdsSchema>;
+
+export const excludeImportRowsSchema = z.union([importRowIdsSchema, z.object({ allWithErrors: z.literal(true) }).strict()]);
+export type ExcludeImportRowsData = z.output<typeof excludeImportRowsSchema>;
+
+/** Change one repeated value in one field for every row that has it. `dryRun` only counts. */
+export const bulkFixImportSchema = z
+  .object({ field: z.enum(IMPORT_BULK_FIELDS), from: z.string().trim().max(200), to: z.string().trim().min(1, 'Choose the new value.').max(200), dryRun: z.boolean().default(false) })
+  .strict();
+export type BulkFixImportData = z.output<typeof bulkFixImportSchema>;
+
+/** The number of ready rows the person saw. If it has changed, nothing is imported. */
+export const commitImportSchema = z.object({ expectedCount: z.number().int().min(0).optional() }).strict();
+export type CommitImportData = z.output<typeof commitImportSchema>;
 
 // ───────────────────────────────────────────────────────────── export and context
 

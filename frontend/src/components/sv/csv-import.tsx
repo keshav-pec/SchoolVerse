@@ -188,6 +188,8 @@ export interface IssueGroup {
   count: number;
   fix: ReactNode;
   badge: ReactNode;
+  /** Extra controls under the problem, such as “change this value for every row”. */
+  extra?: ReactNode;
 }
 
 /** “Problems by kind”: one line per kind of problem, with how to fix it. */
@@ -218,6 +220,7 @@ export function IssueGroupsCard({ groups, query, action }: { groups: IssueGroup[
                 </span>
               </p>
               <p className="text-[13px] text-muted">Fix: {g.fix}</p>
+              {g.extra}
             </li>
           ))}
         </ul>
@@ -242,8 +245,8 @@ export function useImportRowFilter() {
   };
 }
 
-export type ImportRowStatus = 'READY' | 'IMPORTED' | 'NEEDS_ATTENTION' | 'SKIPPED';
-const ROW_BADGE = { READY: ['success', 'Ready'], IMPORTED: ['success', 'Imported'], NEEDS_ATTENTION: ['warning', 'Needs attention'], SKIPPED: ['neutral', 'Skipped'] } as const;
+export type ImportRowStatus = 'READY' | 'IMPORTED' | 'NEEDS_ATTENTION' | 'SKIPPED' | 'EXCLUDED';
+const ROW_BADGE = { READY: ['success', 'Ready'], IMPORTED: ['success', 'Imported'], NEEDS_ATTENTION: ['warning', 'Needs attention'], SKIPPED: ['neutral', 'Skipped'], EXCLUDED: ['neutral', 'Left out'] } as const;
 
 export interface ImportRowLine {
   rowId: string;
@@ -254,6 +257,10 @@ export interface ImportRowLine {
   /** Where the imported record opens, once there is one. */
   link?: { to: string; label: string } | null;
   issues: { title: string; fix: string; strong: boolean }[];
+  /** Buttons for this row (fix, leave out…). */
+  actions?: ReactNode;
+  /** Every cell of the file's row by column heading; shown under “All columns”. */
+  source?: Record<string, string>;
 }
 
 /** The rows of the file: only the ones that need attention, or all of them, a page at a time. */
@@ -261,9 +268,12 @@ export function ImportRowsCard({
   filter,
   query,
   data,
+  toolbar,
 }: {
   filter: ReturnType<typeof useImportRowFilter>;
   query: QueryState;
+  /** Shown beside the title, for example a search box. */
+  toolbar?: ReactNode;
   data?: { items: ImportRowLine[]; total: number; pageSize: number };
 }) {
   const { allRows, page, setPage, toggle } = filter;
@@ -273,6 +283,7 @@ export function ImportRowsCard({
     <Card className="p-0" aria-label="Rows">
       <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
         <h2 className="flex-1 text-base font-bold">{allRows ? 'All rows' : 'Rows that need attention'}</h2>
+        {toolbar}
         <Button variant="ghost" size="sm" onClick={toggle}>
           {allRows ? 'Show only problem rows' : 'Show all rows'}
         </Button>
@@ -301,6 +312,7 @@ export function ImportRowsCard({
                       </Link>
                     )}
                   </p>
+                  {r.actions && <div className="mt-1.5 flex flex-wrap gap-2">{r.actions}</div>}
                   {r.issues.length > 0 && (
                     <ul className="mt-1 space-y-0.5 text-[13px] text-muted">
                       {r.issues.map((i, ix) => (
@@ -309,6 +321,19 @@ export function ImportRowsCard({
                         </li>
                       ))}
                     </ul>
+                  )}
+                  {r.source && (
+                    <details className="mt-1.5 text-[13px]">
+                      <summary className="cursor-pointer font-semibold text-brand">All columns</summary>
+                      <dl className="mt-1 grid gap-x-4 gap-y-0.5 sm:grid-cols-2">
+                        {Object.entries(r.source).map(([heading, cell]) => (
+                          <div key={heading} className="flex gap-2">
+                            <dt className="shrink-0 text-muted">{heading}:</dt>
+                            <dd className="min-w-0 break-words">{cell || '—'}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </details>
                   )}
                 </li>
               );

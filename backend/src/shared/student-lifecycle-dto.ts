@@ -306,6 +306,8 @@ export interface ImportIssueDTO {
   field: ImportField | null;
   message: string;
   suggestedFix: string;
+  /** A must-fix problem the person may decide is fine ("different student"). */
+  ignorable?: boolean;
 }
 
 export interface ImportRowDTO {
@@ -314,6 +316,8 @@ export interface ImportRowDTO {
   status: ImportRowStatus;
   /** What the row will use, by field (the file's values with any fixes made here). */
   values: Partial<Record<ImportField, string>>;
+  /** Every cell of the file's row, by column header, exactly as uploaded. */
+  source: Record<string, string>;
   issues: ImportIssueDTO[];
   studentId: string | null;
 }
@@ -324,6 +328,7 @@ export interface ImportSummaryDTO {
   needsAttention: number;
   imported: number;
   skipped: number;
+  excluded: number;
   /** "1,000 rows: 965 ready, 35 need attention" */
   message: string;
 }
@@ -351,6 +356,10 @@ export interface ImportIssueGroupDTO {
   suggestedFix: string;
   count: number;
   rowNumbers: number[];
+  /** Must-fix problems the person can accept for a row ("different student"). */
+  ignorable: boolean;
+  /** The values behind this problem, with how many rows have each. Only for fields that can be changed in bulk. */
+  values: { field: ImportField; value: string; count: number }[];
 }
 
 export interface ImportIssuesDTO {
@@ -366,6 +375,35 @@ export interface ImportCommitResultDTO {
 }
 
 export type ImportRowListDTO = PaginatedDTO<ImportRowDTO>;
+
+export interface ImportChoicesDTO {
+  /** The classes this campus teaches in the session, with the sections each one has. */
+  classes: { name: string; code: string; sections: string[] }[];
+}
+
+export interface ImportBulkFixResultDTO {
+  /** Rows that have the value. */
+  matched: number;
+  /** Rows changed (0 for a dry run). */
+  changed: number;
+}
+
+export interface ImportRowsChangedDTO {
+  changed: number;
+}
+
+export interface StudentImportPreviewDTO {
+  total: number;
+  /** Ready rows: the ones that will be imported. */
+  eligible: number;
+  excluded: number;
+  needsAttention: number;
+  imported: number;
+  correctedRows: number;
+  acceptedWarnings: number;
+  destination: { locationName: string; sessionName: string };
+  distribution: { className: string; count: number }[];
+}
 
 // ───────────────────────────────────────────────────────────── export and context
 

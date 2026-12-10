@@ -293,6 +293,7 @@ export const DATA_CLASSIFICATION = {
     fixes: 'RESTRICTED',
     status: 'INTERNAL',
     issues: 'INTERNAL',
+    acknowledged: 'INTERNAL',
     studentId: 'INTERNAL',
     idempotencyKey: 'INTERNAL',
   },

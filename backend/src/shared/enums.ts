@@ -836,7 +836,8 @@ export type DuesStatus = (typeof DUES_STATUSES)[number];
 export const IMPORT_MODES = ['EXISTING_STUDENTS', 'NEW_ADMISSIONS'] as const;
 export type ImportMode = (typeof IMPORT_MODES)[number];
 
-export const IMPORT_ROW_STATUSES = ['READY', 'NEEDS_ATTENTION', 'IMPORTED', 'SKIPPED'] as const;
+/** `EXCLUDED`: left out on purpose. It is kept (and can be restored) but never imported. */
+export const IMPORT_ROW_STATUSES = ['READY', 'NEEDS_ATTENTION', 'IMPORTED', 'SKIPPED', 'EXCLUDED'] as const;
 export type ImportRowStatus = (typeof IMPORT_ROW_STATUSES)[number];
 
 export const IMPORT_STATUSES = ['UPLOADED', 'MAPPED', 'VALIDATED', 'COMMITTED'] as const;
@@ -856,7 +857,6 @@ export const IMPORT_FIELDS = [
   'guardianPhone',
   'guardianEmail',
   'guardianRelationship',
-  'subjects',
 ] as const;
 export type ImportField = (typeof IMPORT_FIELDS)[number];
 
@@ -873,7 +873,6 @@ export const IMPORT_FIELD_LABELS: Record<ImportField, string> = {
   guardianPhone: 'Parent phone',
   guardianEmail: 'Parent email',
   guardianRelationship: 'Relationship',
-  subjects: 'Subjects',
 };
 
 export const IMPORT_REQUIRED_FIELDS: readonly ImportField[] = ['studentName', 'className'];
@@ -893,7 +892,6 @@ export const IMPORT_ISSUE_CODES = [
   'GUARDIAN_PROBLEM',
   'SECTION_FULL',
   'ROLL_NUMBER_CLASH',
-  'INVALID_SUBJECT_CHOICE',
   'NO_ACTIVE_SESSION',
 ] as const;
 export type ImportIssueCode = (typeof IMPORT_ISSUE_CODES)[number];
@@ -901,6 +899,9 @@ export type ImportIssueCode = (typeof IMPORT_ISSUE_CODES)[number];
 /** `ERROR` stops a row. `WARNING` and `INFO` are shown but the row can still be imported. */
 export const IMPORT_ISSUE_LEVELS = ['ERROR', 'WARNING', 'INFO'] as const;
 export type ImportIssueLevel = (typeof IMPORT_ISSUE_LEVELS)[number];
+
+/** Fields whose repeated value can be changed for many rows at once ("Class V" → "Class 5"). Names and contacts are never bulk-set. */
+export const IMPORT_BULK_FIELDS = ['className', 'sectionName', 'gender', 'guardianRelationship', 'admissionDate'] as const satisfies readonly ImportField[];
 
 export const IMPORT_MAX_BYTES = 2 * 1024 * 1024;
 export const IMPORT_MAX_ROWS = 2000;

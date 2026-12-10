@@ -229,6 +229,8 @@ export interface StudentImportRowDoc extends BaseDoc {
   fixes: Partial<Record<ImportField, string>>;
   status: ImportRowStatus;
   issues: ImportIssueDTO[];
+  /** Problems the person accepted ("different student"), each tied to the value it was accepted for, so a changed value asks again. */
+  acknowledged: string[];
   studentId: string | null;
   /** File hash + row number + admission number. Set once the row has been imported, so a retry skips it. */
   idempotencyKey: string | null;
@@ -244,6 +246,7 @@ const importRowSchema = new Schema<StudentImportRowDoc>(
     fixes: { type: Schema.Types.Mixed, default: {} },
     status: { type: String, enum: IMPORT_ROW_STATUSES, default: 'NEEDS_ATTENTION', required: true },
     issues: { type: Schema.Types.Mixed, default: [] },
+    acknowledged: { type: [String], default: [] },
     studentId: { type: String, default: null },
     idempotencyKey: { type: String, default: null },
   },

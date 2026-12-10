@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Route, Routes } from 'react-router';
-import type { StudentAttentionDTO, StudentSubjectsDTO, AcademicSessionDTO, ImportDTO, MasterLocationDTO, ParentAccessDTO, PromotionReadinessDTO, PromotionRowDTO, TransferCertificateDTO } from '@shared';
+import type { StudentAttentionDTO, StudentSubjectsDTO, AcademicSessionDTO, ImportDTO, ImportRowDTO, MasterLocationDTO, ParentAccessDTO, PromotionReadinessDTO, PromotionRowDTO, TransferCertificateDTO } from '@shared';
 import { RequireStudentAdmin } from '@/routes/guards';
 import { academicSession, CLASS_OFFERING_ID, classOffering, directoryRow, ENROLLMENT_ID, enrollmentDto, guardianLink, LOCATION_ID, masterLocation, SECTION_A_ID, SECTION_B_ID, SESSION_ID, STUDENT_ID, studentProfile } from '@/test/fixtures';
 import { API, Ready, mockApi, pickOption, renderWithApp, type MockResponse, type Handler } from '@/test/utils';
@@ -664,7 +664,7 @@ describe('Promotion workspace (Module 4, Part 4)', () => {
 
 // ───────────────────────────────────────────────────────────── import
 
-const summary = { total: 1000, ready: 965, needsAttention: 35, imported: 0, skipped: 0, message: '1,000 rows: 965 ready, 35 need attention' };
+const summary = { total: 1000, ready: 965, needsAttention: 35, imported: 0, skipped: 0, excluded: 0, message: '1,000 rows: 965 ready, 35 need attention' };
 const importDto = (overrides: Partial<ImportDTO>): ImportDTO => ({
   importId: 'imp1',
   fileName: 'students.csv',
@@ -694,8 +694,8 @@ describe('Import review (Module 4, Part 4)', () => {
         data: {
           summary,
           groups: [
-            { code: 'DUPLICATE_ADMISSION_NUMBER_IN_FILE', level: 'ERROR', title: 'Same admission number twice in the file', suggestedFix: 'Give each student their own number.', count: 20, rowNumbers: [4, 9] },
-            { code: 'PARENT_FOUND', level: 'INFO', title: 'Parent already in the school', suggestedFix: 'Nothing to do. The parent is reused.', count: 12, rowNumbers: [3] },
+            { code: 'DUPLICATE_ADMISSION_NUMBER_IN_FILE', level: 'ERROR', title: 'Same admission number twice in the file', suggestedFix: 'Give each student their own number.', count: 20, rowNumbers: [4, 9], ignorable: false, values: [] },
+            { code: 'PARENT_FOUND', level: 'INFO', title: 'Parent already in the school', suggestedFix: 'Nothing to do. The parent is reused.', count: 12, rowNumbers: [3], ignorable: false, values: [] },
           ],
         },
       },
@@ -707,7 +707,7 @@ describe('Import review (Module 4, Part 4)', () => {
       </Routes>,
       { route: '/students/imports/imp1' },
     );
-    expect(await screen.findByText(/we matched 3 of 13 columns by ourselves/i)).toBeInTheDocument();
+    expect(await screen.findByText(/we matched 3 of 12 columns by ourselves/i)).toBeInTheDocument();
     // Only the unmatched columns get a picker.
     expect(screen.queryByLabelText('File column for Student name')).not.toBeInTheDocument();
     const user = userEvent.setup();
@@ -721,6 +721,114 @@ describe('Import review (Module 4, Part 4)', () => {
     expect(screen.getByRole('link', { name: /download error report/i })).toHaveAttribute('href', '/api/v1/students/imports/imp1/issues.csv');
     expect(api.callsTo('/map', 'POST')[0]!.body).toMatchObject({ mapping: { studentName: 'Student Name', guardianPhone: 'Mobile' } });
     expect(screen.getByRole('button', { name: /import ready rows/i })).toBeEnabled();
+  });
+});
+
+describe('Import review tools (bulk student import)', () => {
+  const row = (rowNumber: number, overrides: Partial<ImportRowDTO> = {}): ImportRowDTO => ({
+    rowId: `r${rowNumber}`,
+    rowNumber,
+    status: 'NEEDS_ATTENTION',
+    values: { studentName: 'Chirag Das', className: 'Class Eight', sectionName: 'A' },
+    source: { 'Student Name': 'Chirag Das', Class: 'Class Eight', Section: 'A' },
+    issues: [],
+    ...overrides,
+    studentId: null,
+  });
+  const setup = () => {
+    const review = importDto({ status: 'VALIDATED', summary: { ...summary, total: 3, ready: 1, needsAttention: 2, excluded: 1, message: '3 rows: 1 ready, 2 need attention, 1 left out' } });
+    const api = mockApi('SCHOOL_ADMIN', {
+      [`GET ${API}/students/imports/imp1`]: { data: review },
+      [`POST ${API}/students/imports/imp1/validate`]: { data: review },
+      [`GET ${API}/students/imports/imp1/issues`]: {
+        data: {
+          summary: review.summary,
+          groups: [
+            { code: 'CLASS_NOT_OFFERED', level: 'ERROR', title: 'Class is not offered at this campus', suggestedFix: 'Choose a class that this campus teaches.', count: 2, rowNumbers: [2, 3], ignorable: false, values: [{ field: 'className', value: 'Class Eight', count: 2 }] },
+          ],
+        },
+      },
+      [`GET ${API}/students/imports/imp1/choices`]: { data: { classes: [{ name: 'Class 8', code: '8', sections: ['A', 'B'] }] } },
+      [`GET ${API}/students/imports/imp1/rows`]: {
+        data: {
+          items: [
+            row(5, { issues: [{ code: 'POSSIBLE_DUPLICATE_STUDENT', level: 'ERROR', field: 'studentName', message: 'Same name and date of birth as row 4.', suggestedFix: 'Check.', ignorable: true }] }),
+            row(6, { status: 'EXCLUDED' }),
+          ],
+          page: 1,
+          pageSize: 25,
+          total: 2,
+        },
+      },
+      [`POST ${API}/students/imports/imp1/bulk-fix`]: { data: { matched: 2, changed: 2 } },
+      [`POST ${API}/students/imports/imp1/rows/acknowledge`]: { data: { changed: 1 } },
+      [`POST ${API}/students/imports/imp1/rows/exclude`]: { data: { changed: 1 } },
+      [`POST ${API}/students/imports/imp1/rows/restore`]: { data: { changed: 1 } },
+      [`PATCH ${API}/students/imports/imp1/rows/r5`]: { data: row(5) },
+      [`GET ${API}/students/imports/imp1/preview`]: {
+        data: { total: 3, eligible: 1, excluded: 1, needsAttention: 1, imported: 0, correctedRows: 1, acceptedWarnings: 0, destination: { locationName: 'Main Campus', sessionName: '2026–27' }, distribution: [{ className: 'Class 8', count: 1 }] },
+      },
+      [`POST ${API}/students/imports/imp1/commit`]: { data: { imported: 1, skipped: 0, failed: 0, summary: review.summary } },
+    });
+    renderWithApp(
+      <Routes>
+        <Route path="/students/imports/:importId" element={<ImportPage />} />
+      </Routes>,
+      { route: '/students/imports/imp1' },
+    );
+    return api;
+  };
+
+  it('BI-UI-1: changes one repeated wrong value for every row at once, after asking with the row count', async () => {
+    const api = setup();
+    const user = userEvent.setup();
+    await pickOption(user, await screen.findByLabelText('New class for “Class Eight”'), /^Class 8/);
+    await user.click(screen.getByRole('button', { name: 'Change All' }));
+    expect(await screen.findByText(/change 2 rows\?/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Change Rows' }));
+    await waitFor(() => expect(api.callsTo('/bulk-fix', 'POST')).toHaveLength(1));
+    expect(api.callsTo('/bulk-fix', 'POST')[0]!.body).toEqual({ field: 'className', from: 'Class Eight', to: 'Class 8' });
+    // The file is checked again straight after.
+    await waitFor(() => expect(api.callsTo('/validate', 'POST').length).toBeGreaterThan(0));
+  });
+
+  it('BI-UI-2: each row can be read in full, fixed, accepted as a different student, left out and brought back', async () => {
+    const api = setup();
+    const user = userEvent.setup();
+    expect(await screen.findAllByText('All columns')).toHaveLength(2);
+    expect(screen.getByText('Left out')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Different Student' }));
+    await waitFor(() => expect(api.callsTo('/rows/acknowledge', 'POST')[0]?.body).toEqual({ rowIds: ['r5'] }));
+    await user.click(screen.getByRole('button', { name: /leave out$/i }));
+    await waitFor(() => expect(api.callsTo('/rows/exclude', 'POST')[0]?.body).toEqual({ rowIds: ['r5'] }));
+    await user.click(screen.getByRole('button', { name: /bring back/i }));
+    await waitFor(() => expect(api.callsTo('/rows/restore', 'POST')[0]?.body).toEqual({ rowIds: ['r6'] }));
+
+    // Fix Row sends only what changed.
+    await user.click(screen.getAllByRole('button', { name: 'Fix Row' })[0]!);
+    const name = await screen.findByLabelText(/^student name\*?$/i);
+    await user.clear(name);
+    await user.type(name, 'Chirag Das Junior');
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(api.callsTo('/rows/r5', 'PATCH')[0]?.body).toEqual({ values: { studentName: 'Chirag Das Junior' } }));
+  });
+
+  it('BI-UI-3: leaving out every problem row asks first, and the import dialog shows the exact number and where the students go', async () => {
+    const api = setup();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /leave out all problem rows/i }));
+    expect(await screen.findByText(/leave out 2 rows\?/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Leave Out Rows' }));
+    await waitFor(() => expect(api.callsTo('/rows/exclude', 'POST')[0]?.body).toEqual({ allWithErrors: true }));
+
+    await user.click(screen.getByRole('button', { name: /import ready rows/i }));
+    const preview = await screen.findByTestId('import-preview');
+    expect(preview).toHaveTextContent('Main Campus · 2026–27');
+    expect(preview).toHaveTextContent('Class 8: 1');
+    await user.click(screen.getByRole('button', { name: 'Import 1 Student' }));
+    await waitFor(() => expect(api.callsTo('/commit', 'POST')[0]?.body).toEqual({ expectedCount: 1 }));
+    expect(screen.getByRole('link', { name: /download report/i })).toHaveAttribute('href', '/api/v1/students/imports/imp1/report.csv');
   });
 });
 

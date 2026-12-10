@@ -1,9 +1,11 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type {
   ChangeRequestStatus,
+  ImportChoicesDTO,
   ImportDTO,
   ImportIssuesDTO,
   ImportRowListDTO,
+  StudentImportPreviewDTO,
   ParentAccessDTO,
   PromotionReadinessDTO,
   StudentChangeRequestListDTO,
@@ -96,7 +98,7 @@ export const useImport = (importId: string | undefined) =>
 export const useImportIssues = (importId: string | undefined, enabled: boolean) =>
   useQuery({ queryKey: [...S, 'import', importId, 'issues'], queryFn: () => api.get<ImportIssuesDTO>(`/students/imports/${importId}/issues`), enabled: !!importId && enabled });
 
-export const useImportRows = (importId: string | undefined, params: { status?: string; page: number }, enabled: boolean) =>
+export const useImportRows = (importId: string | undefined, params: { status?: string; page: number; search?: string }, enabled: boolean) =>
   useQuery({
     queryKey: [...S, 'import', importId, 'rows', params],
     queryFn: () => api.get<ImportRowListDTO>(`/students/imports/${importId}/rows${qs({ ...params, pageSize: 25 })}`),
@@ -104,6 +106,15 @@ export const useImportRows = (importId: string | undefined, params: { status?: s
     placeholderData: keepPreviousData,
   });
 
+/** The classes and sections the file can be imported into (for the pickers on the review screen). */
+export const useImportChoices = (importId: string | undefined, enabled: boolean) =>
+  useQuery({ queryKey: [...S, 'import', importId, 'choices'], queryFn: () => api.get<ImportChoicesDTO>(`/students/imports/${importId}/choices`), enabled: !!importId && enabled, staleTime: 60_000 });
+
+/** What Import Ready Rows will do, in numbers. Always fresh: the numbers must match what is imported. */
+export const useImportPreview = (importId: string | undefined, enabled: boolean) =>
+  useQuery({ queryKey: [...S, 'import', importId, 'preview'], queryFn: () => api.get<StudentImportPreviewDTO>(`/students/imports/${importId}/preview`), enabled: !!importId && enabled, gcTime: 0 });
+
 /** Plain links: the browser sends the session cookie, and the server answers with a CSV attachment. */
 export const IMPORT_TEMPLATE_URL = `${import.meta.env.VITE_API_URL ?? '/api/v1'}/students/imports/template.csv`;
+export const importReportCsvUrl = (importId: string) => `${import.meta.env.VITE_API_URL ?? '/api/v1'}/students/imports/${importId}/report.csv`;
 export const importIssuesCsvUrl = (importId: string) => `${import.meta.env.VITE_API_URL ?? '/api/v1'}/students/imports/${importId}/issues.csv`;

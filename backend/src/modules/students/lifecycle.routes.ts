@@ -3,10 +3,14 @@ import {
   approveStudentChangeSchema,
   bulkInvitationSchema,
   bulkPromotionSchema,
+  bulkFixImportSchema,
+  commitImportSchema,
   createImportFieldsSchema,
+  excludeImportRowsSchema,
   createStudentExportSchema,
   duplicateTransferCertificateSchema,
   fixImportRowSchema,
+  importRowIdsSchema,
   importRowsQuerySchema,
   issueTransferCertificateSchema,
   IMPORT_MAX_BYTES,
@@ -136,8 +140,36 @@ lifecycleRouter.get('/students/imports/:id/issues.csv', requirePermission('stude
   csv(res, 'student-import-issues.csv', await imports.issuesCsv(contextOf(req), req.params.id as string));
 });
 
-lifecycleRouter.post('/students/imports/:id/commit', requirePermission('student:import'), limiter(10), validate({ params: importParams }), async (req, res) => {
-  ok(res, await imports.commitImport(contextOf(req), req.params.id as string));
+lifecycleRouter.get('/students/imports/:id/choices', requirePermission('student:import'), validate({ params: importParams }), async (req, res) => {
+  ok(res, await imports.getChoices(contextOf(req), req.params.id as string));
+});
+
+lifecycleRouter.post('/students/imports/:id/rows/exclude', requirePermission('student:import'), validate({ params: importParams, body: excludeImportRowsSchema }), async (req, res) => {
+  ok(res, await imports.excludeRows(contextOf(req), req.params.id as string, req.body));
+});
+
+lifecycleRouter.post('/students/imports/:id/rows/restore', requirePermission('student:import'), validate({ params: importParams, body: importRowIdsSchema }), async (req, res) => {
+  ok(res, await imports.restoreRows(contextOf(req), req.params.id as string, req.body));
+});
+
+lifecycleRouter.post('/students/imports/:id/rows/acknowledge', requirePermission('student:import'), validate({ params: importParams, body: importRowIdsSchema }), async (req, res) => {
+  ok(res, await imports.acknowledgeRows(contextOf(req), req.params.id as string, req.body));
+});
+
+lifecycleRouter.post('/students/imports/:id/bulk-fix', requirePermission('student:import'), limiter(20), validate({ params: importParams, body: bulkFixImportSchema }), async (req, res) => {
+  ok(res, await imports.bulkFix(contextOf(req), req.params.id as string, req.body));
+});
+
+lifecycleRouter.get('/students/imports/:id/preview', requirePermission('student:import'), validate({ params: importParams }), async (req, res) => {
+  ok(res, await imports.getPreview(contextOf(req), req.params.id as string));
+});
+
+lifecycleRouter.get('/students/imports/:id/report.csv', requirePermission('student:import'), validate({ params: importParams }), async (req, res) => {
+  csv(res, 'student-import-report.csv', await imports.reportCsv(contextOf(req), req.params.id as string));
+});
+
+lifecycleRouter.post('/students/imports/:id/commit', requirePermission('student:import'), limiter(10), validate({ params: importParams, body: commitImportSchema }), async (req, res) => {
+  ok(res, await imports.commitImport(contextOf(req), req.params.id as string, req.body));
 });
 
 lifecycleRouter.post('/students/exports', requirePermission('student:export'), limiter(10), validate({ body: createStudentExportSchema }), async (req, res) => {

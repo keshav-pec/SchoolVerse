@@ -1,14 +1,23 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   createStudentSchema,
+  IMPORT_BULK_FIELDS,
   IMPORT_FIELD_LABELS,
   IMPORT_FIELDS,
   IMPORT_MAX_ROWS,
   IMPORT_REQUIRED_FIELDS,
   normalizePhone,
+  type BulkFixImportData,
+  type CommitImportData,
   type CreateImportFields,
+  type ExcludeImportRowsData,
   type FixImportRowData,
+  type ImportBulkFixResultDTO,
+  type ImportChoicesDTO,
   type ImportCommitResultDTO,
+  type StudentImportPreviewDTO,
+  type ImportRowIdsData,
+  type ImportRowsChangedDTO,
   type ImportDTO,
   type ImportField,
   type ImportIssueCode,
@@ -28,25 +37,24 @@ import { withTransaction } from '../../db/transaction';
 import { toCsv, parseCsv } from '../../platform/identity/csv';
 import { scanFile } from '../../platform/identity/file-checks';
 import type { ServiceContext } from '../../platform/rbac/tenant-context';
-import { ClassOffering, SectionOffering, type ClassOfferingDoc, type SectionOfferingDoc, type SubjectOfferingDoc } from '../academic/offering.model';
+import { ClassOffering, SectionOffering, type ClassOfferingDoc, type SectionOfferingDoc } from '../academic/offering.model';
 import { AcademicSession, type AcademicSessionDoc } from '../academic/session.model';
-import { Subject } from '../academic/subject.model';
+import { Location } from '../locations/location.model';
 import { Person, type PersonDoc } from '../staff/person.model';
 import { todayFor } from '../staff/status';
 import { recordStudentAudit } from './audit';
-import { classKey, parseGender, parseImportDate, parseRelationship, sectionKey, splitName, splitSubjects, suggestMapping } from './import-rules';
+import { classKey, parseGender, parseImportDate, parseRelationship, sectionKey, splitName, suggestMapping } from './import-rules';
 import { requireSchool } from './guards';
 import { StudentImport, StudentImportRow, type StudentImportDoc, type StudentImportRowDoc } from './records.models';
-import { checkSubjectSelection, nameKey } from './rules';
+import { nameKey } from './rules';
 import { getEffectiveSettings } from './settings.service';
 import { Student, StudentAdmission, StudentGuardianLink, StudentSectionAssignment } from './student.models';
 import { createStudent } from './student.service';
-import { loadClassRules, saveSelection, type ClassRules } from './subject.service';
 
 /**
  * SPM-32 — importing students from a CSV file. The file is read once and its rows kept; the admin matches columns (the server
  * suggests the match from common headers), the server checks every row, and only the READY rows are imported. Each student is its
- * own transaction (student, person, admission, enrollment, section, roll number, subjects, guardian), and a row that was imported is
+ * own transaction (student, person, admission, enrollment, section, roll number, guardian), and a row that was imported is
  * remembered by an idempotency key, so running a commit again never makes the same student twice. No student value is logged.
  */
 
@@ -62,12 +70,11 @@ const ISSUE_TEXT: Record<ImportIssueCode, { title: string; fix: string }> = {
   SECTION_CLASS_MISMATCH: { title: 'Section does not belong to the class', fix: 'Choose a section that this class has.' },
   CLASS_NOT_OFFERED: { title: 'Class is not offered at this campus', fix: 'Choose a class that this campus teaches in the session, or add it in Academic Setup.' },
   INVALID_DATE: { title: 'Date is missing or not valid', fix: 'Use a real date such as 2014-05-20 or 20/05/2014.' },
-  POSSIBLE_DUPLICATE_STUDENT: { title: 'Looks like a student who is already here', fix: 'Open the student list and check. If it is a different child, add them by hand.' },
+  POSSIBLE_DUPLICATE_STUDENT: { title: 'Looks like a student who is already here', fix: 'Open the student list and check. If it is a different child, choose “Different Student”. If it is the same child, leave this row out.' },
   PARENT_FOUND: { title: 'Parent already in the school (will be reused)', fix: 'Nothing to do. The student will be linked to the existing parent.' },
   GUARDIAN_PROBLEM: { title: 'Parent details need fixing', fix: 'Add the parent’s name, and a valid phone number or email.' },
   SECTION_FULL: { title: 'Section is over its limit', fix: 'You can still import. Check the section size afterwards.' },
   ROLL_NUMBER_CLASH: { title: 'Roll number is used twice in the section', fix: 'Give each student in a section their own roll number.' },
-  INVALID_SUBJECT_CHOICE: { title: 'Subject choice does not follow the class rules', fix: 'Check the subject names and the number of choices for this class.' },
   NO_ACTIVE_SESSION: { title: 'The session cannot take new students', fix: 'Choose a session that is published or active.' },
 };
 
@@ -102,13 +109,22 @@ function missingRequired(mapping: StudentImportDoc['mapping']): ImportField[] {
   return IMPORT_REQUIRED_FIELDS.filter((f) => !mapping?.[f]);
 }
 
+/** Name + date of birth, the way two rows are compared to see whether they may be the same child. */
+function duplicateKeyOf(doc: Pick<StudentImportDoc, 'mapping'>, row: Pick<StudentImportRowDoc, 'raw' | 'fixes'>): string | null {
+  const name = valueOf(doc, row, 'studentName');
+  const dob = parseImportDate(valueOf(doc, row, 'dateOfBirth'));
+  if (!name || !dob) return null;
+  const parts = splitName(name);
+  return `${nameKey(parts.first, parts.middle, parts.last)}|${dob}`;
+}
+
 async function summaryOf(ctx: ServiceContext, importId: string, total: number): Promise<ImportSummaryDTO> {
   const grouped = await StudentImportRow.aggregate<{ _id: string; n: number }>([{ $match: { tenantId: ctx.tenantId, importId } }, { $group: { _id: '$status', n: { $sum: 1 } } }]);
   const n = (s: string) => grouped.find((g) => g._id === s)?.n ?? 0;
   const ready = n('READY');
   const needs = n('NEEDS_ATTENTION');
-  const message = `${total.toLocaleString('en-IN')} row${total === 1 ? '' : 's'}: ${ready.toLocaleString('en-IN')} ready, ${needs.toLocaleString('en-IN')} need${needs === 1 ? 's' : ''} attention${n('IMPORTED') > 0 ? `, ${n('IMPORTED')} imported` : ''}`;
-  return { total, ready, needsAttention: needs, imported: n('IMPORTED'), skipped: n('SKIPPED'), message };
+  const message = `${total.toLocaleString('en-IN')} row${total === 1 ? '' : 's'}: ${ready.toLocaleString('en-IN')} ready, ${needs.toLocaleString('en-IN')} need${needs === 1 ? 's' : ''} attention${n('IMPORTED') > 0 ? `, ${n('IMPORTED')} imported` : ''}${n('EXCLUDED') > 0 ? `, ${n('EXCLUDED')} left out` : ''}`;
+  return { total, ready, needsAttention: needs, imported: n('IMPORTED'), skipped: n('SKIPPED'), excluded: n('EXCLUDED'), message };
 }
 
 async function toImportDTO(ctx: ServiceContext, doc: StudentImportDoc): Promise<ImportDTO> {
@@ -203,8 +219,6 @@ export async function mapImport(ctx: ServiceContext, importId: string, data: Map
 interface ClassInfo {
   offering: ClassOfferingDoc;
   sections: Map<string, SectionOfferingDoc>;
-  rules: ClassRules;
-  subjectByName: Map<string, string>;
 }
 
 interface World {
@@ -231,17 +245,7 @@ async function buildWorld(ctx: ServiceContext, doc: StudentImportDoc, rows: Stud
 
   const classes = new Map<string, ClassInfo>();
   for (const offering of offerings) {
-    const rules = await loadClassRules(ctx, offering._id);
-    const subjects = await Subject.find({ tenantId: ctx.tenantId, _id: { $in: rules.offerings.map((o: SubjectOfferingDoc) => o.subjectId) } }).select('name subjectCode').lean<{ _id: string; name: string; subjectCode: string }[]>();
-    const subjectByName = new Map<string, string>();
-    for (const o of rules.offerings.filter((x: SubjectOfferingDoc) => x.status === 'ACTIVE')) {
-      const s = subjects.find((x) => x._id === o.subjectId);
-      if (s) {
-        subjectByName.set(s.name.toLowerCase(), o._id);
-        subjectByName.set(s.subjectCode.toLowerCase(), o._id);
-      }
-    }
-    const info: ClassInfo = { offering, sections: new Map(sections.filter((s) => s.classOfferingId === offering._id).map((s) => [s.sectionCode.toUpperCase(), s])), rules, subjectByName };
+    const info: ClassInfo = { offering, sections: new Map(sections.filter((s) => s.classOfferingId === offering._id).map((s) => [s.sectionCode.toUpperCase(), s])) };
     classes.set(classKey(offering.displayCode), info);
     classes.set(classKey(offering.displayName), info);
   }
@@ -301,7 +305,8 @@ function matchGuardian(world: World, email: string, phone: string | null): strin
 
 function checkRow(doc: StudentImportDoc, row: StudentImportRowDoc, world: World, trackers: Trackers): ImportIssueDTO[] {
   const issues: ImportIssueDTO[] = [];
-  const add = (code: ImportIssueCode, level: ImportIssueLevel, field: ImportField | null, message?: string) => issues.push({ code, level, field, message: message ?? ISSUE_TEXT[code].title, suggestedFix: ISSUE_TEXT[code].fix });
+  const add = (code: ImportIssueCode, level: ImportIssueLevel, field: ImportField | null, message?: string, ignorable?: boolean) =>
+    issues.push({ code, level, field, message: message ?? ISSUE_TEXT[code].title, suggestedFix: ISSUE_TEXT[code].fix, ...(ignorable ? { ignorable } : {}) });
   const v = (f: ImportField) => valueOf(doc, row, f);
 
   if (!world.sessionUsable) add('NO_ACTIVE_SESSION', ERROR_LEVEL, null);
@@ -344,14 +349,17 @@ function checkRow(doc: StudentImportDoc, row: StudentImportRowDoc, world: World,
     if (world.takenNumbers.has(number)) add('ADMISSION_NUMBER_TAKEN', ERROR_LEVEL, 'admissionNumber');
   }
 
-  // Possible duplicate: same name and birth date, in the school or earlier in the file.
-  if (name && dob) {
-    const parts = splitName(name);
-    const key = `${nameKey(parts.first, parts.middle, parts.last)}|${dob}`;
-    const earlier = trackers.people.get(key);
-    if (world.existingStudents.has(key)) add('POSSIBLE_DUPLICATE_STUDENT', ERROR_LEVEL, 'studentName');
-    else if (earlier !== undefined) add('POSSIBLE_DUPLICATE_STUDENT', ERROR_LEVEL, 'studentName', `Same name and date of birth as row ${earlier}.`);
-    else trackers.people.set(key, row.rowNumber);
+  // Possible duplicate: same name and birth date, in the school or earlier in the file. It stops the row until the person says
+  // "different student" for this name and date of birth (changing either asks again).
+  const dupKey = duplicateKeyOf(doc, row);
+  if (dupKey) {
+    const earlier = trackers.people.get(dupKey);
+    const clash = world.existingStudents.has(dupKey) || earlier !== undefined;
+    if (clash) {
+      const message = earlier !== undefined && !world.existingStudents.has(dupKey) ? `Same name and date of birth as row ${earlier}.` : undefined;
+      if (row.acknowledged?.includes(`POSSIBLE_DUPLICATE_STUDENT:${dupKey}`)) add('POSSIBLE_DUPLICATE_STUDENT', 'WARNING', 'studentName', `Accepted as a different student. ${message ?? ''}`.trim());
+      else add('POSSIBLE_DUPLICATE_STUDENT', ERROR_LEVEL, 'studentName', message, true);
+    } else trackers.people.set(dupKey, row.rowNumber);
   }
 
   // Parent.
@@ -380,22 +388,6 @@ function checkRow(doc: StudentImportDoc, row: StudentImportRowDoc, world: World,
     }
   } else if (v('rollNumber') && !sectionText) add('UNKNOWN_SECTION', ERROR_LEVEL, 'sectionName', 'A roll number needs a section.');
 
-  // Subjects.
-  const subjectText = v('subjects');
-  if (subjectText && info) {
-    const ids: string[] = [];
-    const unknown: string[] = [];
-    for (const s of splitSubjects(subjectText)) {
-      const id = info.subjectByName.get(s.toLowerCase());
-      if (id) ids.push(id);
-      else unknown.push(s);
-    }
-    if (unknown.length > 0) add('INVALID_SUBJECT_CHOICE', ERROR_LEVEL, 'subjects', `This class does not offer: ${unknown.join(', ')}.`);
-    else {
-      const result = checkSubjectSelection({ ...info.rules.check, programme: null, selected: ids, addMandatory: true });
-      if (!result.valid) add('INVALID_SUBJECT_CHOICE', ERROR_LEVEL, 'subjects', result.problems.map((p) => p.message).join(' '));
-    }
-  }
   return issues;
 }
 
@@ -431,13 +423,20 @@ export async function validateImport(ctx: ServiceContext, importId: string): Pro
 // ───────────────────────────────────────────────────────────── review
 
 function toRowDTO(doc: StudentImportDoc, row: StudentImportRowDoc): ImportRowDTO {
-  return { rowId: row._id, rowNumber: row.rowNumber, status: row.status, values: valuesOf(doc, row), issues: row.issues ?? [], studentId: row.studentId ?? null };
+  return { rowId: row._id, rowNumber: row.rowNumber, status: row.status, values: valuesOf(doc, row), source: row.raw ?? {}, issues: row.issues ?? [], studentId: row.studentId ?? null };
 }
 
-/** Only the rows that need attention are listed unless a status is asked for. */
+/** Only the rows that need attention are listed unless a status (or `ALL`) is asked for. A search looks in every cell, the file's and the corrected ones. */
 export async function listRows(ctx: ServiceContext, importId: string, query: ImportRowsQuery): Promise<ImportRowListDTO> {
   const doc = await loadImport(ctx, importId);
-  const filter = { tenantId: ctx.tenantId, importId, status: query.status ?? 'NEEDS_ATTENTION' };
+  const status = query.status ?? 'NEEDS_ATTENTION';
+  const filter = { tenantId: ctx.tenantId, importId, ...(status === 'ALL' ? {} : { status }) };
+  if (query.search) {
+    const needle = query.search.toLowerCase();
+    const all = await StudentImportRow.find(filter).sort({ rowNumber: 1 }).lean<StudentImportRowDoc[]>();
+    const hits = all.filter((r) => [String(r.rowNumber), ...Object.values(r.raw ?? {}), ...Object.values(r.fixes ?? {})].some((cell) => cell.toLowerCase().includes(needle)));
+    return { items: hits.slice((query.page - 1) * query.pageSize, query.page * query.pageSize).map((r) => toRowDTO(doc, r)), page: query.page, pageSize: query.pageSize, total: hits.length };
+  }
   const [rows, total] = await Promise.all([
     StudentImportRow.find(filter).sort({ rowNumber: 1 }).skip((query.page - 1) * query.pageSize).limit(query.pageSize).lean<StudentImportRowDoc[]>(),
     StudentImportRow.countDocuments(filter),
@@ -452,18 +451,36 @@ export async function fixRow(ctx: ServiceContext, importId: string, rowId: strin
   if (!row) throw AppError.notFound('Row not found.');
   if (row.status === 'IMPORTED') throw new AppError('IMPORT_NOT_READY', 'This row has already been imported.');
   const fixes = { ...row.fixes, ...data.values };
-  await StudentImportRow.updateOne({ _id: rowId, tenantId: ctx.tenantId }, { $set: { fixes, status: 'NEEDS_ATTENTION', issues: [] } });
+  await withTransaction(async (db) => {
+    // A left-out row stays left out. Which fields changed is audited, never the values.
+    await StudentImportRow.updateOne({ _id: rowId, tenantId: ctx.tenantId }, { $set: { fixes, status: row.status === 'EXCLUDED' ? 'EXCLUDED' : 'NEEDS_ATTENTION', issues: [] } }, { session: db });
+    await recordStudentAudit(ctx, db, { entityType: 'import', entityId: importId, action: 'import.row_fixed', studentId: null, metadata: { row: row.rowNumber, fields: Object.keys(data.values) } });
+  });
   return toRowDTO(doc, (await StudentImportRow.findOne({ _id: rowId, tenantId: ctx.tenantId }).lean<StudentImportRowDoc>())!);
 }
 
 export async function getIssues(ctx: ServiceContext, importId: string): Promise<ImportIssuesDTO> {
   const doc = await loadImport(ctx, importId);
-  const rows = await StudentImportRow.find({ tenantId: ctx.tenantId, importId, 'issues.0': { $exists: true } }).sort({ rowNumber: 1 }).select('rowNumber issues status').lean<Pick<StudentImportRowDoc, 'rowNumber' | 'issues' | 'status'>[]>();
-  const groups = new Map<ImportIssueCode, { level: ImportIssueLevel; rowNumbers: number[] }>();
+  // Rows that were left out no longer matter, so their problems are not counted.
+  const rows = await StudentImportRow.find({ tenantId: ctx.tenantId, importId, status: { $ne: 'EXCLUDED' }, 'issues.0': { $exists: true } }).sort({ rowNumber: 1 }).select('rowNumber issues status raw fixes').lean<Pick<StudentImportRowDoc, 'rowNumber' | 'issues' | 'status' | 'raw' | 'fixes'>[]>();
+  interface Group {
+    level: ImportIssueLevel;
+    rowNumbers: number[];
+    ignorable: boolean;
+    values: Map<string, { field: ImportField; value: string; count: number }>;
+  }
+  const groups = new Map<ImportIssueCode, Group>();
   for (const row of rows) {
     for (const issue of row.issues) {
-      const g = groups.get(issue.code) ?? { level: issue.level, rowNumbers: [] };
+      const g: Group = groups.get(issue.code) ?? { level: issue.level, rowNumbers: [], ignorable: false, values: new Map() };
       if (!g.rowNumbers.includes(row.rowNumber)) g.rowNumbers.push(row.rowNumber);
+      if (issue.ignorable) g.ignorable = true;
+      const field = issue.field;
+      if (field && issue.level === 'ERROR' && (IMPORT_BULK_FIELDS as readonly string[]).includes(field)) {
+        const value = valueOf(doc, row, field);
+        const key = `${field}\u0000${value}`;
+        g.values.set(key, { field, value, count: (g.values.get(key)?.count ?? 0) + 1 });
+      }
       groups.set(issue.code, g);
     }
   }
@@ -471,7 +488,7 @@ export async function getIssues(ctx: ServiceContext, importId: string): Promise<
   return {
     summary: await summaryOf(ctx, importId, doc.rowCount),
     groups: [...groups.entries()]
-      .map(([code, g]) => ({ code, level: g.level, title: ISSUE_TEXT[code].title, suggestedFix: ISSUE_TEXT[code].fix, count: g.rowNumbers.length, rowNumbers: g.rowNumbers.slice(0, 200) }))
+      .map(([code, g]) => ({ code, level: g.level, title: ISSUE_TEXT[code].title, suggestedFix: ISSUE_TEXT[code].fix, count: g.rowNumbers.length, rowNumbers: g.rowNumbers.slice(0, 200), ignorable: g.ignorable, values: [...g.values.values()].sort((a, b) => b.count - a.count).slice(0, 10) }))
       .sort((a, b) => order[a.level] - order[b.level] || b.count - a.count),
   };
 }
@@ -479,9 +496,134 @@ export async function getIssues(ctx: ServiceContext, importId: string): Promise<
 /** The error report: row, field, problem and a suggested fix. It holds no student values, only what to fix and where. */
 export async function issuesCsv(ctx: ServiceContext, importId: string): Promise<string> {
   await loadImport(ctx, importId);
-  const rows = await StudentImportRow.find({ tenantId: ctx.tenantId, importId, 'issues.0': { $exists: true } }).sort({ rowNumber: 1 }).lean<StudentImportRowDoc[]>();
+  const rows = await StudentImportRow.find({ tenantId: ctx.tenantId, importId, status: { $ne: 'EXCLUDED' }, 'issues.0': { $exists: true } }).sort({ rowNumber: 1 }).lean<StudentImportRowDoc[]>();
   const cells = rows.flatMap((r) => r.issues.filter((i) => i.level !== 'INFO').map((i) => [r.rowNumber, i.field ? IMPORT_FIELD_LABELS[i.field] : '', i.message, i.suggestedFix]));
   return `\uFEFF${toCsv(['Row', 'Field', 'Problem', 'Suggested fix'], cells)}`;
+}
+
+// ───────────────────────────────────────────────────────────── resolve: leave out, bring back, accept, change many
+
+/** The classes (with their sections) this file can be imported into, for the pickers on the review screen. */
+export async function getChoices(ctx: ServiceContext, importId: string): Promise<ImportChoicesDTO> {
+  const doc = await loadImport(ctx, importId);
+  const offerings = await ClassOffering.find({ tenantId: ctx.tenantId, sessionId: doc.academicSessionId, locationId: doc.locationId, status: 'ACTIVE' }).sort({ sequenceOrder: 1 }).lean<ClassOfferingDoc[]>();
+  const sections = await SectionOffering.find({ tenantId: ctx.tenantId, classOfferingId: { $in: offerings.map((o) => o._id) }, status: 'ACTIVE' }).sort({ sectionCode: 1 }).lean<SectionOfferingDoc[]>();
+  return { classes: offerings.map((o) => ({ name: o.displayName, code: o.displayCode, sections: sections.filter((s) => s.classOfferingId === o._id).map((s) => s.sectionCode) })) };
+}
+
+/** Leaves rows out of the import (they are kept and can be brought back), either the chosen ones or every row with a must-fix problem. */
+export async function excludeRows(ctx: ServiceContext, importId: string, data: ExcludeImportRowsData): Promise<ImportRowsChangedDTO> {
+  await loadImport(ctx, importId);
+  const filter = {
+    tenantId: ctx.tenantId,
+    importId,
+    status: { $in: ['READY', 'NEEDS_ATTENTION'] as ('READY' | 'NEEDS_ATTENTION')[] },
+    ...('rowIds' in data ? { _id: { $in: data.rowIds } } : { issues: { $elemMatch: { level: 'ERROR' } } }),
+  };
+  return withTransaction(async (db) => {
+    const res = await StudentImportRow.updateMany(filter, { $set: { status: 'EXCLUDED' } }, { session: db });
+    await recordStudentAudit(ctx, db, { entityType: 'import', entityId: importId, action: 'import.rows_excluded', studentId: null, metadata: { rows: res.modifiedCount, all: !('rowIds' in data) } });
+    return { changed: res.modifiedCount };
+  });
+}
+
+/** Brings left-out rows back for checking. They are never marked ready by this: the next check decides. */
+export async function restoreRows(ctx: ServiceContext, importId: string, data: ImportRowIdsData): Promise<ImportRowsChangedDTO> {
+  await loadImport(ctx, importId);
+  return withTransaction(async (db) => {
+    const res = await StudentImportRow.updateMany({ tenantId: ctx.tenantId, importId, _id: { $in: data.rowIds }, status: 'EXCLUDED' }, { $set: { status: 'NEEDS_ATTENTION', issues: [] } }, { session: db });
+    await recordStudentAudit(ctx, db, { entityType: 'import', entityId: importId, action: 'import.rows_restored', studentId: null, metadata: { rows: res.modifiedCount } });
+    return { changed: res.modifiedCount };
+  });
+}
+
+/** "Different student": accepts the possible-duplicate problem for these rows. Only that kind of problem can be accepted; the acceptance is tied to the name and date of birth. */
+export async function acknowledgeRows(ctx: ServiceContext, importId: string, data: ImportRowIdsData): Promise<ImportRowsChangedDTO> {
+  const doc = await loadImport(ctx, importId);
+  const rows = await StudentImportRow.find({ tenantId: ctx.tenantId, importId, _id: { $in: data.rowIds }, status: { $in: ['READY', 'NEEDS_ATTENTION'] }, issues: { $elemMatch: { code: 'POSSIBLE_DUPLICATE_STUDENT', ignorable: true } } }).lean<StudentImportRowDoc[]>();
+  const updates = rows.flatMap((row) => {
+    const key = duplicateKeyOf(doc, row);
+    return key ? [{ updateOne: { filter: { _id: row._id, tenantId: ctx.tenantId }, update: { $addToSet: { acknowledged: `POSSIBLE_DUPLICATE_STUDENT:${key}` } } } }] : [];
+  });
+  if (updates.length === 0) return { changed: 0 };
+  await withTransaction(async (db) => {
+    await StudentImportRow.bulkWrite(updates, { session: db });
+    await recordStudentAudit(ctx, db, { entityType: 'import', entityId: importId, action: 'import.warning_accepted', studentId: null, metadata: { rows: updates.length, rowNumbers: rows.map((r) => r.rowNumber).slice(0, 50), code: 'POSSIBLE_DUPLICATE_STUDENT' } });
+  });
+  return { changed: updates.length };
+}
+
+/** Changes one repeated value in one field for every row that has it ("Class V" → "Class 5"). The rows are checked again afterwards; none is assumed ready. */
+export async function bulkFix(ctx: ServiceContext, importId: string, data: BulkFixImportData): Promise<ImportBulkFixResultDTO> {
+  const doc = await loadImport(ctx, importId);
+  const rows = await StudentImportRow.find({ tenantId: ctx.tenantId, importId, status: { $in: ['READY', 'NEEDS_ATTENTION'] } }).lean<StudentImportRowDoc[]>();
+  const hits = rows.filter((r) => valueOf(doc, r, data.field) === data.from);
+  if (hits.length === 0) return { matched: 0, changed: 0 };
+  await withTransaction(async (db) => {
+    await StudentImportRow.bulkWrite(
+      hits.map((r) => ({ updateOne: { filter: { _id: r._id, tenantId: ctx.tenantId }, update: { $set: { [`fixes.${data.field}`]: data.to, status: 'NEEDS_ATTENTION', issues: [] } } } })),
+      { session: db },
+    );
+    await recordStudentAudit(ctx, db, { entityType: 'import', entityId: importId, action: 'import.value_changed', studentId: null, metadata: { field: data.field, rows: hits.length } });
+  });
+  return { matched: hits.length, changed: hits.length };
+}
+
+// ───────────────────────────────────────────────────────────── final preview and report
+
+/** What "Import" will do, in numbers: how many students, where they go, and how they spread over the classes. Nothing is created here. */
+export async function getPreview(ctx: ServiceContext, importId: string): Promise<StudentImportPreviewDTO> {
+  const doc = await loadImport(ctx, importId);
+  const [rows, location, session, offerings] = await Promise.all([
+    StudentImportRow.find({ tenantId: ctx.tenantId, importId }).select('raw fixes status issues').lean<StudentImportRowDoc[]>(),
+    Location.findOne({ _id: doc.locationId, tenantId: ctx.tenantId }).select('displayName').lean<{ displayName: string }>(),
+    AcademicSession.findOne({ _id: doc.academicSessionId, tenantId: ctx.tenantId }).select('name').lean<{ name: string }>(),
+    ClassOffering.find({ tenantId: ctx.tenantId, sessionId: doc.academicSessionId, locationId: doc.locationId, status: 'ACTIVE' }).sort({ sequenceOrder: 1 }).lean<ClassOfferingDoc[]>(),
+  ]);
+  const nameOf = new Map<string, string>();
+  for (const o of offerings) {
+    nameOf.set(classKey(o.displayCode), o.displayName);
+    nameOf.set(classKey(o.displayName), o.displayName);
+  }
+  const count = (status: string) => rows.filter((r) => r.status === status).length;
+  const ready = rows.filter((r) => r.status === 'READY');
+  const spread = new Map<string, number>();
+  for (const r of ready) {
+    const text = valueOf(doc, r, 'className');
+    const name = nameOf.get(classKey(text)) ?? text;
+    spread.set(name, (spread.get(name) ?? 0) + 1);
+  }
+  const order = offerings.map((o) => o.displayName);
+  return {
+    total: rows.length,
+    eligible: ready.length,
+    excluded: count('EXCLUDED'),
+    needsAttention: count('NEEDS_ATTENTION'),
+    imported: count('IMPORTED'),
+    correctedRows: ready.filter((r) => Object.keys(r.fixes ?? {}).length > 0).length,
+    acceptedWarnings: ready.filter((r) => (r.issues ?? []).some((i) => i.code === 'POSSIBLE_DUPLICATE_STUDENT' && i.level === 'WARNING')).length,
+    destination: { locationName: location?.displayName ?? 'Unknown campus', sessionName: session?.name ?? 'Unknown session' },
+    distribution: [...spread.entries()].map(([className, n]) => ({ className, count: n })).sort((a, b) => (order.indexOf(a.className) + 1 || 999) - (order.indexOf(b.className) + 1 || 999)),
+  };
+}
+
+const OUTCOME_TEXT: Record<StudentImportRowDoc['status'], string> = { IMPORTED: 'Imported', EXCLUDED: 'Left out', READY: 'Ready, not imported yet', NEEDS_ATTENTION: 'Not imported', SKIPPED: 'Already imported' };
+
+/** Every row with what happened to it: imported (with the student's id), left out, or not imported and why. Cells are escaped so a spreadsheet never runs them. */
+export async function reportCsv(ctx: ServiceContext, importId: string): Promise<string> {
+  const doc = await loadImport(ctx, importId);
+  const rows = await StudentImportRow.find({ tenantId: ctx.tenantId, importId }).sort({ rowNumber: 1 }).lean<StudentImportRowDoc[]>();
+  const cells = rows.map((r) => [
+    r.rowNumber,
+    valueOf(doc, r, 'studentName'),
+    valueOf(doc, r, 'className'),
+    valueOf(doc, r, 'sectionName'),
+    valueOf(doc, r, 'admissionNumber'),
+    OUTCOME_TEXT[r.status],
+    r.studentId ?? '',
+    (r.issues ?? []).filter((i) => i.level !== 'INFO').map((i) => i.message).join(' '),
+  ]);
+  return `\uFEFF${toCsv(['Row', 'Student name', 'Class', 'Section', 'Admission number', 'Result', 'Student ID', 'Notes'], cells)}`;
 }
 
 export function templateCsv(): string {
@@ -493,11 +635,13 @@ export function templateCsv(): string {
 // ───────────────────────────────────────────────────────────── commit
 
 /** Imports only the READY rows, one student per transaction. Running it again skips rows already imported and never makes a student twice. */
-export async function commitImport(ctx: ServiceContext, importId: string): Promise<ImportCommitResultDTO> {
+export async function commitImport(ctx: ServiceContext, importId: string, data: CommitImportData = {}): Promise<ImportCommitResultDTO> {
   const doc = await loadImport(ctx, importId);
   if (doc.status !== 'VALIDATED' && doc.status !== 'COMMITTED') throw new AppError('IMPORT_NOT_READY');
   const today = await todayFor(ctx);
   const rows = await StudentImportRow.find({ tenantId: ctx.tenantId, importId, status: 'READY' }).sort({ rowNumber: 1 }).lean<StudentImportRowDoc[]>();
+  // The person confirmed an exact number. If the rows changed since, nothing is imported until they look again.
+  if (data.expectedCount !== undefined && data.expectedCount !== rows.length) throw new AppError('IMPORT_PREVIEW_STALE', undefined, { expected: data.expectedCount, actual: rows.length });
   const world = await buildWorld(ctx, doc, rows, today);
   const counts = { imported: 0, skipped: 0, failed: 0 };
 
@@ -543,10 +687,6 @@ export async function commitImport(ctx: ServiceContext, importId: string): Promi
         confirmNotDuplicate: true,
       });
       const created = await createStudent(ctx, body);
-      if (v('subjects') && created.enrollment) {
-        const ids = splitSubjects(v('subjects')).map((s) => info.subjectByName.get(s.toLowerCase())).filter((id): id is string => Boolean(id));
-        await saveSelection(ctx, created.enrollment.enrollmentId, ids);
-      }
       await StudentImportRow.updateOne({ _id: row._id, tenantId: ctx.tenantId }, { $set: { status: 'IMPORTED', studentId: created.student.studentId } });
       counts.imported += 1;
     } catch (err) {
