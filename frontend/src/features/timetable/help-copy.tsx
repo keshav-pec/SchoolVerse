@@ -11,8 +11,15 @@ export const OVERVIEW_INTRO = (
 
 export const WEEK_INTRO = (
   <>
-    <p>Choose the days the school runs and how the day is split into periods. Example: 8:00 to 14:30, 45-minute periods, a break and a lunch.</p>
-    <p>Check the preview on the right, then press Create Daily Periods. The Daily Periods you have made are listed below, where you can change them.</p>
+    <p>Choose the days the school runs. Example: Monday to Saturday.</p>
+    <p>The times of the day are set below, in Daily Periods.</p>
+  </>
+);
+
+export const DAILY_PERIODS_INTRO = (
+  <>
+    <p>Daily Periods are the bell: each period with its start and end time, and the breaks. Example: 8:00 to 14:30, 45-minute periods, a break and a lunch.</p>
+    <p>Pick a set to change it, or press Create New Daily Period to make another one, for Junior classes or for Saturday.</p>
   </>
 );
 

@@ -214,21 +214,24 @@ describe('School Day Setup, School Week and Daily Periods (TT-03 to 05)', () => 
       [`POST ${API}/timetable-plans/${PLAN_ID}/bell-schedules/generate`]: { status: 201, data: { schedule: regular, alreadyExisted: false } },
     }));
     renderAt('/timetable/setup');
+    const user = userEvent.setup();
+    expect(screen.queryByTestId('preview-summary')).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Create New Daily Period' }));
     expect(await screen.findByTestId('preview-summary')).toHaveTextContent('1 lesson periods a day.');
     expect(screen.getByText(/5 minutes left at the end of the day/)).toBeInTheDocument();
-    const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Create Daily Periods' }));
     await waitFor(() => expect(mock.callsTo('/bell-schedules/generate', 'POST').filter((c) => !c.path.includes('preview'))).toHaveLength(1));
     const body = mock.callsTo('/bell-schedules/generate', 'POST').find((c) => !c.path.includes('preview'))!.body as { name: string; start: string; end: string; periodMinutes: number; breaks: unknown[] };
     expect(body).toMatchObject({ name: 'Regular', start: '08:00', end: '14:30', periodMinutes: 45 });
     expect(body.breaks).toHaveLength(2);
-    expect(screen.queryByRole('link', { name: 'Go To Daily Periods' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('(TT-03) the School Day Setup tab lists the Daily Periods made so far under the day form, ready to edit', async () => {
+  it('(TT-03) the School Day Setup tab has the Daily Period picker with Create New Daily Period beside it, and the chosen set ready to edit', async () => {
     mockApi('SCHOOL_ADMIN', base());
     renderAt('/timetable/setup');
-    expect(await screen.findByRole('combobox', { name: 'Which Daily Periods' })).toBeInTheDocument();
+    expect(await screen.findByRole('combobox', { name: 'Daily Period' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create New Daily Period' })).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Periods of Regular' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Make A Copy' })).toBeInTheDocument();
   });
@@ -299,7 +302,7 @@ describe('School Day Setup, School Week and Daily Periods (TT-03 to 05)', () => 
     expect(screen.getByRole('heading', { name: /^Set school default/ })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /^Different for one section/ })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: /^Section/ })).toBeInTheDocument();
-    expect(screen.queryByRole('combobox', { name: 'Which Daily Periods' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Daily Period' })).not.toBeInTheDocument();
   });
 
   it('(TT-05) one section can follow other Daily Periods only on some days', async () => {

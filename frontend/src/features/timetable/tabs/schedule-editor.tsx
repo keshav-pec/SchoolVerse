@@ -27,6 +27,7 @@ import { cn } from '@/lib/utils';
 import { useBellSchedules, useTimetableMutation } from '../api';
 import { TIPS } from '../help-copy';
 import { Timeline, TimelineLegend } from '../timeline';
+import { CreateDailyPeriodDialog } from './create-daily-period';
 
 const typeOptions = PERIOD_TYPES.map((t) => ({ value: t, label: PERIOD_TYPE_LABELS[t] }));
 const kindOptions = BELL_KINDS.map((k) => ({ value: k, label: BELL_KIND_LABELS[k] }));
@@ -251,31 +252,35 @@ function NameModal({ schedule, mode, onClose }: { schedule: BellScheduleDTO; mod
 
 // ───────────────────────────────────────────────────────────── picker + editor
 
-/** "Which Daily Periods" picker with the editor of the chosen set. Shown under the school day form. */
-export function DailyPeriodsEditor({ plan, canEdit, focusId }: { plan: TimetablePlanDTO; canEdit: boolean; focusId?: string }) {
+/** The "Daily Period" picker, with "Create New Daily Period" beside it, and the editor of the chosen set. */
+export function DailyPeriodsEditor({ plan, canEdit }: { plan: TimetablePlanDTO; canEdit: boolean }) {
   const bells = useBellSchedules(plan.planId);
   const [chosen, setChosen] = useState('');
-  // A set that was just made opens straight away, so it can be fine-tuned.
-  useEffect(() => {
-    if (focusId) setChosen(focusId);
-  }, [focusId]);
+  const [creating, setCreating] = useState(false);
   const schedules = bells.data ?? [];
   const current = schedules.find((s) => s.bellScheduleId === chosen) ?? schedules.find((s) => s.isDefault) ?? schedules[0];
   return (
     <section className="space-y-4" aria-label="Edit Daily Periods">
       {bells.isLoading && <Skeleton className="h-48 rounded-card" role="status" aria-label="Loading Daily Periods" />}
       {bells.isError && <ErrorState error={bells.error} onRetry={() => void bells.refetch()} />}
-      {current && (
-        <>
-          <div className="flex flex-wrap items-end gap-3">
+      {bells.data && (
+        <div className="flex flex-wrap items-end gap-3">
+          {current && (
             <div className="min-w-56">
-              <HelpHeading title="Which Daily Periods" className="mb-1 text-sm font-semibold" help={TIPS.dailyPeriods} />
-              <Combobox aria-label="Which Daily Periods" value={current.bellScheduleId} onChange={setChosen} options={schedules.map((s) => ({ value: s.bellScheduleId, label: s.name, hint: s.isDefault ? 'School default' : BELL_KIND_LABELS[s.kind] }))} searchPlaceholder="Search Daily Periods…" />
+              <HelpHeading title="Daily Period" className="mb-1 text-sm font-semibold" help={TIPS.dailyPeriods} />
+              <Combobox aria-label="Daily Period" value={current.bellScheduleId} onChange={setChosen} options={schedules.map((s) => ({ value: s.bellScheduleId, label: s.name, hint: s.isDefault ? 'School default' : BELL_KIND_LABELS[s.kind] }))} searchPlaceholder="Search Daily Periods…" />
             </div>
-          </div>
-          <ScheduleEditor key={current.bellScheduleId} schedule={current} plan={plan} canEdit={canEdit} onDeleted={() => setChosen('')} />
-        </>
+          )}
+          {canEdit && (
+            <Button variant={current ? 'outline' : 'default'} onClick={() => setCreating(true)}>
+              <Plus /> Create New Daily Period
+            </Button>
+          )}
+          {!current && <p className="text-sm text-muted">No Daily Periods yet. Press the button to make the first one.</p>}
+        </div>
       )}
+      {current && <ScheduleEditor key={current.bellScheduleId} schedule={current} plan={plan} canEdit={canEdit} onDeleted={() => setChosen('')} />}
+      {creating && <CreateDailyPeriodDialog plan={plan} onClose={() => setCreating(false)} onCreated={setChosen} />}
     </section>
   );
 }

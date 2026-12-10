@@ -30,6 +30,7 @@ test.describe('timetable setup', () => {
     await expect(page.getByText('No Daily Periods yet')).toBeVisible();
     await page.getByRole('link', { name: 'Go To School Day Setup' }).click();
 
+    await page.getByRole('button', { name: 'Create New Daily Period' }).click();
     await expect(page.getByTestId('preview-summary')).toContainText(/\d+ lesson periods a day/);
     await page.getByRole('button', { name: 'Create Daily Periods' }).click();
     await expectToast(page, /daily periods “regular” created/i);

@@ -218,7 +218,7 @@ export function PeriodsTab({ plan, canEdit }: { plan: TimetablePlanDTO; canEdit:
       {bells.isLoading && <Skeleton className="h-48 rounded-card" role="status" aria-label="Loading Daily Periods" />}
       {bells.isError && <ErrorState error={bells.error} onRetry={() => void bells.refetch()} />}
       {bells.data && schedules.length === 0 && (
-        <EmptyState title="No Daily Periods yet" description="Make them in School Day Setup: choose the times, then press Create Daily Periods." action={<Button asChild><a href="/timetable/setup?tab=week">Go To School Day Setup</a></Button>} />
+        <EmptyState title="No Daily Periods yet" description="Make them in School Day Setup: press Create New Daily Period, then choose the times." action={<Button asChild><a href="/timetable/setup?tab=week">Go To School Day Setup</a></Button>} />
       )}
       {schedules.length > 0 && assignments.data && <WhoUsesWhich plan={plan} schedules={schedules} assignments={assignments.data} canEdit={canEdit} />}
       {assignments.isError && <Alert tone="danger">{messageFor(assignments.error)}</Alert>}
