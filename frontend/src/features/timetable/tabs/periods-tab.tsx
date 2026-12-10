@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Trash2 } from 'lucide-react';
 import { BELL_KIND_LABELS, WEEKDAYS, WEEKDAY_LABELS, type BellAssignmentsDTO, type BellBulkResultDTO, type BellScheduleDTO, type TimetablePlanDTO, type Weekday } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -18,6 +19,27 @@ import { PERIODS_INTRO } from '../help-copy';
 
 // ───────────────────────────────────────────────────────────── who uses which: three cards
 
+/** "Only on some days? (optional)": a tick box that opens the day buttons. Used by the class-wise card and the one-section card. */
+function SomeDays({ operatingDays, on, onToggle, days, onDays, label }: { operatingDays: Weekday[]; on: boolean; onToggle: (on: boolean) => void; days: Weekday[]; onDays: (days: Weekday[]) => void; label: string }) {
+  return (
+    <>
+      <label className="flex items-center gap-2 text-sm font-semibold">
+        <input type="checkbox" className="size-4 accent-brand" checked={on} onChange={(e) => onToggle(e.target.checked)} />
+        Only on some days? (optional)
+      </label>
+      {on && (
+        <div className="flex flex-wrap gap-2" role="group" aria-label={label}>
+          {WEEKDAYS.filter((d) => operatingDays.includes(d)).map((d) => (
+            <button key={d} type="button" aria-pressed={days.includes(d)} onClick={() => onDays(days.includes(d) ? days.filter((x) => x !== d) : [...days, d])} className={cn('min-h-9 rounded-control border px-3 text-sm font-semibold', days.includes(d) ? 'border-brand bg-brand text-white' : 'border-control bg-white')}>
+              {WEEKDAY_LABELS[d].slice(0, 3)}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 /**
  * The school default (right, top), the class-wise choice (left) and the one-section exception (right, below) are three cards.
  * They share one save call, so a change in any of them refreshes the others.
@@ -32,6 +54,8 @@ function WhoUsesWhich({ plan, schedules, assignments, canEdit }: { plan: Timetab
   const [days, setDays] = useState<Weekday[]>([]);
   const [sectionTemplate, setSectionTemplate] = useState('');
   const [sectionId, setSectionId] = useState('');
+  const [sectionSomeDays, setSectionSomeDays] = useState(false);
+  const [sectionDays, setSectionDays] = useState<Weekday[]>([]);
   const nameOf = useMemo(() => new Map(schedules.map((s) => [s.bellScheduleId, s.name])), [schedules]);
   const options = schedules.map((s) => ({ value: s.bellScheduleId, label: s.name, hint: BELL_KIND_LABELS[s.kind] }));
   const list = classes.data ?? [];
@@ -39,6 +63,7 @@ function WhoUsesWhich({ plan, schedules, assignments, canEdit }: { plan: Timetab
   const apply = useTimetableMutation((body: Record<string, unknown>) => api.post<BellBulkResultDTO>(`/timetable-plans/${plan.planId}/bell-assignments/bulk`, body), {
     success: (r) => (r.defaultSet ? 'School default changed.' : `Daily Periods set for ${r.applied} ${r.applied === 1 ? 'item' : 'items'}.`),
   });
+  const clear = useTimetableMutation((assignmentId: string) => api.post<{ removed: number }>(`/timetable-plans/${plan.planId}/bell-assignments/clear`, { assignmentIds: [assignmentId] }), { success: 'Removed. The section follows its class again.' });
   const usesOf = (classOfferingId: string): string => {
     const rows = assignments.items.filter((a) => a.scope === 'CLASS' && a.classOfferingId === classOfferingId);
     if (rows.length === 0) return `School default (${nameOf.get(assignments.defaultBellScheduleId ?? '') ?? 'none yet'})`;
@@ -46,6 +71,7 @@ function WhoUsesWhich({ plan, schedules, assignments, canEdit }: { plan: Timetab
   };
   const sectionRows = assignments.items.filter((a) => a.scope === 'SECTION');
   const sectionOptions = (resolution.data?.rows ?? []).map((r) => ({ value: r.sectionOfferingId, label: r.label, hint: r.className }));
+  const sectionLabel = (id: string | null) => sectionOptions.find((s) => s.value === id)?.label ?? 'A section';
 
   return (
     <div className="space-y-4">
@@ -56,7 +82,7 @@ function WhoUsesWhich({ plan, schedules, assignments, canEdit }: { plan: Timetab
       )}
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {/* LHS: class-wise */}
-        <Card className="space-y-4 p-4 sm:p-5">
+        <Card className="space-y-4 p-4 sm:p-5" aria-label="Apply class-wise Daily Periods">
           <HelpHeading title="Apply class-wise Daily Periods" help={<p>Pick the Daily Periods for many classes in one go. Example: Regular for Classes 3 to 12, Junior for Nursery to Class 2. A class without its own choice uses the school default.</p>} />
           {classes.isLoading && <Skeleton className="h-24" role="status" aria-label="Loading classes" />}
           {list.length > 0 && (
@@ -112,19 +138,7 @@ function WhoUsesWhich({ plan, schedules, assignments, canEdit }: { plan: Timetab
                   Clear
                 </Button>
               </div>
-              <label className="flex items-center gap-2 text-sm font-semibold">
-                <input type="checkbox" className="size-4 accent-brand" checked={someDays} onChange={(e) => setSomeDays(e.target.checked)} />
-                Only on some days? (optional)
-              </label>
-              {someDays && (
-                <div className="flex flex-wrap gap-2" role="group" aria-label="Days">
-                  {WEEKDAYS.filter((d) => plan.operatingDays.includes(d)).map((d) => (
-                    <button key={d} type="button" aria-pressed={days.includes(d)} onClick={() => setDays(days.includes(d) ? days.filter((x) => x !== d) : [...days, d])} className={cn('min-h-9 rounded-control border px-3 text-sm font-semibold', days.includes(d) ? 'border-brand bg-brand text-white' : 'border-control bg-white')}>
-                      {WEEKDAY_LABELS[d].slice(0, 3)}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <SomeDays operatingDays={plan.operatingDays} on={someDays} onToggle={setSomeDays} days={days} onDays={setDays} label="Days for these classes" />
               <Button disabled={!template || picked.length === 0 || (someDays && days.length === 0)} loading={apply.isPending} loadingText="Saving…" onClick={() => apply.mutate({ bellScheduleId: template, scope: 'CLASS', classOfferingIds: picked, ...(someDays ? { weekdays: days } : {}) })}>
                 Apply To {picked.length} {picked.length === 1 ? 'Class' : 'Classes'}
               </Button>
@@ -134,7 +148,7 @@ function WhoUsesWhich({ plan, schedules, assignments, canEdit }: { plan: Timetab
 
         {/* RHS: school default, then the one-section exception */}
         <div className="space-y-4">
-          <Card className="space-y-3 p-4 sm:p-5">
+          <Card className="space-y-3 p-4 sm:p-5" aria-label="Set school default">
             <HelpHeading title="Set school default" help={<p>The Daily Periods every class uses unless you choose other ones for it. Most schools only need this one.</p>} />
             <ComboboxField
               label="School default"
@@ -148,13 +162,21 @@ function WhoUsesWhich({ plan, schedules, assignments, canEdit }: { plan: Timetab
             />
           </Card>
 
-          <Card className="space-y-3 p-4 sm:p-5">
-            <HelpHeading title="Different for one section" help={<p>Use this only when one section follows other Daily Periods than its class. Example: 8-B has a shorter day.</p>} />
+          <Card className="space-y-3 p-4 sm:p-5" aria-label="Different for one section">
+            <HelpHeading title="Different for one section" help={<p>Use this only when one section follows other Daily Periods than its class. Example: 8-B has a shorter day, or 8-B uses Junior only on Saturday.</p>} />
             {sectionRows.length > 0 ? (
               <ul className="space-y-1 text-sm" aria-label="Sections with their own Daily Periods">
                 {sectionRows.map((r) => (
-                  <li key={r.assignmentId}>
-                    {sectionOptions.find((s) => s.value === r.sectionOfferingId)?.label ?? 'A section'}: {nameOf.get(r.bellScheduleId)}
+                  <li key={r.assignmentId} className="flex items-center justify-between gap-2 rounded-xl border border-line px-3 py-1.5">
+                    <span>
+                      <span className="font-semibold">{sectionLabel(r.sectionOfferingId)}</span>: {nameOf.get(r.bellScheduleId)}
+                      {r.weekdays.length > 0 && ` on ${r.weekdays.map((d) => WEEKDAY_LABELS[d].slice(0, 3)).join(', ')}`}
+                    </span>
+                    {canEdit && (
+                      <Button variant="ghost" size="icon" aria-label={`Remove ${nameOf.get(r.bellScheduleId) ?? 'Daily Periods'} from ${sectionLabel(r.sectionOfferingId)}`} disabled={clear.isPending} onClick={() => clear.mutate(r.assignmentId)}>
+                        <Trash2 />
+                      </Button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -167,7 +189,8 @@ function WhoUsesWhich({ plan, schedules, assignments, canEdit }: { plan: Timetab
                   <ComboboxField label="Section" required value={sectionId} onChange={setSectionId} options={sectionOptions} placeholder="Choose section" searchPlaceholder="Search sections…" />
                   <ComboboxField label="Daily Periods" required value={sectionTemplate} onChange={setSectionTemplate} options={options} placeholder="Choose Daily Periods" searchPlaceholder="Search Daily Periods…" />
                 </div>
-                <Button disabled={!sectionId || !sectionTemplate} loading={apply.isPending} loadingText="Saving…" onClick={() => apply.mutate({ bellScheduleId: sectionTemplate, scope: 'SECTION', sectionOfferingIds: [sectionId] })}>
+                <SomeDays operatingDays={plan.operatingDays} on={sectionSomeDays} onToggle={setSectionSomeDays} days={sectionDays} onDays={setSectionDays} label="Days for this section" />
+                <Button disabled={!sectionId || !sectionTemplate || (sectionSomeDays && sectionDays.length === 0)} loading={apply.isPending} loadingText="Saving…" onClick={() => apply.mutate({ bellScheduleId: sectionTemplate, scope: 'SECTION', sectionOfferingIds: [sectionId], ...(sectionSomeDays ? { weekdays: sectionDays } : {}) })}>
                   Save For This Section
                 </Button>
               </>

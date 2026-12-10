@@ -283,8 +283,9 @@ describe('School Day Setup, School Week and Daily Periods (TT-03 to 05)', () => 
     const user = userEvent.setup();
     await user.click(await screen.findByRole('checkbox', { name: 'Select all classes' }));
     await pickOption(user, screen.getByRole('combobox', { name: 'Apply these Daily Periods' }), /^Junior/);
-    await user.click(screen.getByRole('checkbox', { name: /Only on some days/ }));
-    await user.click(screen.getByRole('button', { name: 'Sat' }));
+    const classCard = screen.getByRole('region', { name: 'Apply class-wise Daily Periods' });
+    await user.click(within(classCard).getByRole('checkbox', { name: /Only on some days/ }));
+    await user.click(within(classCard).getByRole('button', { name: 'Sat' }));
     await user.click(screen.getByRole('button', { name: 'Apply To 2 Classes' }));
     await waitFor(() => expect(mock.callsTo('/bell-assignments/bulk', 'POST')).toHaveLength(1));
     expect(mock.callsTo('/bell-assignments/bulk', 'POST')[0]!.body).toEqual({ bellScheduleId: JUNIOR_ID, scope: 'CLASS', classOfferingIds: [CLASS_OFFERING_ID, 'c9c9c9c9-0000-4000-8000-000000000009'], weekdays: ['SAT'] });
@@ -299,6 +300,40 @@ describe('School Day Setup, School Week and Daily Periods (TT-03 to 05)', () => 
     expect(screen.getByRole('heading', { name: /^Different for one section/ })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: /^Section/ })).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Which Daily Periods' })).not.toBeInTheDocument();
+  });
+
+  it('(TT-05) one section can follow other Daily Periods only on some days', async () => {
+    const mock = mockApi('SCHOOL_ADMIN', base({
+      [`GET ${API}/timetable-plans/${PLAN_ID}/bell-resolution`]: { data: { planId: PLAN_ID, operatingDays: plan.operatingDays, rows: [{ sectionOfferingId: SECTION_A_ID, classOfferingId: CLASS_OFFERING_ID, label: '8-A', className: 'Class 8', byDay: {}, missingDays: [] }], missing: [] } },
+      [`POST ${API}/timetable-plans/${PLAN_ID}/bell-assignments/bulk`]: { data: { applied: 1, defaultSet: false, items: [] } },
+    }));
+    renderAt('/timetable/setup?tab=periods');
+    const user = userEvent.setup();
+    const card = await screen.findByRole('region', { name: 'Different for one section' });
+    await pickOption(user, within(card).getByRole('combobox', { name: /^Section/ }), /^8-A/);
+    await pickOption(user, within(card).getByRole('combobox', { name: /^Daily Periods/ }), /^Junior/);
+    const save = within(card).getByRole('button', { name: 'Save For This Section' });
+    await user.click(within(card).getByRole('checkbox', { name: /Only on some days/ }));
+    expect(save).toBeDisabled();
+    await user.click(within(card).getByRole('button', { name: 'Sat' }));
+    await user.click(save);
+    await waitFor(() => expect(mock.callsTo('/bell-assignments/bulk', 'POST')).toHaveLength(1));
+    expect(mock.callsTo('/bell-assignments/bulk', 'POST')[0]!.body).toEqual({ bellScheduleId: JUNIOR_ID, scope: 'SECTION', sectionOfferingIds: [SECTION_A_ID], weekdays: ['SAT'] });
+  });
+
+  it('(TT-05) a section with its own Daily Periods shows the days and can be given back to its class', async () => {
+    const mock = mockApi('SCHOOL_ADMIN', base({
+      [`GET ${API}/timetable-plans/${PLAN_ID}/bell-assignments`]: { data: { defaultBellScheduleId: BELL_ID, items: [{ assignmentId: 'as-1', planId: PLAN_ID, scope: 'SECTION', classOfferingId: null, sectionOfferingId: SECTION_A_ID, bellScheduleId: JUNIOR_ID, weekdays: ['SAT'] }] } satisfies { defaultBellScheduleId: string; items: BellAssignmentsDTO['items'] } },
+      [`GET ${API}/timetable-plans/${PLAN_ID}/bell-resolution`]: { data: { planId: PLAN_ID, operatingDays: plan.operatingDays, rows: [{ sectionOfferingId: SECTION_A_ID, classOfferingId: CLASS_OFFERING_ID, label: '8-A', className: 'Class 8', byDay: {}, missingDays: [] }], missing: [] } },
+      [`POST ${API}/timetable-plans/${PLAN_ID}/bell-assignments/clear`]: { data: { removed: 1 } },
+    }));
+    renderAt('/timetable/setup?tab=periods');
+    const user = userEvent.setup();
+    const list = await screen.findByRole('list', { name: 'Sections with their own Daily Periods' });
+    await waitFor(() => expect(list).toHaveTextContent('8-A: Junior on Sat'));
+    await user.click(within(list).getByRole('button', { name: 'Remove Junior from 8-A' }));
+    await waitFor(() => expect(mock.callsTo('/bell-assignments/clear', 'POST')).toHaveLength(1));
+    expect(mock.callsTo('/bell-assignments/clear', 'POST')[0]!.body).toEqual({ assignmentIds: ['as-1'] });
   });
 
   it('(TT-05) sections with no Daily Periods are listed, and the school default is one pick', async () => {
