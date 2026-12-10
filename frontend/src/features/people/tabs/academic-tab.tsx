@@ -31,6 +31,7 @@ import {
 } from '../../academic/api';
 import { useFacultyAssignments, usePeopleMutation } from '../api';
 import { CancelAssignmentDialog, EndAssignmentDialog } from '../assignment-dialogs';
+import { sortAssignments } from '../assignment-order';
 import { ASSIGNMENT_TYPE_HINTS, END_CANCEL_HELP } from '../help-copy';
 
 const NEEDS_SECTIONS: AcademicAssignmentType[] = [
@@ -441,6 +442,7 @@ export function AcademicTab({ employee }: { employee: EmployeeProfileDTO }) {
     '';
   const session = usable.find((s) => s.academicSessionId === sessionId);
   const list = useFacultyAssignments(employee.employeeId, sessionId || undefined, !!sessionId);
+  const rows = useMemo(() => sortAssignments(list.data ?? []), [list.data]);
   const [assigning, setAssigning] = useState(false);
   const [ending, setEnding] = useState<FacultyAssignmentDTO | null>(null);
   const [cancelling, setCancelling] = useState<FacultyAssignmentDTO | null>(null);
@@ -538,7 +540,7 @@ export function AcademicTab({ employee }: { employee: EmployeeProfileDTO }) {
                     <caption className="sr-only">Classes and subjects</caption>
                     <thead className="border-b border-line bg-canvas/70">
                       <tr>
-                        {['Class', 'Subject', 'Role', 'Location', 'Dates', 'Status', ''].map(
+                        {['No.', 'Class', 'Subject', 'Role', 'Location', 'Dates', 'Status', ''].map(
                           (h, i) => (
                             <th
                               key={i}
@@ -552,8 +554,9 @@ export function AcademicTab({ employee }: { employee: EmployeeProfileDTO }) {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line">
-                      {(list.data ?? []).map((a) => (
+                      {rows.map((a, index) => (
                         <tr key={a.academicAssignmentId}>
+                          <td className="px-3 py-3 text-muted tabular-nums">{index + 1}</td>
                           <td className="px-3 py-3 font-semibold">{classLabel(a)}</td>
                           <td className="px-3 py-3">{a.subjectName ?? '—'}</td>
                           <td className="px-3 py-3">
@@ -597,9 +600,10 @@ export function AcademicTab({ employee }: { employee: EmployeeProfileDTO }) {
                   </table>
                 </div>
                 <ul className="divide-y divide-line md:hidden" aria-label="Classes and subjects">
-                  {(list.data ?? []).map((a) => (
+                  {rows.map((a, index) => (
                     <li key={a.academicAssignmentId} className="space-y-1.5 py-3">
                       <p className="font-semibold">
+                        <span className="mr-1.5 font-normal text-muted tabular-nums">{index + 1}.</span>
                         {classLabel(a)}
                         {a.subjectName ? ` · ${a.subjectName}` : ''}
                       </p>

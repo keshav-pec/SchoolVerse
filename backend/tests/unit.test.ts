@@ -437,8 +437,8 @@ describe('data classification (SEC-01, PRD §15 and §37)', () => {
     };
 
     const directory = JSON.stringify(toDirectoryDTO(employee, h));
-    const profile = JSON.stringify(toProfileDTO(employee, h, { viewPersonal: false, deletable: false }));
-    const personal = JSON.stringify(toProfileDTO(employee, h, { viewPersonal: true, deletable: false }));
+    const profile = JSON.stringify(toProfileDTO(employee, h, { viewPersonal: false, deletable: false, showWorkload: true }));
+    const personal = JSON.stringify(toProfileDTO(employee, h, { viewPersonal: true, deletable: false, showWorkload: true }));
 
     const personalFields = (Object.entries(DATA_CLASSIFICATION.person) as [string, DataClass][]).concat(Object.entries(DATA_CLASSIFICATION.employee) as [string, DataClass][]);
     for (const [field, cls] of personalFields) {

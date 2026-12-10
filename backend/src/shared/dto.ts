@@ -699,6 +699,11 @@ export interface EmployeeProfileDTO extends EmployeeDirectoryDTO {
   legalLastName: string;
   joiningDate: string;
   confirmationDate: string | null;
+  /**
+   * Most hours a week this teacher should be given. Teaching staff only; null when not set.
+   * Left out when the teacher is the one looking: it is for the school office, not for them.
+   */
+  maxWorkloadHours?: number | null;
   reportingManager: { employeeId: string; employeeCode: string; fullName: string } | null;
   exit: { exitDate: string; exitReasonCategory: ExitReasonCategory; note?: string | null } | null;
   /** Present only with `employee:view_personal`. */

@@ -39,6 +39,7 @@ export const DATA_CLASSIFICATION = {
     departmentId: 'INTERNAL',
     designationId: 'INTERNAL',
     reportingManagerId: 'INTERNAL',
+    maxWorkloadHours: 'INTERNAL',
     officialEmail: 'INTERNAL',
     officialPhone: 'INTERNAL',
     status: 'INTERNAL',

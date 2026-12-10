@@ -96,6 +96,7 @@ export const FIELD_LABELS: Record<string, string> = {
   employeeCode: 'Employee code',
   employeeCategory: 'Category',
   employmentType: 'Employment type',
+  maxWorkloadHours: 'Maximum workload (hours a week)',
   joiningDate: 'Joining date',
   confirmationDate: 'Confirmed on',
   departmentId: 'Department',

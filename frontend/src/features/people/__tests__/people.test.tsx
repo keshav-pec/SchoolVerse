@@ -504,6 +504,40 @@ describe('Classes & Subjects tab (FSM-04)', () => {
       ],
     });
   });
+
+  it('numbers the rows and sorts them by class, then section, then subject', async () => {
+    const a = (id: string, schoolClassName: string, sectionName: string | null, subjectName: string | null) => ({
+      academicAssignmentId: id, employeeId: EMPLOYEE_ID, academicSessionId: SESSION, locationId: MOH, locationCode: 'MOH',
+      schoolClassName, sectionCode: sectionName, sectionName, subjectName, assignmentType: 'SUBJECT_FACULTY',
+      effectiveFrom: '2026-04-01', effectiveTo: null, status: 'ACTIVE',
+    });
+    mockApi('SCHOOL_ADMIN', {
+      [`GET ${API}/academic-sessions`]: { data: [session] },
+      [`GET ${API}/employees/${EMPLOYEE_ID}/academic-assignments`]: {
+        data: [
+          a('1', 'Class 10', 'A', 'Maths'),
+          a('2', 'Class 2', 'B', 'Maths'),
+          a('3', 'Class 2', 'A', 'Science'),
+          a('4', 'Class 2', 'A', 'English'),
+          a('5', 'LKG', 'A', 'Rhymes'),
+        ],
+      },
+    });
+    renderWithApp(
+      <Ready>
+        <AcademicTab employee={employeeProfile()} />
+      </Ready>,
+    );
+    const table = await screen.findByRole('table', { name: /classes and subjects/i });
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows.map((r) => within(r).getAllByRole('cell').slice(0, 3).map((c) => c.textContent))).toEqual([
+      ['1', 'LKG · A', 'Rhymes'],
+      ['2', 'Class 2 · A', 'English'],
+      ['3', 'Class 2 · A', 'Science'],
+      ['4', 'Class 2 · B', 'Maths'],
+      ['5', 'Class 10 · A', 'Maths'],
+    ]);
+  });
 });
 
 describe('Employee record tabs', () => {
@@ -527,5 +561,50 @@ describe('Employee record tabs', () => {
     expect(tabs).toEqual(['Overview', 'Classes & Subjects', 'Contact', 'IDs & Bank', 'Documents', 'Login', 'History']);
     expect(screen.getByRole('button', { name: 'What the statuses mean' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /record exit/i })).toBeInTheDocument();
+  });
+
+  it('shows the maximum workload for teaching staff only, and saves it from Edit work details', async () => {
+    const api = mockApi('SCHOOL_ADMIN', {
+      [`GET ${API}/employees/${EMPLOYEE_ID}`]: { data: employeeProfile({ maxWorkloadHours: 24 }) },
+      [`GET ${API}/employees/${EMPLOYEE_ID}/location-assignments`]: { data: [] },
+      [`GET ${API}/departments`]: { data: [] },
+      [`GET ${API}/designations`]: { data: [] },
+      [`PATCH ${API}/employees/${EMPLOYEE_ID}`]: ({ body }) => ({ data: employeeProfile(body as object) }),
+    });
+    renderWithApp(
+      <Ready>
+        <Routes>
+          <Route path="/people/:employeeId" element={<EmployeePage />} />
+        </Routes>
+      </Ready>,
+      { route: `/people/${EMPLOYEE_ID}` },
+    );
+    expect(await screen.findByText('24 hours a week')).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /^edit$/i }));
+    const field = await screen.findByLabelText(/maximum workload/i);
+    expect(field).toHaveValue(24);
+    await user.clear(field);
+    await user.type(field, '18');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(api.callsTo(`/employees/${EMPLOYEE_ID}`, 'PATCH')).toHaveLength(1));
+    expect(api.callsTo(`/employees/${EMPLOYEE_ID}`, 'PATCH')[0]!.body).toEqual({ maxWorkloadHours: '18' });
+  });
+
+  it('hides the workload for non-teaching staff', async () => {
+    mockApi('SCHOOL_ADMIN', {
+      [`GET ${API}/employees/${EMPLOYEE_ID}`]: { data: employeeProfile({ employeeCategory: 'NON_TEACHING_STAFF' }) },
+      [`GET ${API}/employees/${EMPLOYEE_ID}/location-assignments`]: { data: [] },
+    });
+    renderWithApp(
+      <Ready>
+        <Routes>
+          <Route path="/people/:employeeId" element={<EmployeePage />} />
+        </Routes>
+      </Ready>,
+      { route: `/people/${EMPLOYEE_ID}` },
+    );
+    expect(await screen.findByRole('heading', { name: 'Work details' })).toBeInTheDocument();
+    expect(screen.queryByText('Maximum workload')).not.toBeInTheDocument();
   });
 });

@@ -32,7 +32,7 @@ export async function getSelfProfile(ctx: ServiceContext): Promise<SelfProfileDT
   ]);
   return {
     // The employee's own personal contact is theirs to see, whatever their role's permissions say.
-    profile: toProfileDTO(employee, h, { viewPersonal: true, deletable: false }),
+    profile: toProfileDTO(employee, h, { viewPersonal: true, deletable: false, showWorkload: false }),
     dateOfBirth: person.dateOfBirth ?? null,
     restricted: toRestrictedDTO({ employeeId: employee._id, personId: employee.personId }, restricted, person.dateOfBirth),
     locationAssignments,

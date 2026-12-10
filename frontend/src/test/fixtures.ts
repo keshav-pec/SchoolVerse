@@ -136,6 +136,7 @@ export function employeeProfile(overrides: Partial<EmployeeProfileDTO> = {}): Em
     legalLastName: 'Sharma',
     joiningDate: '2016-04-01',
     confirmationDate: null,
+    maxWorkloadHours: null,
     reportingManager: null,
     exit: null,
     lifecycleActions: ['leave', 'suspend', 'exit'],

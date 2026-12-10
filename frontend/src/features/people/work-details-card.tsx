@@ -28,9 +28,15 @@ interface FormState {
   departmentId: string;
   designationId: string;
   reportingManagerId: string;
+  maxWorkloadHours: string;
 }
 
+/** Teaching staff only, and left out when the teacher is the one looking (the server sends nothing then). */
+const hasWorkload = (employee: EmployeeProfileDTO) =>
+  employee.employeeCategory === 'FACULTY' && employee.maxWorkloadHours !== undefined;
+
 function EditDrawer({ employee, onClose }: { employee: EmployeeProfileDTO; onClose: () => void }) {
+  const showWorkload = hasWorkload(employee);
   const departments = useDepartments();
   const designations = useDesignations();
   const managers = useEmployees({ pageSize: 100 });
@@ -42,6 +48,7 @@ function EditDrawer({ employee, onClose }: { employee: EmployeeProfileDTO; onClo
     departmentId: employee.department.departmentId,
     designationId: employee.designation.designationId,
     reportingManagerId: employee.reportingManager?.employeeId ?? '',
+    maxWorkloadHours: employee.maxWorkloadHours == null ? '' : String(employee.maxWorkloadHours),
   };
   const { form, setForm, set, errors, formError, save, submit } = useEmployeeEditForm(employee, initial, 'Work details saved.', onClose);
   return (
@@ -137,6 +144,20 @@ function EditDrawer({ employee, onClose }: { employee: EmployeeProfileDTO; onClo
               searchPlaceholder="Search people…"
               error={errors.reportingManagerId}
             />
+            {showWorkload && (
+              <TextField
+                label="Maximum workload (hours a week)"
+                type="number"
+                inputMode="decimal"
+                min={0.5}
+                max={80}
+                step={0.5}
+                hint="Optional. The most teaching hours a week they should be given, e.g. 24."
+                value={form.maxWorkloadHours}
+                onChange={set('maxWorkloadHours')}
+                error={errors.maxWorkloadHours}
+              />
+            )}
           </DrawerBody>
           <DrawerFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={save.isPending}>
@@ -155,6 +176,7 @@ function EditDrawer({ employee, onClose }: { employee: EmployeeProfileDTO; onClo
 /** Their job at the school: code, category, team, title, manager and dates (what used to be the Employment tab). */
 export function WorkDetailsCard({ employee }: { employee: EmployeeProfileDTO }) {
   const [editing, setEditing] = useState(false);
+  const showWorkload = hasWorkload(employee);
   return (
     <Card>
       <CardHeader>
@@ -183,6 +205,11 @@ export function WorkDetailsCard({ employee }: { employee: EmployeeProfileDTO }) 
             ? `${employee.reportingManager.fullName} (${employee.reportingManager.employeeCode})`
             : null}
         </InfoItem>
+        {showWorkload && (
+          <InfoItem label="Maximum workload">
+            {employee.maxWorkloadHours == null ? null : `${employee.maxWorkloadHours} hours a week`}
+          </InfoItem>
+        )}
         <InfoItem label="Joining date">{formatDateOnly(employee.joiningDate)}</InfoItem>
         <InfoItem label="Confirmed on">
           {employee.confirmationDate ? formatDateOnly(employee.confirmationDate) : null}

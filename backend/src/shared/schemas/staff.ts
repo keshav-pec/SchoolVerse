@@ -17,6 +17,23 @@ import { countrySchema, optionalDateSchema, optionalEmailSchema, optionalPhoneSc
 
 const emptyToNull = (v: unknown) => (v === null || (typeof v === 'string' && v.trim() === '') ? null : v);
 
+/** Most hours a week a teacher may be given. Optional; blank clears it. Half hours are fine (e.g. 22.5). */
+export const MAX_WORKLOAD_HOURS_LIMIT = 80;
+export const maxWorkloadHoursSchema = z
+  .preprocess(
+    (v) => {
+      const value = emptyToNull(v);
+      return typeof value === 'string' ? Number(value.trim()) : value;
+    },
+    z
+      .number({ message: 'Enter the hours as a number, e.g. 24.' })
+      .min(0.5, { message: 'Enter at least half an hour.' })
+      .max(MAX_WORKLOAD_HOURS_LIMIT, { message: `Enter ${MAX_WORKLOAD_HOURS_LIMIT} hours or fewer.` })
+      .refine((n) => Number.isInteger(n * 2), { message: 'Use whole or half hours, e.g. 24 or 22.5.' })
+      .nullable(),
+  )
+  .optional();
+
 const nullableUuid = z.preprocess(emptyToNull, uuidSchema.nullable()).optional();
 
 // ───────────────────────────────────────────────────────────── codes
@@ -148,6 +165,8 @@ const employeeShape = {
   departmentId: uuidSchema,
   designationId: uuidSchema,
   reportingManagerId: nullableUuid,
+  /** Teaching staff only. */
+  maxWorkloadHours: maxWorkloadHoursSchema,
   officialEmail: optionalEmailSchema,
   officialPhone: optionalPhoneSchema,
 };
@@ -175,6 +194,7 @@ export const EMPLOYEE_EDITABLE_FIELDS = [
   'departmentId',
   'designationId',
   'reportingManagerId',
+  'maxWorkloadHours',
   'officialEmail',
   'officialPhone',
 ] as const;

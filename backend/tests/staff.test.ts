@@ -168,6 +168,23 @@ describe('onboarding: person + employee master (FSM-01)', () => {
     expectError(await t.agent.patch(`${API}/employees/${e.employeeId}`).send({ employeeCategory: 'NON_TEACHING_STAFF' }), 409, 'EMPLOYEE_CATEGORY_MISMATCH');
   });
 
+  it('records an optional maximum workload in hours for teaching staff only', async () => {
+    const t = await staffSchool();
+    const teacher = await addActiveEmployee(t, { employeeCode: 'FAC-001' });
+    expect(teacher.maxWorkloadHours).toBeNull();
+
+    const set = (await t.agent.patch(`${API}/employees/${teacher.employeeId}`).send({ maxWorkloadHours: '24' }).expect(200)).body.data as EmployeeProfileDTO;
+    expect(set.maxWorkloadHours).toBe(24);
+    expect(((await t.agent.patch(`${API}/employees/${teacher.employeeId}`).send({ maxWorkloadHours: 22.5 }).expect(200)).body.data as EmployeeProfileDTO).maxWorkloadHours).toBe(22.5);
+    for (const bad of [0, 81, 'abc', 10.3]) {
+      expectError(await t.agent.patch(`${API}/employees/${teacher.employeeId}`).send({ maxWorkloadHours: bad }), 400, 'VALIDATION_FAILED');
+    }
+    expect(((await t.agent.patch(`${API}/employees/${teacher.employeeId}`).send({ maxWorkloadHours: '' }).expect(200)).body.data as EmployeeProfileDTO).maxWorkloadHours).toBeNull();
+
+    const clerk = await addActiveEmployee(t, { employeeCode: 'STF-001', employeeCategory: 'NON_TEACHING_STAFF' });
+    expectError(await t.agent.patch(`${API}/employees/${clerk.employeeId}`).send({ maxWorkloadHours: 20 }), 400, 'VALIDATION_FAILED');
+  });
+
   it('QA S11: a PATCH with status, role, tenant or unknown keys is rejected and changes nothing', async () => {
     const t = await staffSchool();
     const e = await addEmployee(t);
@@ -919,6 +936,19 @@ describe('restricted data: mask, reveal, update (SEC-02)', () => {
 });
 
 describe('self-service profile (FSM-06)', () => {
+  it('the maximum workload is never shown to the teacher it is about', async () => {
+    const t = await staffSchool();
+    const employee = await withRestricted(t, { legalFirstName: 'Priya' });
+    await t.agent.patch(`${API}/employees/${employee.employeeId}`).send({ maxWorkloadHours: 24 }).expect(200);
+    const login = await loginAs(t, 'FACULTY', employee);
+
+    const me = data<SelfProfileDTO>(await login.agent.get(`${API}/me/profile`).expect(200));
+    expect(me.profile).not.toHaveProperty('maxWorkloadHours');
+    expect(JSON.stringify(me)).not.toContain('maxWorkloadHours');
+    // The school office still sees it.
+    expect(((await t.agent.get(`${API}/employees/${employee.employeeId}`).expect(200)).body.data as EmployeeProfileDTO).maxWorkloadHours).toBe(24);
+  });
+
   it('QA F6: the self profile returns the employee’s own record, personal contact and masked restricted values — nothing else', async () => {
     const t = await staffSchool();
     const employee = await withRestricted(t, { personalEmail: 'me.personal@greenfield.demo', legalFirstName: 'Priya' });

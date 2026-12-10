@@ -58,6 +58,13 @@ export function assertEmploymentDates(joiningDate: string, confirmationDate: str
   }
 }
 
+/** A workload limit only makes sense for teaching staff. */
+export function assertWorkloadAllowed(category: string, maxWorkloadHours: number | null | undefined) {
+  if (maxWorkloadHours != null && category !== 'FACULTY') {
+    throw AppError.validation({ maxWorkloadHours: 'Only teaching staff have a maximum workload.' });
+  }
+}
+
 export async function loadPerson(tenantId: string, personId: string, db?: ClientSession): Promise<PersonDoc> {
   const doc = await Person.findOne({ _id: personId, tenantId }).session(db ?? null).lean<PersonDoc>();
   if (!doc) throw AppError.notFound('Person not found.');

@@ -20,6 +20,7 @@ import { escapeRegex, pickDefined } from '../../core/objects';
 import { duplicateKeyFields } from '../../db/errors';
 import { withTransaction } from '../../db/transaction';
 import { can, type ServiceContext } from '../../platform/rbac/tenant-context';
+import { User } from '../../platform/users/user.model';
 import { diffFields } from '../audit/diff';
 import { masterService } from '../master/master.service';
 import { getCurrentSchool } from '../school/school.service';
@@ -28,7 +29,7 @@ import { AcademicAssignment, LocationAssignment, Responsibility } from './assign
 import { auditScopeOf, classifiedDiff, recordStaffAudit } from './audit';
 import { hydrate } from './directory';
 import { Employee, LIVE_EMPLOYEE_STATUSES, type EmployeeDoc } from './employee.model';
-import { assertEmploymentDates, assertValidManager, assertWritable, loadEmployee } from './guards';
+import { assertEmploymentDates, assertValidManager, assertWorkloadAllowed, assertWritable, loadEmployee } from './guards';
 import { hasRegisteredHistory } from './hooks';
 import { DIRECTORY_STATUSES } from './lifecycle';
 import { requireActiveMaster } from './master.service';
@@ -72,9 +73,15 @@ async function isDeletable(ctx: ServiceContext, employee: EmployeeDoc, db?: Clie
   return !academic && !responsibility && !reports && !registered;
 }
 
+/** True when the signed-in user is this employee. The workload limit is set about a teacher, so they never see or change their own. */
+async function isCallerRecord(ctx: ServiceContext, employee: EmployeeDoc): Promise<boolean> {
+  const user = await User.findOne({ _id: ctx.userId, tenantId: ctx.tenantId }).select('personId').lean<{ personId?: string | null }>();
+  return !!user?.personId && user.personId === employee.personId;
+}
+
 export async function profileOf(ctx: ServiceContext, employee: EmployeeDoc, db?: ClientSession): Promise<EmployeeProfileDTO> {
   const [h, deletable] = await Promise.all([hydrate(ctx, [employee], { db }), isDeletable(ctx, employee, db)]);
-  return toProfileDTO(employee, h, { viewPersonal: can(ctx, 'employee:view_personal'), deletable });
+  return toProfileDTO(employee, h, { viewPersonal: can(ctx, 'employee:view_personal'), deletable, showWorkload: !(await isCallerRecord(ctx, employee)) });
 }
 
 // ───────────────────────────────────────────────────────────── reads
@@ -224,6 +231,7 @@ export async function createEmployee(ctx: ServiceContext, data: CreateEmployeeDa
   try {
     const employeeId = await withTransaction(async (db) => {
       assertEmploymentDates(data.joiningDate, data.confirmationDate);
+      assertWorkloadAllowed(data.employeeCategory, data.maxWorkloadHours);
       await requireActiveMaster(ctx, 'department', data.departmentId, 'departmentId', db);
       await requireActiveMaster(ctx, 'designation', data.designationId, 'designationId', db);
       await masterService.assertOperationalLocation(ctx, data.primaryLocationId, db);
@@ -285,6 +293,7 @@ export async function createEmployee(ctx: ServiceContext, data: CreateEmployeeDa
             departmentId: data.departmentId,
             designationId: data.designationId,
             reportingManagerId: data.reportingManagerId ?? null,
+            maxWorkloadHours: data.maxWorkloadHours ?? null,
             officialEmail: data.officialEmail ?? null,
             officialPhone: data.officialPhone ?? null,
             status: 'ONBOARDING',
@@ -348,6 +357,12 @@ export async function updateEmployee(ctx: ServiceContext, employeeId: string, pa
       const employeePatch = pick(changes, EMPLOYEE_EDITABLE_FIELDS);
       const mergedPerson = { ...person, ...personPatch } as PersonDoc;
       const mergedEmployee = { ...before, ...employeePatch } as EmployeeDoc;
+      if (changes.maxWorkloadHours !== undefined && (await isCallerRecord(ctx, before))) {
+        throw AppError.validation({ maxWorkloadHours: 'You cannot change your own workload limit. Ask a colleague in the school office.' });
+      }
+      assertWorkloadAllowed(mergedEmployee.employeeCategory, changes.maxWorkloadHours as number | null | undefined);
+      // Moving someone to non-teaching staff drops the teaching limit with it.
+      if (mergedEmployee.employeeCategory !== 'FACULTY') mergedEmployee.maxWorkloadHours = null;
 
       const employeeDiff = diffFields(before, mergedEmployee, EMPLOYEE_EDITABLE_FIELDS);
       const personDiff = classifiedDiff('person', person, mergedPerson, PERSON_EDITABLE_FIELDS);

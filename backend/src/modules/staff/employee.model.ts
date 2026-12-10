@@ -19,6 +19,7 @@ export interface EmployeeDoc extends BaseDoc, AuditFields {
   departmentId: string;
   designationId: string;
   reportingManagerId: string | null;
+  maxWorkloadHours: number | null;
   officialEmail: string | null;
   officialPhone: string | null;
   status: EmployeeStatus;
@@ -46,6 +47,7 @@ const employeeSchema = new Schema<EmployeeDoc>(
     departmentId: { type: String, required: true },
     designationId: { type: String, required: true },
     reportingManagerId: { type: String, default: null },
+    maxWorkloadHours: { type: Number, default: null, min: 0.5, max: 80 },
     officialEmail: { type: String, default: null, lowercase: true, trim: true },
     officialPhone: { type: String, default: null },
     status: { type: String, enum: EMPLOYEE_STATUSES, default: 'ONBOARDING', required: true },

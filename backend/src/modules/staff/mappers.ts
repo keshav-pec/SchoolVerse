@@ -103,7 +103,7 @@ function toPersonalDTO(person: PersonDoc): EmployeePersonalDTO {
  * INTERNAL, plus PERSONAL contact when `viewPersonal`. Never date of birth, government IDs or bank details:
  * those only exist in the masked restricted profile.
  */
-export function toProfileDTO(employee: EmployeeDoc, h: Hydration, options: { viewPersonal: boolean; deletable: boolean }): EmployeeProfileDTO {
+export function toProfileDTO(employee: EmployeeDoc, h: Hydration, options: { viewPersonal: boolean; deletable: boolean; showWorkload: boolean }): EmployeeProfileDTO {
   const person = h.people.get(employee.personId) ?? missing('person', employee.personId);
   return {
     ...toDirectoryDTO(employee, h),
@@ -114,6 +114,7 @@ export function toProfileDTO(employee: EmployeeDoc, h: Hydration, options: { vie
     legalLastName: person.legalLastName,
     joiningDate: employee.joiningDate,
     confirmationDate: employee.confirmationDate ?? null,
+    ...(options.showWorkload ? { maxWorkloadHours: employee.maxWorkloadHours ?? null } : {}),
     reportingManager: employee.reportingManagerId ? h.managers.get(employee.reportingManagerId) ?? null : null,
     exit:
       employee.exitDate && employee.exitReasonCategory
