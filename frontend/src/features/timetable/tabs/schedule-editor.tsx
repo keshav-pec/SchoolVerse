@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Copy, Pencil, Plus, Star, Trash2 } from 'lucide-react';
 import {
-  BELL_KINDS,
+  BELL_CATEGORIES,
   BELL_KIND_LABELS,
   PERIOD_TYPES,
   PERIOD_TYPE_LABELS,
@@ -14,23 +14,24 @@ import {
 } from '@shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { Combobox } from '@/components/ui/combobox';
 import { ComboboxField, TextField } from '@/components/ui/field';
-import { Skeleton } from '@/components/ui/skeleton';
+import { Combobox } from '@/components/ui/combobox';
+import { Input } from '@/components/ui/input';
 import { ConfirmDialog } from '@/components/sv/confirm-dialog';
-import { ErrorState } from '@/components/sv/error-state';
-import { HelpHeading } from '@/components/sv/help';
 import { Modal } from '@/components/sv/modal';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useBellSchedules, useTimetableMutation } from '../api';
-import { TIPS } from '../help-copy';
 import { Timeline, TimelineLegend } from '../timeline';
-import { CreateDailyPeriodDialog } from './create-daily-period';
+import { ColumnHeads, RowCell, SetupSection } from './setup-form-parts';
 
 const typeOptions = PERIOD_TYPES.map((t) => ({ value: t, label: PERIOD_TYPE_LABELS[t] }));
-const kindOptions = BELL_KINDS.map((k) => ({ value: k, label: BELL_KIND_LABELS[k] }));
+/** The Class Category dropdown. A set made before Senior existed may still be Saturday, Exam day or Other, so its own value stays listed. */
+export const categoryOptions = (current?: string) => [...new Set([...BELL_CATEGORIES, ...(current ? [current] : [])])].map((k) => ({ value: k, label: BELL_KIND_LABELS[k as keyof typeof BELL_KIND_LABELS] ?? k }));
+/** One period row: name, from, to, kind, actions. The column titles above the rows use the same grid. */
+const PERIOD_COLUMNS = 'sm:grid-cols-[minmax(0,1.4fr)_7.5rem_7.5rem_minmax(0,1fr)_5.5rem]';
+/** The read-only list: name, kind, time. */
+const VIEW_COLUMNS = 'sm:grid-cols-[minmax(0,1fr)_10rem_9rem]';
 const TIME = /^([01]?\d|2[0-3]):[0-5]\d$/;
 
 /** Does `start`–`end` fit this period's slot without touching the others? Returns the reason in words, or null. */
@@ -45,7 +46,7 @@ export function periodProblem(others: Pick<BellPeriodDTO, 'periodName' | 'startM
 
 // ───────────────────────────────────────────────────────────── one period row
 
-function PeriodRow({ period, others, canEdit }: { period: BellPeriodDTO; others: BellPeriodDTO[]; canEdit: boolean }) {
+function PeriodRow({ period, others, canEdit, onInsert }: { period: BellPeriodDTO; others: BellPeriodDTO[]; canEdit: boolean; onInsert: () => void }) {
   const [name, setName] = useState(period.periodName);
   const [start, setStart] = useState(period.start);
   const [end, setEnd] = useState(period.end);
@@ -66,26 +67,38 @@ function PeriodRow({ period, others, canEdit }: { period: BellPeriodDTO; others:
   };
   return (
     <div className={cn('rounded-xl border bg-white p-3', problem ? 'border-danger bg-danger-soft/40' : 'border-line')}>
-      <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[minmax(0,1.4fr)_7rem_7rem_minmax(0,1fr)_auto]">
-        <TextField label="Name" required value={name} disabled={!canEdit} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name.trim() !== period.periodName && commit({ periodName: name.trim() })} containerClassName="col-span-2 sm:col-span-1" />
-        <TextField label="From" required type="time" value={start} disabled={!canEdit} onChange={(e) => setStart(e.target.value)} onBlur={() => start !== period.start && commit({ start })} aria-invalid={!!problem || undefined} />
-        <TextField label="To" required type="time" value={end} disabled={!canEdit} onChange={(e) => setEnd(e.target.value)} onBlur={() => end !== period.end && commit({ end })} aria-invalid={!!problem || undefined} />
-        <ComboboxField
-          label="Kind"
-          required
-          value={type}
-          disabled={!canEdit}
-          onChange={(v) => {
-            setType(v as PeriodType);
-            commit({ periodType: v });
-          }}
-          options={typeOptions}
-          searchPlaceholder="Search kinds…"
-        />
+      <div className={cn('grid grid-cols-2 items-end gap-2', PERIOD_COLUMNS)}>
+        <RowCell label="Name" className="col-span-2 sm:col-span-1">
+          <Input aria-label="Name" aria-required="true" value={name} disabled={!canEdit} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name.trim() !== period.periodName && commit({ periodName: name.trim() })} />
+        </RowCell>
+        <RowCell label="From">
+          <Input aria-label="From" aria-required="true" type="time" value={start} disabled={!canEdit} onChange={(e) => setStart(e.target.value)} onBlur={() => start !== period.start && commit({ start })} aria-invalid={!!problem || undefined} />
+        </RowCell>
+        <RowCell label="To">
+          <Input aria-label="To" aria-required="true" type="time" value={end} disabled={!canEdit} onChange={(e) => setEnd(e.target.value)} onBlur={() => end !== period.end && commit({ end })} aria-invalid={!!problem || undefined} />
+        </RowCell>
+        <RowCell label="Kind">
+          <Combobox
+            aria-label="Kind"
+            value={type}
+            disabled={!canEdit}
+            onChange={(v) => {
+              setType(v as PeriodType);
+              commit({ periodType: v });
+            }}
+            options={typeOptions}
+            searchPlaceholder="Search kinds…"
+          />
+        </RowCell>
         {canEdit && (
-          <Button variant="ghost" size="icon" aria-label={`Remove ${period.periodName}`} onClick={() => setConfirm(true)}>
-            <Trash2 />
-          </Button>
+          <div className="col-span-2 flex items-center justify-end sm:col-span-1">
+            <Button variant="ghost" size="icon" aria-label={`Insert a period after ${period.periodName}`} title="Insert a period after this one" onClick={onInsert}>
+              <Plus />
+            </Button>
+            <Button variant="ghost" size="icon" aria-label={`Remove ${period.periodName}`} title="Remove this period" onClick={() => setConfirm(true)}>
+              <Trash2 />
+            </Button>
+          </div>
         )}
       </div>
       {problem && (
@@ -127,9 +140,9 @@ function InsertPeriod({ schedule, before, after, onClose }: { schedule: BellSche
         </>
       }
     >
-      <div className="space-y-3">
+      <div className="space-y-4">
         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} hint="Optional. Example: Zero Period." />
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 items-start gap-3">
           <TextField label="From" required type="time" value={start} onChange={(e) => setStart(e.target.value)} />
           <TextField label="To" required type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
         </div>
@@ -140,81 +153,167 @@ function InsertPeriod({ schedule, before, after, onClose }: { schedule: BellSche
   );
 }
 
-// ───────────────────────────────────────────────────────────── a template
+// ───────────────────────────────────────────────────────────── edit pop-up
 
-export function ScheduleEditor({ schedule, plan, canEdit, onDeleted }: { schedule: BellScheduleDTO; plan: TimetablePlanDTO; canEdit: boolean; onDeleted: () => void }) {
+/**
+ * The Edit pop-up of one Daily Setup: its name and category, the school-default choice (with a confirmation), and its periods.
+ * A Daily Setup is never deleted. It is made inactive from the list instead.
+ */
+export function EditDailySetupDialog({ bellScheduleId, plan, onClose }: { bellScheduleId: string; plan: TimetablePlanDTO; onClose: () => void }) {
+  const bells = useBellSchedules(plan.planId, true);
+  const schedule = bells.data?.find((s) => s.bellScheduleId === bellScheduleId);
   const [insert, setInsert] = useState<{ before: BellPeriodDTO | null; after: BellPeriodDTO | null } | null>(null);
   const [copy, setCopy] = useState<'copy' | 'rename' | null>(null);
-  const [confirm, setConfirm] = useState(false);
-  const makeDefault = useTimetableMutation(() => api.post(`/timetable-plans/${plan.planId}/bell-assignments/bulk`, { bellScheduleId: schedule.bellScheduleId, scope: 'DEFAULT' }), { success: `${schedule.name} is now the school default.` });
-  const remove = useTimetableMutation(() => api.delete<void>(`/bell-schedules/${schedule.bellScheduleId}`), { success: 'Daily Periods removed.', quiet: true });
+  const [confirmDefault, setConfirmDefault] = useState(false);
+  const makeDefault = useTimetableMutation(() => api.post(`/timetable-plans/${plan.planId}/bell-assignments/bulk`, { bellScheduleId, scope: 'DEFAULT' }), { success: `${schedule?.name ?? 'This Daily Setup'} is now the school default.`, quiet: true });
+  if (!schedule) return null;
   const periods = schedule.periods;
+  const active = schedule.status === 'ACTIVE';
+  const previousDefault = bells.data?.find((s) => s.isDefault && s.bellScheduleId !== bellScheduleId);
   return (
-    <Card className="space-y-3 p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex flex-wrap items-center gap-2 text-lg font-bold">
-          {schedule.name}
-          <Badge tone="neutral">{BELL_KIND_LABELS[schedule.kind]}</Badge>
-          {schedule.isDefault && <Badge tone="brand">School default</Badge>}
-          <span className="text-sm font-medium text-muted">{schedule.lessonPeriods} lesson periods</span>
-        </h3>
-        {canEdit && (
-          <div className="flex flex-wrap gap-2">
-            {!schedule.isDefault && (
-              <Button variant="outline" size="sm" loading={makeDefault.isPending} onClick={() => makeDefault.mutate(undefined)}>
-                <Star /> Make School Default
+    <Modal
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={`Edit ${schedule.name}`}
+      description="Change the name, the school default and the periods of this day."
+      className="max-w-4xl"
+      footer={
+        <Button variant="outline" onClick={onClose}>
+          Close
+        </Button>
+      }
+    >
+      <div className="space-y-5 [&>section:not(:first-child)]:border-t [&>section:not(:first-child)]:border-line [&>section:not(:first-child)]:pt-5">
+        <SetupSection
+          title="This Daily Setup"
+          help={
+            <span className="flex flex-wrap items-center gap-2">
+              <Badge tone="neutral">{BELL_KIND_LABELS[schedule.kind]}</Badge>
+              {schedule.isDefault && <Badge tone="brand">School default</Badge>}
+              {!active && <Badge tone="warning">Inactive</Badge>}
+              <span>{schedule.lessonPeriods} lesson periods a day</span>
+            </span>
+          }
+          aside={
+            <div className="flex flex-wrap justify-end gap-2">
+              {active && !schedule.isDefault && (
+                <Button variant="outline" size="sm" onClick={() => setConfirmDefault(true)}>
+                  <Star /> Make School Default
+                </Button>
+              )}
+              <Button variant="outline" size="sm" onClick={() => setCopy('rename')}>
+                <Pencil /> Edit Name
               </Button>
-            )}
-            <Button variant="outline" size="sm" onClick={() => setCopy('rename')}>
-              <Pencil /> Edit Name
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => setCopy('copy')}>
-              <Copy /> Make A Copy
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => setConfirm(true)}>
-              <Trash2 /> Remove
-            </Button>
-          </div>
-        )}
+              <Button variant="outline" size="sm" onClick={() => setCopy('copy')}>
+                <Copy /> Make A Copy
+              </Button>
+            </div>
+          }
+        >
+          <Timeline periods={periods.map((p) => ({ key: p.periodId, name: p.periodName, start: p.start, end: p.end, startMin: p.startMin, endMin: p.endMin, periodType: p.periodType }))} />
+          <TimelineLegend />
+        </SetupSection>
+
+        <SetupSection title="Periods" help="Each change is saved when you leave the box.">
+          {periods.length === 0 ? (
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-line px-3 py-3">
+              <p className="text-sm text-muted">No periods yet.</p>
+              <Button variant="outline" size="sm" onClick={() => setInsert({ before: null, after: null })}>
+                <Plus /> Add Period
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <ColumnHeads columns={`${PERIOD_COLUMNS} px-3`} heads={[{ label: 'Name', required: true }, { label: 'From', required: true }, { label: 'To', required: true }, { label: 'Kind', required: true }, { label: '' }]} />
+              <ul className="space-y-2" aria-label={`Periods of ${schedule.name}`}>
+                {periods.map((p, i) => (
+                  <li key={p.periodId}>
+                    <PeriodRow period={p} others={periods.filter((o) => o.periodId !== p.periodId)} canEdit onInsert={() => setInsert({ before: p, after: periods[i + 1] ?? null })} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </SetupSection>
       </div>
-      <Timeline periods={periods.map((p) => ({ key: p.periodId, name: p.periodName, start: p.start, end: p.end, startMin: p.startMin, endMin: p.endMin, periodType: p.periodType }))} />
-      <TimelineLegend />
-      {periods.length === 0 && <p className="text-sm text-muted">No periods yet. Add the first one below.</p>}
-      <ul className="space-y-1" aria-label={`Periods of ${schedule.name}`}>
-        {canEdit && (
-          <li>
-            <Button variant="ghost" size="sm" onClick={() => setInsert({ before: null, after: periods[0] ?? null })}>
-              <Plus /> Insert Period
-            </Button>
-          </li>
-        )}
-        {periods.map((p, i) => (
-          <li key={p.periodId} className="space-y-1">
-            <PeriodRow period={p} others={periods.filter((o) => o.periodId !== p.periodId)} canEdit={canEdit} />
-            {canEdit && (
-              <Button variant="ghost" size="sm" aria-label={`Insert a period after ${p.periodName}`} onClick={() => setInsert({ before: p, after: periods[i + 1] ?? null })}>
-                <Plus /> Insert Period
-              </Button>
-            )}
-          </li>
-        ))}
-      </ul>
       {insert && <InsertPeriod schedule={schedule} before={insert.before} after={insert.after} onClose={() => setInsert(null)} />}
       {copy && <NameModal schedule={schedule} mode={copy} onClose={() => setCopy(null)} />}
       <ConfirmDialog
-        open={confirm}
-        onOpenChange={setConfirm}
-        title={`Remove ${schedule.name}?`}
-        description="If classes use these Daily Periods, choose other ones for them first. We will tell you."
-        confirmLabel="Remove Daily Periods"
-        loadingLabel="Removing…"
-        tone="danger"
-        onConfirm={async () => {
-          await remove.mutateAsync(undefined);
-          onDeleted();
-        }}
+        open={confirmDefault}
+        onOpenChange={setConfirmDefault}
+        title={`Make ${schedule.name} the school default?`}
+        description={
+          <>
+            {previousDefault ? (
+              <>
+                The current school default is <strong className="text-ink">{previousDefault.name}</strong>. It will be replaced by <strong className="text-ink">{schedule.name}</strong>.{' '}
+              </>
+            ) : (
+              <>There is no school default now. </>
+            )}
+            Every class and section without its own Daily Setup will follow {schedule.name}.
+          </>
+        }
+        confirmLabel="Make School Default"
+        loadingLabel="Saving…"
+        onConfirm={async () => void (await makeDefault.mutateAsync(undefined))}
       />
-    </Card>
+    </Modal>
+  );
+}
+
+// ───────────────────────────────────────────────────────────── view pop-up
+
+/** The View pop-up: the same day, read only. */
+export function ViewDailySetupDialog({ schedule, onClose }: { schedule: BellScheduleDTO; onClose: () => void }) {
+  const periods = schedule.periods;
+  return (
+    <Modal
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={schedule.name}
+      description={
+        <span className="flex flex-wrap items-center gap-2">
+          <Badge tone="neutral">{BELL_KIND_LABELS[schedule.kind]}</Badge>
+          {schedule.isDefault && <Badge tone="brand">School default</Badge>}
+          {schedule.status !== 'ACTIVE' && <Badge tone="warning">Inactive</Badge>}
+          <span>{schedule.lessonPeriods} lesson periods a day</span>
+        </span>
+      }
+      className="max-w-3xl"
+      footer={
+        <Button variant="outline" onClick={onClose}>
+          Close
+        </Button>
+      }
+    >
+      <div className="space-y-5">
+        <SetupSection title="The day">
+          <Timeline periods={periods.map((p) => ({ key: p.periodId, name: p.periodName, start: p.start, end: p.end, startMin: p.startMin, endMin: p.endMin, periodType: p.periodType }))} />
+          <TimelineLegend />
+        </SetupSection>
+        <SetupSection title="Periods">
+          {periods.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-line px-3 py-3 text-sm text-muted">No periods yet.</p>
+          ) : (
+            <div className="space-y-2">
+              <ColumnHeads columns={`${VIEW_COLUMNS} px-3`} heads={[{ label: 'Name' }, { label: 'Kind' }, { label: 'Time' }]} />
+              <ul className="divide-y divide-line rounded-xl border border-line text-sm" aria-label={`Periods of ${schedule.name}`}>
+                {periods.map((p) => (
+                  <li key={p.periodId} className={cn('grid items-center gap-x-2 gap-y-0.5 px-3 py-2', VIEW_COLUMNS)}>
+                    <span className="font-semibold">{p.periodName}</span>
+                    <span className="text-muted">{PERIOD_TYPE_LABELS[p.periodType]}</span>
+                    <span className="tabular-nums text-muted">
+                      {p.start} – {p.end}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </SetupSection>
+      </div>
+    </Modal>
   );
 }
 
@@ -242,45 +341,10 @@ function NameModal({ schedule, mode, onClose }: { schedule: BellScheduleDTO; mod
         </>
       }
     >
-      <div className="space-y-3">
-        <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} />
-        <ComboboxField label="Kind" required value={kind} onChange={setKind} options={kindOptions} searchPlaceholder="Search kinds…" />
+      <div className="space-y-4">
+        <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} hint="Example: Regular, Junior, Saturday." />
+        <ComboboxField label="Class category" required value={kind} onChange={setKind} options={categoryOptions(kind)} searchPlaceholder="Search categories…" hint="Which classes this day is for." />
       </div>
     </Modal>
-  );
-}
-
-// ───────────────────────────────────────────────────────────── picker + editor
-
-/** The "Daily Period" picker, with "Create New Daily Period" beside it, and the editor of the chosen set. */
-export function DailyPeriodsEditor({ plan, canEdit }: { plan: TimetablePlanDTO; canEdit: boolean }) {
-  const bells = useBellSchedules(plan.planId);
-  const [chosen, setChosen] = useState('');
-  const [creating, setCreating] = useState(false);
-  const schedules = bells.data ?? [];
-  const current = schedules.find((s) => s.bellScheduleId === chosen) ?? schedules.find((s) => s.isDefault) ?? schedules[0];
-  return (
-    <section className="space-y-4" aria-label="Edit Daily Periods">
-      {bells.isLoading && <Skeleton className="h-48 rounded-card" role="status" aria-label="Loading Daily Periods" />}
-      {bells.isError && <ErrorState error={bells.error} onRetry={() => void bells.refetch()} />}
-      {bells.data && (
-        <div className="flex flex-wrap items-end gap-3">
-          {current && (
-            <div className="min-w-56">
-              <HelpHeading title="Daily Period" className="mb-1 text-sm font-semibold" help={TIPS.dailyPeriods} />
-              <Combobox aria-label="Daily Period" value={current.bellScheduleId} onChange={setChosen} options={schedules.map((s) => ({ value: s.bellScheduleId, label: s.name, hint: s.isDefault ? 'School default' : BELL_KIND_LABELS[s.kind] }))} searchPlaceholder="Search Daily Periods…" />
-            </div>
-          )}
-          {canEdit && (
-            <Button variant={current ? 'outline' : 'default'} onClick={() => setCreating(true)}>
-              <Plus /> Create New Daily Period
-            </Button>
-          )}
-          {!current && <p className="text-sm text-muted">No Daily Periods yet. Press the button to make the first one.</p>}
-        </div>
-      )}
-      {current && <ScheduleEditor key={current.bellScheduleId} schedule={current} plan={plan} canEdit={canEdit} onDeleted={() => setChosen('')} />}
-      {creating && <CreateDailyPeriodDialog plan={plan} onClose={() => setCreating(false)} onCreated={setChosen} />}
-    </section>
   );
 }

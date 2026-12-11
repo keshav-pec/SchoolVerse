@@ -30,10 +30,12 @@ test.describe('timetable setup', () => {
     await expect(page.getByText('No Daily Periods yet')).toBeVisible();
     await page.getByRole('link', { name: 'Go To School Day Setup' }).click();
 
-    await page.getByRole('button', { name: 'Create New Daily Period' }).click();
+    await page.getByRole('button', { name: 'Create New Daily Setup' }).click();
+    await chooseOption(page.getByRole('combobox', { name: /^class category/i }), 'Regular');
     await expect(page.getByTestId('preview-summary')).toContainText(/\d+ lesson periods a day/);
-    await page.getByRole('button', { name: 'Create Daily Periods' }).click();
-    await expectToast(page, /daily periods “regular” created/i);
+    await page.getByRole('button', { name: 'Create Daily Setup' }).click();
+    await expectToast(page, /daily setup “regular” created/i);
+    await expect(page.getByRole('row', { name: /^Regular/ })).toContainText('Regular');
 
     await page.goto('/timetable');
     await expect(page.getByRole('region', { name: 'Time' }).getByText('Daily Periods are not set up yet.')).toBeHidden();
@@ -64,15 +66,33 @@ test.describe('timetable setup', () => {
     await expect(page.getByLabel('Periods a week for Mathematics')).toHaveValue('6');
   });
 
+  test('admin can copy Subject Needs from another class, and subjects that are already set are left out', async ({ page }) => {
+    await login(page, 'admin@greenfield.demo');
+    await page.goto('/timetable/setup?tab=needs');
+    await financeBar(page);
+    await chooseOption(page.getByRole('combobox', { name: /^Class/ }), /^Class 8/);
+    await page.getByRole('button', { name: 'Copy From Another Class' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Copy from another class' });
+    await chooseOption(dialog.getByRole('combobox', { name: /copy from/i }), /^Class 9/);
+    // The seed already gives every subject its periods, so nothing is left to copy.
+    await expect(dialog.getByRole('region', { name: 'Subject Needs to copy' })).toContainText(/already set|not in this class/);
+    await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toBeHidden();
+  });
+
   test('admin makes Junior Daily Periods and gives them to two classes', async ({ page }) => {
     await login(page, 'admin@greenfield.demo');
     await page.goto('/timetable/setup');
     await financeBar(page);
+    await page.getByRole('button', { name: 'Edit Regular' }).click();
     await page.getByRole('button', { name: 'Make A Copy' }).click();
     const copy = page.getByRole('dialog', { name: 'Make A Copy' });
     await copy.getByLabel('Name').fill('Junior');
     await copy.getByRole('button', { name: 'Make Copy' }).click();
     await expectToast(page, /copy made/i);
+    await page.getByRole('dialog', { name: 'Edit Regular' }).getByRole('button', { name: 'Close' }).first().click();
+    await expect(page.getByRole('row', { name: /^Junior/ })).toBeVisible();
 
     // Giving the sets to classes happens in the School Week tab.
     await page.getByRole('tab', { name: 'School Week' }).click();

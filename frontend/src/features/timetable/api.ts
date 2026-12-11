@@ -36,8 +36,13 @@ export const usePlans = (locationId: string | undefined, academicSessionId: stri
 export const useReadiness = (planId: string | undefined) =>
   useQuery({ queryKey: [...TT, 'readiness', planId], queryFn: () => api.get<TimetableReadinessDTO>(`/timetable-plans/${planId}/readiness`), enabled: !!planId });
 
-export const useBellSchedules = (planId: string | undefined) =>
-  useQuery({ queryKey: [...TT, 'bells', planId], queryFn: () => api.get<BellScheduleDTO[]>(`/timetable-plans/${planId}/bell-schedules`), enabled: !!planId });
+/** The active Daily Setups (for the pickers). Pass `includeInactive` for the Daily Setup list, which also shows the inactive ones. */
+export const useBellSchedules = (planId: string | undefined, includeInactive = false) =>
+  useQuery({
+    queryKey: [...TT, 'bells', planId, ...(includeInactive ? ['all'] : [])],
+    queryFn: () => api.get<BellScheduleDTO[]>(`/timetable-plans/${planId}/bell-schedules${qs({ includeInactive: includeInactive || undefined })}`),
+    enabled: !!planId,
+  });
 
 export const useBellAssignments = (planId: string | undefined) =>
   useQuery({ queryKey: [...TT, 'bell-assignments', planId], queryFn: () => api.get<BellAssignmentsDTO>(`/timetable-plans/${planId}/bell-assignments`), enabled: !!planId });

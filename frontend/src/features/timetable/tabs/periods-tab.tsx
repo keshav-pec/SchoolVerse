@@ -41,7 +41,7 @@ function SomeDays({ operatingDays, on, onToggle, days, onDays, label }: { operat
 }
 
 /**
- * The school default (right, top), the class-wise choice (left) and the one-section exception (right, below) are three cards.
+ * The class-wise list (left), its apply controls (right, top) and the one-section exception (right, below) are three cards.
  * They share one save call, so a change in any of them refreshes the others.
  */
 function WhoUsesWhich({ plan, schedules, assignments, canEdit }: { plan: TimetablePlanDTO; schedules: BellScheduleDTO[]; assignments: BellAssignmentsDTO; canEdit: boolean }) {
@@ -77,7 +77,7 @@ function WhoUsesWhich({ plan, schedules, assignments, canEdit }: { plan: Timetab
     <div className="space-y-4">
       {resolution.data && resolution.data.missing.length > 0 && (
         <Alert tone="warning" title={`${resolution.data.missing.length} ${resolution.data.missing.length === 1 ? 'section has' : 'sections have'} no Daily Periods`}>
-          {resolution.data.missing.map((m) => m.label).join(', ')}. Choose a school default, or pick Daily Periods for these classes.
+          {resolution.data.missing.map((m) => m.label).join(', ')}. Pick Daily Periods for these classes.
         </Alert>
       )}
       <div className="grid items-start gap-4 lg:grid-cols-2">
@@ -127,8 +127,12 @@ function WhoUsesWhich({ plan, schedules, assignments, canEdit }: { plan: Timetab
               </table>
             </div>
           )}
+        </Card>
+
+        {/* RHS: apply to the ticked classes, then the one-section exception */}
+        <div className="space-y-4">
           {canEdit && list.length > 0 && (
-            <div className="space-y-3 rounded-xl border border-line bg-canvas/60 p-3">
+            <Card className="space-y-3 p-4 sm:p-5" aria-label="Apply to chosen classes">
               <div className="flex flex-wrap items-end gap-3">
                 <ComboboxField label="Apply these Daily Periods" required value={template} onChange={setTemplate} options={options} placeholder="Choose Daily Periods" searchPlaceholder="Search Daily Periods…" containerClassName="min-w-56 flex-1" />
                 <Button variant="outline" onClick={() => setPicked(list.map((c) => c.classOfferingId))}>
@@ -142,25 +146,8 @@ function WhoUsesWhich({ plan, schedules, assignments, canEdit }: { plan: Timetab
               <Button disabled={!template || picked.length === 0 || (someDays && days.length === 0)} loading={apply.isPending} loadingText="Saving…" onClick={() => apply.mutate({ bellScheduleId: template, scope: 'CLASS', classOfferingIds: picked, ...(someDays ? { weekdays: days } : {}) })}>
                 Apply To {picked.length} {picked.length === 1 ? 'Class' : 'Classes'}
               </Button>
-            </div>
+            </Card>
           )}
-        </Card>
-
-        {/* RHS: school default, then the one-section exception */}
-        <div className="space-y-4">
-          <Card className="space-y-3 p-4 sm:p-5" aria-label="Set school default">
-            <HelpHeading title="Set school default" help={<p>The Daily Periods every class uses unless you choose other ones for it. Most schools only need this one.</p>} />
-            <ComboboxField
-              label="School default"
-              value={assignments.defaultBellScheduleId ?? ''}
-              onChange={(v) => v && apply.mutate({ bellScheduleId: v, scope: 'DEFAULT' })}
-              options={options}
-              disabled={!canEdit}
-              placeholder="Choose Daily Periods"
-              searchPlaceholder="Search Daily Periods…"
-              hint="Used by every class that has no choice of its own."
-            />
-          </Card>
 
           <Card className="space-y-3 p-4 sm:p-5" aria-label="Different for one section">
             <HelpHeading title="Different for one section" help={<p>Use this only when one section follows other Daily Periods than its class. Example: 8-B has a shorter day, or 8-B uses Junior only on Saturday.</p>} />

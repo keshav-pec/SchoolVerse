@@ -72,6 +72,8 @@ export type ListTimetablePlansQuery = z.output<typeof listTimetablePlansQuerySch
 // ───────────────────────────────────────────────────────────── Daily Periods
 
 export const createBellScheduleSchema = z.object({ name: requiredText('Name', 60), kind: z.enum(BELL_KINDS).default('REGULAR') }).strict();
+export const listBellSchedulesQuerySchema = z.object({ includeInactive: z.preprocess((v) => v === 'true' || v === true, z.boolean()).default(false) });
+export const bellScheduleStatusSchema = z.object({ status: z.enum(['ACTIVE', 'ARCHIVED']) }).strict();
 export const updateBellScheduleSchema = z.object({ name: requiredText('Name', 60).optional(), kind: z.enum(BELL_KINDS).optional() }).strict();
 
 const periodFields = {
@@ -165,6 +167,12 @@ export type ApplyGradeData = z.output<typeof applyGradeSchema>;
 
 export const copySectionSchema = z.object({ planId: uuidSchema, fromSectionId: uuidSchema, toSectionIds: z.array(uuidSchema).min(1).max(100) }).strict();
 export type CopySectionData = z.output<typeof copySectionSchema>;
+
+/** Copy the class Subject Needs of another class. `subjectOfferingIds` (of the source class) limits the copy; leave it out to copy all. */
+export const copyClassSchema = z
+  .object({ planId: uuidSchema, fromClassOfferingId: uuidSchema, toClassOfferingId: uuidSchema, subjectOfferingIds: z.array(uuidSchema).min(1).max(60).optional() })
+  .strict();
+export type CopyClassData = z.output<typeof copyClassSchema>;
 
 export const resetSectionSchema = z.object({ planId: uuidSchema, sectionOfferingId: uuidSchema, subjectOfferingIds: z.array(uuidSchema).max(60).optional() }).strict();
 

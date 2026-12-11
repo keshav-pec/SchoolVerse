@@ -7,12 +7,15 @@ import {
   copyAvailabilitySchema,
   copySectionSchema,
   createBellPeriodSchema,
+  bellScheduleStatusSchema,
   createBellScheduleSchema,
+  listBellSchedulesQuerySchema,
   createTeachingGroupSchema,
   createTimetablePlanSchema,
   generateBellSchema,
   groupMembersQuerySchema,
   groupMembersSchema,
+  copyClassSchema,
   listRequirementsQuerySchema,
   listTeachingGroupsQuerySchema,
   listTimetablePlansQuerySchema,
@@ -104,8 +107,8 @@ timetableRouter.get('/timetable-plans/:id/teachers', requirePermission('timetabl
 
 // ───────────────────────────────────────────────────────────── Daily Periods
 
-timetableRouter.get('/timetable-plans/:id/bell-schedules', requirePermission('timetable:view'), validate({ params: idParams }), async (req, res) => {
-  ok(res, await bell.listBellSchedules(contextOf(req), req.params.id as string));
+timetableRouter.get('/timetable-plans/:id/bell-schedules', requirePermission('timetable:view'), validate({ params: idParams, query: listBellSchedulesQuerySchema }), async (req, res) => {
+  ok(res, await bell.listBellSchedules(contextOf(req), req.params.id as string, res.locals.query.includeInactive));
 });
 
 timetableRouter.post('/timetable-plans/:id/bell-schedules/generate/preview', requirePermission('timetable:setup:manage'), validate({ params: idParams, body: generateBellSchema }), async (req, res) => {
@@ -145,6 +148,10 @@ timetableRouter.patch('/bell-schedules/:id', requirePermission('timetable:setup:
   ok(res, await bell.updateBellSchedule(contextOf(req), req.params.id as string, req.body));
 });
 
+timetableRouter.post('/bell-schedules/:id/status', requirePermission('timetable:setup:manage'), validate({ params: idParams, body: bellScheduleStatusSchema }), async (req, res) => {
+  ok(res, await bell.setBellScheduleStatus(contextOf(req), req.params.id as string, req.body.status));
+});
+
 timetableRouter.delete('/bell-schedules/:id', requirePermission('timetable:setup:manage'), validate({ params: idParams }), async (req, res) => {
   await bell.deleteBellSchedule(contextOf(req), req.params.id as string);
   noContent(res);
@@ -171,6 +178,10 @@ timetableRouter.delete('/bell-schedule-periods/:id', requirePermission('timetabl
 
 timetableRouter.post('/subject-schedule-requirements/apply-grade', requirePermission('timetable:setup:manage'), validate({ body: applyGradeSchema }), async (req, res) => {
   ok(res, await requirements.applyGrade(contextOf(req), req.body));
+});
+
+timetableRouter.post('/subject-schedule-requirements/copy-class', requirePermission('timetable:setup:manage'), validate({ body: copyClassSchema }), async (req, res) => {
+  ok(res, await requirements.copyClass(contextOf(req), req.body));
 });
 
 timetableRouter.post('/subject-schedule-requirements/copy-section', requirePermission('timetable:setup:manage'), validate({ body: copySectionSchema }), async (req, res) => {

@@ -83,9 +83,10 @@ async function loadPeriod(ctx: ServiceContext, id: string, db?: import('mongoose
 
 // ───────────────────────────────────────────────────────────── templates
 
-export async function listBellSchedules(ctx: ServiceContext, planId: string): Promise<BellScheduleDTO[]> {
+/** Active sets by default (the pickers); `includeInactive` adds the inactive ones for the Daily Setup list. */
+export async function listBellSchedules(ctx: ServiceContext, planId: string, includeInactive = false): Promise<BellScheduleDTO[]> {
   const plan = await readablePlan(ctx, planId);
-  const templates = await BellSchedule.find({ tenantId: ctx.tenantId, planId, status: 'ACTIVE' }).sort({ createdAt: 1 }).lean<BellScheduleDoc[]>();
+  const templates = await BellSchedule.find({ tenantId: ctx.tenantId, planId, ...(includeInactive ? {} : { status: 'ACTIVE' }) }).sort({ createdAt: 1 }).lean<BellScheduleDoc[]>();
   return toBellDTOs(ctx, plan, templates);
 }
 
@@ -144,6 +145,24 @@ export async function duplicateBellSchedule(ctx: ServiceContext, id: string, dat
     throw err;
   });
   return getBellSchedule(ctx, newId);
+}
+
+/** Daily Setups are never deleted: they are made inactive. Inactive sets drop out of the pickers and of the class resolution. */
+export async function setBellScheduleStatus(ctx: ServiceContext, id: string, status: BellScheduleDoc['status']): Promise<BellScheduleDTO> {
+  const template = await loadTemplate(ctx, id);
+  const plan = await writablePlan(ctx, template.planId);
+  if (template.status === status) return getBellSchedule(ctx, id);
+  if (status === 'ARCHIVED') {
+    const assigned = await BellAssignment.countDocuments({ tenantId: ctx.tenantId, templateId: id });
+    if (plan.defaultBellScheduleId === id || assigned > 0) {
+      throw new AppError('BELL_IN_USE', plan.defaultBellScheduleId === id ? 'This is the school default. Choose another default first.' : `${assigned} class${assigned === 1 ? ' or section uses' : 'es or sections use'} this Daily Setup. Choose another one for them first.`, { assignments: assigned });
+    }
+  }
+  await withTransaction(async (db) => {
+    await BellSchedule.updateOne({ _id: id, tenantId: ctx.tenantId }, { $set: { status, updatedBy: ctx.userId } }, { session: db });
+    await recordTimetableAudit(ctx, db, { entityType: 'bell_schedule', entityId: id, action: status === 'ARCHIVED' ? 'bell_schedule.deactivated' : 'bell_schedule.activated', changes: [{ field: 'status', from: template.status, to: status }], planId: plan._id, locationId: plan.locationId });
+  });
+  return getBellSchedule(ctx, id);
 }
 
 export async function deleteBellSchedule(ctx: ServiceContext, id: string): Promise<void> {

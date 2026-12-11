@@ -34,6 +34,7 @@ import { useClassOfferings, useSections } from '../../academic/api';
 import { useStudentContext } from '../../students/context';
 import { useRequirements, useTimetableMutation } from '../api';
 import { NEEDS_INTRO, TIPS } from '../help-copy';
+import { CopyClassNeedsDialog } from './copy-class-needs-dialog';
 
 const ROOM_KINDS = [{ value: '', label: 'No special room' }, ...SPACE_SUITABILITY_TAGS.filter((t) => t.code !== 'GENERAL_TEACHING').map((t) => ({ value: t.code, label: t.label }))];
 const DOUBLE_LABELS: Record<DoubleMode, string> = { NONE: 'No doubles', PREFERRED: 'Prefer doubles', REQUIRED: 'Must have doubles' };
@@ -272,6 +273,7 @@ export function NeedsTab({ plan, canEdit }: { plan: TimetablePlanDTO; canEdit: b
   const requested = params.get('classOfferingId');
   const classId = list.find((c) => c.classOfferingId === requested)?.classOfferingId ?? list[0]?.classOfferingId;
   const [sectionId, setSectionId] = useState('');
+  const [copyingClass, setCopyingClass] = useState(false);
   const sections = useSections(classId);
   const section = (sections.data ?? []).find((s) => s.sectionOfferingId === sectionId);
   const needs = useRequirements(plan.planId, classId, section?.sectionOfferingId);
@@ -304,8 +306,14 @@ export function NeedsTab({ plan, canEdit }: { plan: TimetablePlanDTO; canEdit: b
               containerClassName="min-w-52"
               labelAside={<InfoTip label="About sections">{TIPS.classDefault}</InfoTip>}
             />
+            {!section && canEdit && needs.data && needs.data.items.length > 0 && (
+              <Button variant="outline" className="ml-auto" onClick={() => setCopyingClass(true)}>
+                <Copy /> Copy From Another Class
+              </Button>
+            )}
           </div>
           <HelpHeading title={section ? `Subject Needs for Section ${section.sectionCode}` : 'Subject Needs for the whole class'} className="text-lg font-bold" help={<p>Every section of the class uses these values until someone changes them for one section.</p>} />
+          {copyingClass && needs.data && <CopyClassNeedsDialog plan={plan} data={needs.data} onClose={() => setCopyingClass(false)} />}
           {needs.isLoading && <Skeleton className="h-40" role="status" aria-label="Loading Subject Needs" />}
           {needs.isError && <ErrorState error={needs.error} onRetry={() => void needs.refetch()} />}
           {needs.data && (

@@ -7,7 +7,7 @@ import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useTimetableMutation } from '../api';
 import { DAILY_PERIODS_INTRO, WEEK_INTRO } from '../help-copy';
-import { DailyPeriodsEditor } from './schedule-editor';
+import { DailySetupList } from './daily-setup-list';
 
 function SchoolDays({ plan, canEdit }: { plan: TimetablePlanDTO; canEdit: boolean }) {
   const [days, setDays] = useState<Weekday[]>(plan.operatingDays);
@@ -43,7 +43,7 @@ function SchoolDays({ plan, canEdit }: { plan: TimetablePlanDTO; canEdit: boolea
   );
 }
 
-/** Tab 1: which days the school runs, then the Daily Periods (the bell) with their editor. New Daily Periods are made in a pop-up. */
+/** Tab 1: which days the school runs, then the Daily Setup list (the bell). View and Edit open pop-ups, and so does Create New Daily Setup. */
 export function WeekTab({ plan, canEdit }: { plan: TimetablePlanDTO; canEdit: boolean }) {
   return (
     <div className="space-y-4">
@@ -51,10 +51,10 @@ export function WeekTab({ plan, canEdit }: { plan: TimetablePlanDTO; canEdit: bo
         {WEEK_INTRO}
       </TabIntro>
       <SchoolDays plan={plan} canEdit={canEdit} />
-      <TabIntro title="Daily Periods" need="required">
+      <TabIntro title="Daily Setup" need="required">
         {DAILY_PERIODS_INTRO}
       </TabIntro>
-      <DailyPeriodsEditor plan={plan} canEdit={canEdit} />
+      <DailySetupList plan={plan} canEdit={canEdit} />
     </div>
   );
 }

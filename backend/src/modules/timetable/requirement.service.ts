@@ -2,9 +2,11 @@ import {
   DEFAULT_MAX_PER_DAY,
   SUITABILITY_TAG_CODES,
   type ApplyGradeData,
+  type CopyClassData,
   type CopySectionData,
   type EffectiveRequirementDTO,
   type ListRequirementsQuery,
+  type RequirementCopyClassResultDTO,
   type RequirementCopyResultDTO,
   type RequirementItemData,
   type RequirementListDTO,
@@ -117,6 +119,7 @@ export async function listRequirements(ctx: ServiceContext, query: ListRequireme
 function toItem(facts: PlanFacts, subjectOfferingId: string, source: RequirementSource, row: RequirementDoc | undefined, classRow: RequirementDoc | null): EffectiveRequirementDTO {
   return {
     subjectOfferingId,
+    subjectId: facts.offeringOf.get(subjectOfferingId)?.subjectId ?? '',
     subjectName: subjectNameOf(facts, subjectOfferingId),
     subjectCode: subjectCodeOf(facts, subjectOfferingId),
     source,
@@ -204,6 +207,38 @@ export async function applyGrade(ctx: ServiceContext, data: ApplyGradeData): Pro
   for (const row of data.items) resolved.push(await resolveItem(ctx, plan, facts, { ...row, scope: 'CLASS', classOfferingId: data.classOfferingId }));
   const result = await saveResolved(ctx, plan, facts, resolved, 'schedule_requirement.applied_to_class');
   return { ...result, total: await totalFor(ctx, plan, data.classOfferingId, null) };
+}
+
+/**
+ * Copies the class Subject Needs of another class into this one. Subjects are matched by the subject itself (Maths in Class 8 to Maths in Class 9).
+ * A subject this class does not offer, or one that already has Subject Needs here, is left alone. Section exceptions are not copied.
+ */
+export async function copyClass(ctx: ServiceContext, data: CopyClassData): Promise<RequirementCopyClassResultDTO> {
+  const plan = await writablePlan(ctx, data.planId);
+  if (data.fromClassOfferingId === data.toClassOfferingId) throw AppError.validation({ fromClassOfferingId: 'Choose a different class to copy from.' });
+  await requirePlanClass(ctx, plan, data.fromClassOfferingId);
+  await requirePlanClass(ctx, plan, data.toClassOfferingId);
+  const facts = await loadPlanFacts(ctx, plan);
+  const sourceOfferings = facts.subjectOfferings.filter((o) => o.classOfferingId === data.fromClassOfferingId);
+  const wanted = data.subjectOfferingIds ? new Set(data.subjectOfferingIds) : null;
+  if (wanted && ![...wanted].every((id) => sourceOfferings.some((o) => o._id === id))) throw invalid('Choose subjects that the other class offers.', 'subjectOfferingIds');
+
+  const rows = await Requirement.find({ tenantId: ctx.tenantId, planId: plan._id, scope: 'CLASS', classOfferingId: { $in: [data.fromClassOfferingId, data.toClassOfferingId] } }).lean<RequirementDoc[]>();
+  const sourceRow = new Map(rows.filter((r) => r.classOfferingId === data.fromClassOfferingId).map((r) => [r.subjectOfferingId, r]));
+  const have = new Set(rows.filter((r) => r.classOfferingId === data.toClassOfferingId).map((r) => r.subjectOfferingId));
+  const targetOf = new Map(facts.subjectOfferings.filter((o) => o.classOfferingId === data.toClassOfferingId).map((o) => [o.subjectId, o._id]));
+
+  const resolved: Resolved[] = [];
+  for (const offering of sourceOfferings) {
+    const source = sourceRow.get(offering._id);
+    const target = targetOf.get(offering.subjectId);
+    if ((wanted && !wanted.has(offering._id)) || !source || !target || have.has(target)) continue;
+    resolved.push(await resolveItem(ctx, plan, facts, { ...valuesOf(source), scope: 'CLASS', classOfferingId: data.toClassOfferingId, subjectOfferingId: target }));
+  }
+  const asked = wanted ? wanted.size : sourceOfferings.length;
+  if (resolved.length === 0) return { copied: 0, skipped: asked, message: 'Nothing to copy. These subjects are already set here, or are not in this class.' };
+  const { saved } = await saveResolved(ctx, plan, facts, resolved, 'schedule_requirement.copied_from_class');
+  return { copied: saved, skipped: asked - saved, message: `Copied ${saved} subject${saved === 1 ? '' : 's'}.` };
 }
 
 /** Makes each target section match the source section. A section row is only written where the value differs from the class value. */

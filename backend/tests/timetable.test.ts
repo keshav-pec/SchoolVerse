@@ -15,6 +15,7 @@ import {
   type GroupHealthDTO,
   type GroupMemberListDTO,
   type PlanTeacherDTO,
+  type RequirementCopyClassResultDTO,
   type RequirementCopyResultDTO,
   type RequirementListDTO,
   type RequirementSaveResultDTO,
@@ -216,6 +217,29 @@ describe('Daily Periods (TT-03 to 05)', () => {
     await t.tt.del(`/bell-schedules/${other.bellScheduleId}`).expect(204);
     expectError(await t.tt.post(`/timetable-plans/${t.planId}/bell-schedules`, { name: 'junior', kind: 'OTHER' }), 409, 'BELL_NAME_TAKEN');
   });
+
+  it('QA TT-03: a Daily Setup is made inactive, never deleted: the default and ones classes use are refused, inactive ones leave the pickers but stay in the full list, and Senior is a category', async () => {
+    const t = await timetableSchool();
+    const regular = await withRegular(t);
+    const senior = t.unwrap<BellScheduleDTO>(await t.tt.post(`/bell-schedules/${regular.bellScheduleId}/duplicate`, { name: 'Senior', kind: 'SENIOR' }), 201);
+    expect(senior.kind).toBe('SENIOR');
+    const path = `/timetable-plans/${t.planId}/bell-schedules`;
+
+    expectError(await t.tt.post(`/bell-schedules/${regular.bellScheduleId}/status`, { status: 'ARCHIVED' }), 409, 'BELL_IN_USE');
+    await t.tt.post(`/timetable-plans/${t.planId}/bell-assignments/bulk`, { bellScheduleId: senior.bellScheduleId, scope: 'CLASS', classOfferingIds: [t.classOfferingId] }).expect(200);
+    expectError(await t.tt.post(`/bell-schedules/${senior.bellScheduleId}/status`, { status: 'ARCHIVED' }), 409, 'BELL_IN_USE');
+    expectError(await t.tt.post(`/bell-schedules/${senior.bellScheduleId}/status`, { status: 'GONE' }), 400, 'VALIDATION_FAILED');
+
+    const spare = t.unwrap<BellScheduleDTO>(await t.tt.post(`/bell-schedules/${regular.bellScheduleId}/duplicate`, { name: 'Junior', kind: 'JUNIOR' }), 201);
+    const off = t.unwrap<BellScheduleDTO>(await t.tt.post(`/bell-schedules/${spare.bellScheduleId}/status`, { status: 'ARCHIVED' }));
+    expect(off.status).toBe('ARCHIVED');
+    expect((await t.getData<BellScheduleDTO[]>(path)).map((b) => b.name)).toEqual(['Regular', 'Senior']);
+    expect((await t.getData<BellScheduleDTO[]>(`${path}?includeInactive=true`)).map((b) => `${b.name}:${b.status}`)).toEqual(['Regular:ACTIVE', 'Senior:ACTIVE', 'Junior:ARCHIVED']);
+    await t.tt.post(`/timetable-plans/${t.planId}/bell-assignments/bulk`, { bellScheduleId: spare.bellScheduleId, scope: 'DEFAULT' }).expect(404);
+
+    expect(t.unwrap<BellScheduleDTO>(await t.tt.post(`/bell-schedules/${spare.bellScheduleId}/status`, { status: 'ACTIVE' })).status).toBe('ACTIVE');
+    expect((await t.getData<BellScheduleDTO[]>(path)).map((b) => b.name)).toEqual(['Regular', 'Senior', 'Junior']);
+  });
 });
 
 describe('Subject Needs (TT-09, 10)', () => {
@@ -257,6 +281,32 @@ describe('Subject Needs (TT-09, 10)', () => {
     // Copying a section that matches the class makes the target match the class again: its own row goes away.
     t.unwrap<RequirementCopyResultDTO>(await t.tt.post('/subject-schedule-requirements/copy-section', { planId: t.planId, fromSectionId: t.sections.A, toSectionIds: [t.sections.C] }));
     expect(await Requirement.countDocuments({ tenantId: t.tenantId, scope: 'SECTION', sectionOfferingId: t.sections.C })).toBe(0);
+  });
+
+  it('QA TT-09: copy from another class matches subjects by name, leaves out what is already set or missing, and copies class values only', async () => {
+    const t = await timetableSchool();
+    await withRegular(t);
+    await classNeeds(t, { doubleMode: 'PREFERRED', neededSuitability: ['COMPUTER_PRACTICAL'] });
+    // Class IX offers Maths only (Science is not in this class).
+    const subjects = (await t.agent.get(`${API}/subjects?pageSize=100`)).body.data.items as { subjectCode: string; subjectId: string }[];
+    const [class9] = await addClasses(t.agent, t.sessionId, t.moh.locationId, [t.ref.classId.G09!]);
+    const nine = await offer(t.agent, class9!.classOfferingId, [subjects.find((x) => x.subjectCode === 'MATH')!.subjectId]);
+    const copyBody = { planId: t.planId, fromClassOfferingId: t.classOfferingId, toClassOfferingId: class9!.classOfferingId };
+
+    expectError(await t.tt.post('/subject-schedule-requirements/copy-class', { ...copyBody, toClassOfferingId: t.classOfferingId }), 400, 'VALIDATION_FAILED');
+    expectError(await t.tt.post('/subject-schedule-requirements/copy-class', { ...copyBody, subjectOfferingIds: [nine.MATH] }), 422, 'REQUIREMENT_INVALID');
+
+    const first = t.unwrap<RequirementCopyClassResultDTO>(await t.tt.post('/subject-schedule-requirements/copy-class', copyBody));
+    expect(first).toMatchObject({ copied: 1, skipped: 1, message: 'Copied 1 subject.' });
+    const rows = await t.getData<RequirementListDTO>(`/subject-schedule-requirements?planId=${t.planId}&classOfferingId=${class9!.classOfferingId}`);
+    expect(rows.items).toHaveLength(1);
+    expect(rows.items[0]).toMatchObject({ subjectOfferingId: nine.MATH, source: 'CLASS', effective: { periodsPerWeek: 6, doubleMode: 'PREFERRED', doublesPerWeek: 1, neededSuitability: ['COMPUTER_PRACTICAL'] } });
+
+    // A second copy changes nothing: the subject is already set in Class IX.
+    expect(t.unwrap<RequirementCopyClassResultDTO>(await t.tt.post('/subject-schedule-requirements/copy-class', copyBody))).toMatchObject({ copied: 0, skipped: 2 });
+    expect(await Requirement.countDocuments({ tenantId: t.tenantId, scope: 'CLASS', classOfferingId: class9!.classOfferingId })).toBe(1);
+    // The source class is untouched.
+    expect((await t.getData<RequirementListDTO>(`/subject-schedule-requirements?planId=${t.planId}&classOfferingId=${t.classOfferingId}`)).total.needed).toBe(11);
   });
 
   it('QA TT-10: needs that cannot work are refused in plain words, and a week that is too long is saved with a warning', async () => {

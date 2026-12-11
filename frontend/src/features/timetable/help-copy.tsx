@@ -12,21 +12,21 @@ export const OVERVIEW_INTRO = (
 export const WEEK_INTRO = (
   <>
     <p>Choose the days the school runs. Example: Monday to Saturday.</p>
-    <p>The times of the day are set below, in Daily Periods.</p>
+    <p>The times of the day are set below, in Daily Setup.</p>
   </>
 );
 
 export const DAILY_PERIODS_INTRO = (
   <>
-    <p>Daily Periods are the bell: each period with its start and end time, and the breaks. Example: 8:00 to 14:30, 45-minute periods, a break and a lunch.</p>
-    <p>Pick a set to change it, or press Create New Daily Period to make another one, for Junior classes or for Saturday.</p>
+    <p>A Daily Setup is the bell: each period with its start and end time, and the breaks. Example: 8:00 to 14:30, 45-minute periods, a break and a lunch.</p>
+    <p>Use the icons to View or Edit a Daily Setup, or to make it Active or Inactive. Nothing is deleted. Press Create New Daily Setup to make another one, for Junior or Senior classes.</p>
   </>
 );
 
 export const PERIODS_INTRO = (
   <>
     <p>Choose which classes use which Daily Periods. Most schools need one set for everyone. Make a second set in School Day Setup for Junior classes or for Saturday.</p>
-    <p>Start with the school default, then pick other Daily Periods for some classes or one section.</p>
+    <p>Tick the classes, pick their Daily Periods, then press Apply. Use the one-section card only for an exception.</p>
   </>
 );
 
@@ -34,6 +34,7 @@ export const NEEDS_INTRO = (
   <>
     <p>How many periods a week each subject needs. Example: Maths 6, Science 5.</p>
     <p>Fill it in once for a class and every section uses it. Change it for one section only if that section is different.</p>
+    <p>Once one class is done, use “Copy From Another Class” to save time.</p>
   </>
 );
 

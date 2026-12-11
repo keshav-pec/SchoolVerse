@@ -448,10 +448,10 @@ function SidebarContent({
                   aria-expanded={isOpen}
                   aria-controls={groupId}
                   className={cn(
-                    'mt-2.5 flex min-h-9 w-full items-center gap-1.5 rounded-lg border px-3 text-left text-[11px] font-semibold tracking-[0.12em] uppercase transition-colors hover:bg-navy-600 hover:text-white focus-visible:ring-2 focus-visible:ring-white/30 focus-visible:outline-none',
+                    'mt-2.5 flex min-h-9 w-full items-center gap-1.5 rounded-lg border px-3 text-left text-[11px] font-semibold tracking-[0.12em] uppercase transition-colors hover:bg-slate-600 hover:text-white focus-visible:ring-2 focus-visible:ring-white/30 focus-visible:outline-none',
                     isOpen
-                      ? 'border-[#284469] bg-navy-700 text-white'
-                      : 'border-transparent bg-white/[0.04] text-navy-muted',
+                      ? 'border-slate-600 bg-slate-700 text-white'
+                      : 'border-transparent bg-slate-500/10 text-slate-400',
                   )}
                 >
                   <ChevronRight

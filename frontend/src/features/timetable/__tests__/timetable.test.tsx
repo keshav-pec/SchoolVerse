@@ -89,8 +89,8 @@ const needsList = (over: Partial<RequirementListDTO> = {}): RequirementListDTO =
   sectionsWithOverrides: 0,
   total: { needed: 11, available: 42, ok: true, message: 'Total 11 of 42 periods' },
   items: [
-    { subjectOfferingId: SUBJECT_MATH, subjectName: 'Mathematics', subjectCode: 'MATH', source: 'CLASS', requirementId: 'r1', version: 1, configured: true, effective: values(6), classDefault: values(6) },
-    { subjectOfferingId: SUBJECT_SCI, subjectName: 'Science', subjectCode: 'SCI', source: 'CLASS', requirementId: 'r2', version: 1, configured: true, effective: values(5), classDefault: values(5) },
+    { subjectOfferingId: SUBJECT_MATH, subjectId: 'sub-math', subjectName: 'Mathematics', subjectCode: 'MATH', source: 'CLASS', requirementId: 'r1', version: 1, configured: true, effective: values(6), classDefault: values(6) },
+    { subjectOfferingId: SUBJECT_SCI, subjectId: 'sub-sci', subjectName: 'Science', subjectCode: 'SCI', source: 'CLASS', requirementId: 'r2', version: 1, configured: true, effective: values(5), classDefault: values(5) },
   ],
   ...over,
 });
@@ -207,7 +207,7 @@ describe('School Day Setup, School Week and Daily Periods (TT-03 to 05)', () => 
     message: '5 minutes left at the end of the day. A full period does not fit there.',
   };
 
-  it('(TT-03) the School Day Setup tab previews the day with its lesson count and leftover minutes, then creates the Daily Periods from the form', async () => {
+  it('(TT-03) the School Day Setup tab previews the day with its lesson count and leftover minutes, then creates the Daily Setup from the form, with its Class Category', async () => {
     const mock = mockApi('SCHOOL_ADMIN', base({
       [`GET ${API}/timetable-plans/${PLAN_ID}/bell-schedules`]: { data: [] },
       [`POST ${API}/timetable-plans/${PLAN_ID}/bell-schedules/generate/preview`]: { data: preview },
@@ -216,24 +216,103 @@ describe('School Day Setup, School Week and Daily Periods (TT-03 to 05)', () => 
     renderAt('/timetable/setup');
     const user = userEvent.setup();
     expect(screen.queryByTestId('preview-summary')).not.toBeInTheDocument();
-    await user.click(await screen.findByRole('button', { name: 'Create New Daily Period' }));
+    await user.click(await screen.findByRole('button', { name: 'Create New Daily Setup' }));
     expect(await screen.findByTestId('preview-summary')).toHaveTextContent('1 lesson periods a day.');
     expect(screen.getByText(/5 minutes left at the end of the day/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Create Daily Periods' }));
+    await pickOption(user, screen.getByRole('combobox', { name: /^class category/i }), 'Senior');
+    await user.click(screen.getByRole('button', { name: 'Create Daily Setup' }));
     await waitFor(() => expect(mock.callsTo('/bell-schedules/generate', 'POST').filter((c) => !c.path.includes('preview'))).toHaveLength(1));
     const body = mock.callsTo('/bell-schedules/generate', 'POST').find((c) => !c.path.includes('preview'))!.body as { name: string; start: string; end: string; periodMinutes: number; breaks: unknown[] };
-    expect(body).toMatchObject({ name: 'Regular', start: '08:00', end: '14:30', periodMinutes: 45 });
-    expect(body.breaks).toHaveLength(2);
+    expect(body).toMatchObject({ name: 'Regular', kind: 'SENIOR', start: '08:00', end: '14:30', periodMinutes: 45 });
+    expect(body.breaks).toHaveLength(1);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('(TT-03) the School Day Setup tab has the Daily Period picker with Create New Daily Period beside it, and the chosen set ready to edit', async () => {
+  it('(TT-03) the Daily Setup list shows one row per setup with its times, duration, periods and category, and icon actions', async () => {
     mockApi('SCHOOL_ADMIN', base());
     renderAt('/timetable/setup');
-    expect(await screen.findByRole('combobox', { name: 'Daily Period' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Create New Daily Period' })).toBeInTheDocument();
-    expect(screen.getByRole('list', { name: 'Periods of Regular' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Make A Copy' })).toBeInTheDocument();
+    const user = userEvent.setup();
+    const table = await screen.findByRole('table');
+    for (const name of ['Daily Setup Name', 'Start Time – End Time', 'Total Day Duration', 'No. of Periods', 'Class Category', 'Actions']) expect(within(table).getByRole('columnheader', { name })).toBeInTheDocument();
+    const row = within(table).getByRole('row', { name: /^Regular/ });
+    expect(within(row).getByText('08:00 – 10:15')).toBeInTheDocument();
+    expect(within(row).getByText('2 h 15 min')).toBeInTheDocument();
+    expect(within(row).getByText('3')).toBeInTheDocument();
+    expect(within(row).getByText('School default')).toBeInTheDocument();
+    for (const name of ['View Regular', 'Edit Regular', 'Make Regular inactive']) expect(within(row).getByRole('button', { name })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create New Daily Setup' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Daily Period' })).not.toBeInTheDocument();
+
+    // Search and the category filter narrow the list.
+    await user.type(screen.getByRole('textbox', { name: 'Search Daily Setups' }), 'jun');
+    expect(within(table).queryByRole('row', { name: /^Regular/ })).not.toBeInTheDocument();
+    expect(within(table).getByRole('row', { name: /^Junior/ })).toBeInTheDocument();
+    await user.clear(screen.getByRole('textbox', { name: 'Search Daily Setups' }));
+    await user.click(screen.getByRole('button', { name: /^Filters/ }));
+    await pickOption(user, screen.getByRole('combobox', { name: 'Filter by class category' }), 'Regular');
+    expect(within(table).queryByRole('row', { name: /^Junior/ })).not.toBeInTheDocument();
+    expect(within(table).getByRole('row', { name: /^Regular/ })).toBeInTheDocument();
+  });
+
+  it('(TT-03) View opens a read-only pop-up of the day', async () => {
+    mockApi('SCHOOL_ADMIN', base());
+    renderAt('/timetable/setup');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'View Regular' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Regular' });
+    expect(within(dialog).getByRole('list', { name: 'Periods of Regular' })).toHaveTextContent('Period 2');
+    expect(within(dialog).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /remove|insert/i })).not.toBeInTheDocument();
+  });
+
+  it('(TT-03) Edit opens a pop-up with the insert plus icon before the remove icon on each period, and no way to remove the whole setup', async () => {
+    mockApi('SCHOOL_ADMIN', base());
+    renderAt('/timetable/setup');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit Regular' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Regular' });
+    const row = within(within(dialog).getByRole('list', { name: 'Periods of Regular' })).getAllByRole('listitem')[0]!;
+    const buttons = within(row).getAllByRole('button');
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Insert a period after Period 1', 'Remove Period 1']);
+    expect(within(dialog).getByRole('button', { name: 'Make A Copy' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /^Remove$/ })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /remove daily/i })).not.toBeInTheDocument();
+  });
+
+  it('(TT-03) Make School Default asks first, and only the OK sends it', async () => {
+    const mock = mockApi('SCHOOL_ADMIN', base({ [`POST ${API}/timetable-plans/${PLAN_ID}/bell-assignments/bulk`]: { data: { applied: 1, defaultSet: true, items: [] } } }));
+    renderAt('/timetable/setup');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit Junior' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Junior' });
+    await user.click(within(dialog).getByRole('button', { name: 'Make School Default' }));
+    const confirm = await screen.findByRole('alertdialog', { name: 'Make Junior the school default?' });
+    expect(mock.callsTo('/bell-assignments/bulk', 'POST')).toHaveLength(0);
+    expect(confirm).toHaveTextContent('The current school default is Regular. It will be replaced by Junior.');
+    await user.click(within(confirm).getByRole('button', { name: 'Make School Default' }));
+    await waitFor(() => expect(mock.callsTo('/bell-assignments/bulk', 'POST')).toHaveLength(1));
+    expect(mock.callsTo('/bell-assignments/bulk', 'POST')[0]!.body).toEqual({ bellScheduleId: JUNIOR_ID, scope: 'DEFAULT' });
+  });
+
+  it('(TT-03) the Active/Inactive icon asks first, then makes the Daily Setup inactive and back; nothing is deleted', async () => {
+    const mock = mockApi('SCHOOL_ADMIN', base({ [`POST ${API}/bell-schedules/${JUNIOR_ID}/status`]: { data: { ...junior, status: 'ARCHIVED' } } }));
+    renderAt('/timetable/setup');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Make Junior inactive' }));
+    const confirm = await screen.findByRole('alertdialog', { name: 'Make Junior inactive?' });
+    expect(mock.callsTo('/status', 'POST')).toHaveLength(0);
+    await user.click(within(confirm).getByRole('button', { name: 'Make Inactive' }));
+    await waitFor(() => expect(mock.callsTo('/status', 'POST')).toHaveLength(1));
+    expect(mock.callsTo('/status', 'POST')[0]!.body).toEqual({ status: 'ARCHIVED' });
+    expect(mock.callsTo('', 'DELETE')).toHaveLength(0);
+  });
+
+  it('(TT-03) an inactive Daily Setup is marked and offers Make Active', async () => {
+    mockApi('SCHOOL_ADMIN', base({ [`GET ${API}/timetable-plans/${PLAN_ID}/bell-schedules`]: { data: [regular, { ...junior, status: 'ARCHIVED' }] } }));
+    renderAt('/timetable/setup');
+    const row = within(await screen.findByRole('table')).getByRole('row', { name: /^Junior/ });
+    expect(within(row).getByText('Inactive')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Make Junior active' })).toBeInTheDocument();
   });
 
   it('(TT-03) the seven day buttons toggle, and Save School Days sends the days in week order with the plan’s version', async () => {
@@ -257,6 +336,7 @@ describe('School Day Setup, School Week and Daily Periods (TT-03 to 05)', () => 
     const mock = mockApi('SCHOOL_ADMIN', base());
     renderAt('/timetable/setup');
     const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit Regular' }));
     const rows = within(await screen.findByRole('list', { name: 'Periods of Regular' })).getAllByLabelText(/^to\*?$/i);
     const first = rows[0] as HTMLInputElement;
     await user.clear(first);
@@ -272,6 +352,7 @@ describe('School Day Setup, School Week and Daily Periods (TT-03 to 05)', () => 
     const mock = mockApi('SCHOOL_ADMIN', base({ [`PATCH ${API}/bell-schedule-periods/p3`]: { data: { ...regular.periods[2]!, end: '10:20' } } }));
     renderAt('/timetable/setup');
     const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit Regular' }));
     const ends = within(await screen.findByRole('list', { name: 'Periods of Regular' })).getAllByLabelText(/^to\*?$/i);
     await user.clear(ends[2]!);
     await user.type(ends[2]!, '10:20');
@@ -286,7 +367,7 @@ describe('School Day Setup, School Week and Daily Periods (TT-03 to 05)', () => 
     const user = userEvent.setup();
     await user.click(await screen.findByRole('checkbox', { name: 'Select all classes' }));
     await pickOption(user, screen.getByRole('combobox', { name: 'Apply these Daily Periods' }), /^Junior/);
-    const classCard = screen.getByRole('region', { name: 'Apply class-wise Daily Periods' });
+    const classCard = screen.getByRole('region', { name: 'Apply to chosen classes' });
     await user.click(within(classCard).getByRole('checkbox', { name: /Only on some days/ }));
     await user.click(within(classCard).getByRole('button', { name: 'Sat' }));
     await user.click(screen.getByRole('button', { name: 'Apply To 2 Classes' }));
@@ -295,11 +376,12 @@ describe('School Day Setup, School Week and Daily Periods (TT-03 to 05)', () => 
     expect(await screen.findByText('Daily Periods set for 2 items.')).toBeInTheDocument();
   });
 
-  it('(TT-05) the School Week tab is three cards: class-wise, school default and one section. The period editor is not here', async () => {
+  it('(TT-05) the School Week tab is three cards: class-wise, apply controls and one section. The period editor is not here', async () => {
     mockApi('SCHOOL_ADMIN', base());
     renderAt('/timetable/setup?tab=periods');
     expect(await screen.findByRole('heading', { name: /^Apply class-wise Daily Periods/ })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /^Set school default/ })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Apply to chosen classes' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /^Set school default/ })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /^Different for one section/ })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: /^Section/ })).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Daily Period' })).not.toBeInTheDocument();
@@ -339,17 +421,12 @@ describe('School Day Setup, School Week and Daily Periods (TT-03 to 05)', () => 
     expect(mock.callsTo('/bell-assignments/clear', 'POST')[0]!.body).toEqual({ assignmentIds: ['as-1'] });
   });
 
-  it('(TT-05) sections with no Daily Periods are listed, and the school default is one pick', async () => {
-    const mock = mockApi('SCHOOL_ADMIN', base({
+  it('(TT-05) sections with no Daily Periods are listed', async () => {
+    mockApi('SCHOOL_ADMIN', base({
       [`GET ${API}/timetable-plans/${PLAN_ID}/bell-resolution`]: { data: { planId: PLAN_ID, operatingDays: plan.operatingDays, rows: [], missing: [{ sectionOfferingId: SECTION_A_ID, label: '8-A', days: ['SAT'] }] } },
-      [`POST ${API}/timetable-plans/${PLAN_ID}/bell-assignments/bulk`]: { data: { applied: 1, defaultSet: true, items: [] } },
     }));
     renderAt('/timetable/setup?tab=periods');
-    const user = userEvent.setup();
     expect(await screen.findByText('1 section has no Daily Periods')).toBeInTheDocument();
-    await pickOption(user, screen.getByRole('combobox', { name: 'School default' }), /^Junior/);
-    await waitFor(() => expect(mock.callsTo('/bell-assignments/bulk', 'POST')).toHaveLength(1));
-    expect(mock.callsTo('/bell-assignments/bulk', 'POST')[0]!.body).toEqual({ bellScheduleId: JUNIOR_ID, scope: 'DEFAULT' });
   });
 });
 
@@ -426,6 +503,38 @@ describe('Subject Needs (TT-09, 10)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Copy To 1 Section' }));
     await waitFor(() => expect(mock.callsTo('/copy-section', 'POST')).toHaveLength(1));
     expect(mock.callsTo('/copy-section', 'POST')[0]!.body).toEqual({ planId: PLAN_ID, fromSectionId: SECTION_B_ID, toSectionIds: [SECTION_A_ID] });
+  });
+
+  it('(TT-09) Copy From Another Class lists the other class’s subjects, leaves out the ones already set or missing here, and sends only the ones kept', async () => {
+    const OTHER = 'c9c9c9c9-0000-4000-8000-000000000009';
+    const mine = needsList({ items: needsList().items.map((i) => (i.subjectId === 'sub-sci' ? { ...i, configured: false, source: 'NONE' as const, requirementId: null, version: null } : i)) });
+    const other = needsList({
+      classOfferingId: OTHER,
+      items: [
+        { ...needsList().items[0]!, subjectOfferingId: 'o-math', effective: values(7) },
+        { ...needsList().items[1]!, subjectOfferingId: 'o-sci', effective: values(4) },
+        { ...needsList().items[0]!, subjectOfferingId: 'o-art', subjectId: 'sub-art', subjectName: 'Art', effective: values(2) },
+      ],
+    });
+    const mock = mockApi('SCHOOL_ADMIN', base({
+      [`GET ${API}/subject-schedule-requirements`]: ({ url }) => ({ data: url.searchParams.get('classOfferingId') === OTHER ? other : mine }),
+      [`POST ${API}/subject-schedule-requirements/copy-class`]: { data: { copied: 1, skipped: 0, message: 'Copied 1 subject.' } },
+    }));
+    renderAt('/timetable/setup?tab=needs');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Copy From Another Class' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Copy from another class' });
+    await pickOption(user, within(dialog).getByRole('combobox', { name: /copy from/i }), /^Class IX/);
+    const list = await within(dialog).findByRole('region', { name: 'Subject Needs to copy' });
+    // Maths is already set here, Art is not in this class: only Science (not set yet) is offered.
+    expect(within(list).queryByText('Mathematics')).not.toBeInTheDocument();
+    expect(within(list).getByText('Science')).toBeInTheDocument();
+    expect(within(list).getByText('4 periods a week')).toBeInTheDocument();
+    expect(within(list).getByText(/1 subject is already set in this class/)).toBeInTheDocument();
+    expect(within(list).getByText(/1 subject is not in this class/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Save 1 Subject' }));
+    await waitFor(() => expect(mock.callsTo('/copy-class', 'POST')).toHaveLength(1));
+    expect(mock.callsTo('/copy-class', 'POST')[0]!.body).toEqual({ planId: PLAN_ID, fromClassOfferingId: OTHER, toClassOfferingId: CLASS_OFFERING_ID, subjectOfferingIds: ['o-sci'] });
   });
 
   it('(TT-10) the server’s plain reason for a refused save is shown, and nothing says Saved', async () => {

@@ -40,9 +40,12 @@ export const DEFAULT_TRANSITION_MINUTES = 30;
 
 // ───────────────────────────────────────────────────────────── Daily Periods
 
-export const BELL_KINDS = ['REGULAR', 'JUNIOR', 'SATURDAY', 'EXAM_DAY', 'OTHER'] as const;
+export const BELL_KINDS = ['REGULAR', 'JUNIOR', 'SENIOR', 'SATURDAY', 'EXAM_DAY', 'OTHER'] as const;
 export type BellKind = (typeof BELL_KINDS)[number];
-export const BELL_KIND_LABELS: Record<BellKind, string> = { REGULAR: 'Regular', JUNIOR: 'Junior', SATURDAY: 'Saturday', EXAM_DAY: 'Exam day', OTHER: 'Other' };
+export const BELL_KIND_LABELS: Record<BellKind, string> = { REGULAR: 'Regular', JUNIOR: 'Junior', SENIOR: 'Senior', SATURDAY: 'Saturday', EXAM_DAY: 'Exam day', OTHER: 'Other' };
+
+/** The Class Category choices when making or editing a Daily Setup. Older sets may still carry Saturday, Exam day or Other. */
+export const BELL_CATEGORIES = ['REGULAR', 'JUNIOR', 'SENIOR'] as const satisfies readonly BellKind[];
 
 export const PERIOD_TYPES = ['TEACHING', 'HOMEROOM', 'ACTIVITY', 'ASSEMBLY', 'BREAK', 'LUNCH', 'NON_INSTRUCTIONAL'] as const;
 export type PeriodType = (typeof PERIOD_TYPES)[number];
@@ -229,6 +232,8 @@ export interface RequirementValuesDTO {
 
 export interface EffectiveRequirementDTO {
   subjectOfferingId: string;
+  /** The subject itself, the same in every class that offers it. Used to match subjects between classes. */
+  subjectId: string;
   subjectName: string;
   subjectCode: string;
   /** The row that is in force: the section row if there is one, else the class row. `NONE` means nobody has set it yet. */
@@ -265,6 +270,13 @@ export interface RequirementSaveResultDTO {
   saved: number;
   unchanged: number;
   total: WeekTotalDTO;
+}
+
+export interface RequirementCopyClassResultDTO {
+  copied: number;
+  /** Subjects left alone: already set in this class, or not offered here. */
+  skipped: number;
+  message: string;
 }
 
 export interface RequirementCopyResultDTO {
