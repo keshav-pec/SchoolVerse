@@ -1,7 +1,7 @@
 # SchoolVerse — Module 6: Timetable & Scheduling (built)
 
 Source of truth: `../../School_ERP_Module_06_Timetable_Scheduling_PRD_v2.1_Functional_Parity_UX_Enhanced.pdf` · Depends on Modules 1–5 (not on Module 7).
-Status: complete (Parts 1–6). Routes and screens: README. Security checklist: `backend/docs/SECURITY_GATE.md` (timetable section). Contract for other modules: `backend/src/modules/timetable/CONTRACTS.md`.
+Status: complete (Parts 1–6). Routes and screens: end of this file. Security checklist: `backend/docs/SECURITY_GATE.md` (timetable section). Contract for other modules: `backend/src/modules/timetable/CONTRACTS.md`.
 
 **Goal:** the school sets up its week once (days, daily periods, periods each subject needs). SchoolVerse already knows the sections, subjects, teachers and rooms, so it **builds most of the timetable itself** (Smart Draft) or starts from last year's. The admin works only on the **exceptions**, then publishes. One-day changes (teacher absent, room closed, class cancelled) sit on the side and **never touch the weekly timetable**.
 
@@ -108,3 +108,75 @@ Every issue is `{ rule, severity, message, who, when, overridable, fix? }`; all 
 5. Published timetables are visible to Faculty at their campus and to a parent for their own child.
 6. Smart Draft is a step-by-step method, not a guarantee. A well set-up school should see 80–90% or more placed, and every unplaced period says why.
 7. Whole-school seeding needs about 15 more teachers and their payroll data, so the seed schedules Class VIII only.
+
+---
+
+## Routes and screens
+
+Moved here from the README. New parts add theirs to this section.
+
+### Timetable setup screens (Part 2)
+
+Part 1 built the API (`/timetable-plans`, `/bell-schedules`, `/subject-schedule-requirements`, `/faculty-availability`, `/faculty-workload-rules`, `/teaching-groups`, `/timetable/access`). Part 2 adds the screens. The Schedule, Needs Attention and Daily Operations screens come in later parts.
+
+| Route | Who | What |
+|---|---|---|
+| `/timetable` | School Admin, or Staff with the Scheduling Coordinator job | **Overview.** The year and campus bar, then "Timetable setup needs N actions" (or "Ready to build"), four tiles (Classes & Subjects, Teachers, Rooms, Time) and a fix button on every item. A campus with no plan sees one big **Create Timetable Plan** button. **Open Schedule** is switched off until Part 4. |
+| `/timetable/setup?tab=` | same | Five tabs. The tab is kept in the address, so the fix buttons land on the right one. |
+
+Tabs: **School Week** (school days as toggles, school hours, period length, breaks, optional assembly, a live preview of the day with a timeline, **Create Daily Periods**) · **Daily Periods** (timeline per set, inline time edits with a red reason when periods overlap, **Insert Period**, make a copy for Junior or Saturday, **Who uses which**: many classes in one save, optional day rule, one section can differ) · **Subject Needs** (pick a class, fill periods a week, special room, double periods, **More**; a live total line; a section shows "Using class default" until **Change For This Section**; Reset; **Copy To Other Sections**) · **Teacher Availability** (click a box to cycle Available, Not available, Prefers, Prefers not; saves by itself; **Apply To More Teachers**, **Copy From Teacher**; workload limits that show "Using school default (6)") · **Teaching Groups** (cards with member count, teacher source and a health badge; **Fix** lists students in no group; add by hand).
+
+**Things that differ from the plan.** Teacher grid clicks and workload boxes save by themselves ("Saving…", "Saved"). Subject Needs uses a **Save Needs** button instead, because one wrong number would otherwise be sent before the total line is checked. Removing a school day is refused by the server with the list of lessons (a confirm dialog is not needed until lessons exist). Wording is in `frontend/src/features/timetable/help-copy.tsx`.
+
+### Timetable lessons and the clash checker (Part 3, backend)
+
+Code: `backend/src/modules/timetable/engine/` (the one clash checker), `schedule/` (services) and `schedule.routes.ts`.
+
+| Area | What it does |
+|---|---|
+| Versions | `POST /timetable-plans/:id/versions` makes the one open Draft (`DRAFT_EXISTS` otherwise). Published versions refuse every edit with `VERSION_PUBLISHED` and a Create Revision hint. |
+| Lessons | `POST /timetable-versions/:id/entries`, `PATCH`/`DELETE /timetable-entries/:id`, `POST …/:id/move` (with `swapWith`), `POST /timetable-entries/bulk` (`MOVE`, `CLEAR`, `MARK_FIXED`, `UNLOCK`, `SET_ROOM`, `DUPLICATE_TO`, `COPY_REQUIREMENTS`). Teacher and Home Classroom are filled in when left out. |
+| Safe editing | Every write is checked on fresh data inside a transaction. A clash is `409 TIMETABLE_CLASH` with reasons and up to three options. Warnings are saved and listed. `expectedVersion` catches a stale screen (`STALE_TIMETABLE`), `requestId` makes a retry safe, `POST /timetable-changes/:id/undo` undoes through the same checker. |
+| Dry runs | `POST /timetable/check`, `/slot-map`, `/recommend-slots`, `/recommend-room`, `/recommend-faculty`, `/conflicts/recommendations` (+ `POST /timetable-changes/apply`), `GET /timetable/available-faculty`, `/available-spaces`, `/explain-unplaced`. |
+| Reads | `GET /timetable-versions/:id/grid?view=section\|teacher\|room\|group&id=`, `/changes?since=`, `/history`, `/health`, `/attention`. |
+| Last year | `GET /timetable-plans/:id/previous-session`, `POST …/copy-previous-session` (`PREVIEW` or `COMMIT`), `POST /timetable-run-items/:id/accept`, `/dismiss`, `POST /timetable-run-items/accept-group`. |
+| Smart Draft | `POST /timetable-versions/:id/smart-draft` (`FILL_GAPS` or `START_FRESH` with `confirm`). Deterministic; plans in memory, saves in one transaction, re-plans up to 3 times if someone edited meanwhile (`SMART_DRAFT_BUSY`), stops at 30 seconds with a `PARTIAL` run. |
+
+### Scheduling workspace (Part 4, frontend)
+
+Code: `frontend/src/features/timetable/schedule/` (`schedule-page`, `start`, `grid`, `rail`, `inspector`, `add-lesson`, `bulk`, `dialogs`, `pickers`, `editor`, `attention-page`, `attention-count`). Tests: `__tests__/schedule.test.tsx` (20) and the Playwright block in `e2e/timetable.spec.ts`.
+
+| Route | Who | What |
+|---|---|---|
+| `/timetable/schedule` (`?view=section\|teacher\|room\|group&id=&entry=&focus=`) | School Admin, or Staff with the Scheduling Coordinator job (`timetable:entry:edit`) | With no draft: the **Start** page (Reuse Last Year, Prepare Smart Draft, Start Empty). With a draft: the weekly grid, Smart Rail (Left To Place, Needs Attention, Coverage) and the lesson inspector. Drag to move (slots turn green, amber or grey from the slot map), drop on a lesson to swap, Shift-click for several, **Add** on a free period, **Move To…** for touch and keyboard. Every change autosaves (Saving…, Saved, or Not saved yet with Try Again), has an Undo, and a clash opens **Why Not Here?** with better options. |
+| `/timetable/start` | same | The Start page on its own; goes to the schedule once a draft exists. |
+| `/timetable/attention` | same | Needs Attention: Not Placed (Place, Why?), Teachers, Rooms, Coverage, Workload (Fix This For Me), Changed Since You Scheduled, Last Year (Accept, Dismiss, Accept All N Teacher Changes). The sidebar badge shows the same total. |
+
+### Publishing, one-day changes and reports (Part 5, backend)
+
+Code: `backend/src/modules/timetable/schedule/` (`publish.service`, `override.service`, `absence.service`, `day`, `pick`, `effective.service`, `daily.service`, `report.service`, `overview.service`), `engine/effective.ts` and `engine/lite.ts`, routes in `ops.routes.ts`, seed in `timetable.seed.ts`. Tests: `tests/timetable-ops.test.ts` (20).
+
+| Area | What it does |
+|---|---|
+| Versions | `POST /timetable-versions/:id/validate` (every lesson through the one checker, section completeness), `/mark-ready` (`timetable:review`, needs zero clashes, any edit sends it back to Draft), `/publish { effectiveFrom, acknowledgeWarnings }` (`timetable:publish`; `PUBLISH_BLOCKED` while a clash remains, `ACKNOWLEDGE_REQUIRED` for warnings or unplaced periods, counts stored), `/clone` (a Revision with new lesson ids; `DRAFT_EXISTS` while a draft is open), `/discard`, `GET …/compare?to=`. A future start date leaves the running timetable until the day before; the phase (Draft, Ready, Published, Upcoming, Superseded) is worked out from dates. |
+| One-day changes | `POST /timetable-overrides` (`SUBSTITUTE_FACULTY`, `ROOM_CHANGE`, `CLASS_CANCELLED`, `PERIOD_SWAP`, `SUBJECT_CHANGE`, `SPECIAL_ACTIVITY`, `COMBINED_CLASS`), `PATCH`, `POST …/:id/cancel`, `POST /timetable-overrides/bulk-cancel` (a lesson list, a section, or the whole campus day), `GET /timetable-overrides?planId&date`. Each is judged by the same checker on the real date (`engine/check.ts` with `onDate`), inside a transaction that locks the plan. The weekly lessons are never touched. |
+| Absence and cover | `POST /faculty-absence`, `/impact`, `/:id/cancel`, `GET /faculty-absence`; `POST /substitutions/recommend` (subject, then class, then section; free; light day; fewest covers this month) and `/bulk` (valid ones save, failures say why). |
+| Room changes | `POST /room-changes/impact`, `/recommend`, `/apply`. A closed or taken room is never offered. |
+| Reading | `GET /daily-schedule?planId\|locationId&date`, `GET /schedule/effective` (section, teacher or `me`, room, student, group; up to 31 days; a parent only for their own child), `GET /timetable/section\|teacher\|space\|teaching-group/:id`, `GET /timetable/reports/:type?planId&format=json\|csv` (7 reports; CSV is audited and spreadsheet-safe), `GET /timetable/overview?locationId`. |
+| Drafts | Anyone without a building permission (Faculty, front office, substitution manager) gets a 404 for a draft version and sees published versions only. |
+
+### Publishing, Daily Operations and the views (Part 6, frontend)
+
+Code: `frontend/src/features/timetable/ops/` (`publish-page`, `versions-page`, `daily-page` with `substitutions-tab`, `rooms-tab`, `cancel-tab`, `exceptions-tab` and `change-dialog`, `views-page`, `reports-page`, `effective-view`, `today-card`, `api`), `features/me/my-timetable-page.tsx`, `features/parent/parent-timetable-page.tsx`. Tests: `features/timetable/__tests__/ops.test.tsx` (19) and the Part 6 block in `e2e/timetable.spec.ts`.
+
+| Route | Who | What |
+|---|---|---|
+| `/timetable` (Overview) | School Admin, Scheduling Coordinator | Now shows the status line ("Version 1 · Published · from 1 Jul 2026"), placed %, clashes, warnings and Today. The main button follows the state: **Open Schedule**, **Review And Publish** or **Open Daily Operations**. |
+| `/timetable/schedule` | same | With no draft the published timetable shows read-only under "This timetable is published. To change it, create a revision." with **Create Revision**. |
+| `/timetable/versions` | `draft:create`, `review` or `publish` | Every version with its phase (Draft, Ready, Published, Upcoming, Superseded, Discarded), dates and who published it. **Create Revision** (or **Open Draft** while one exists), **Compare**, **Discard Draft**. |
+| `/timetable/versions/:id/publish` | same | **Review And Publish**: "All 36 sections complete. 0 clashes. 6 warnings.", sections with bars, warnings by rule with **Open** and **Fix This For Me**, **What Changed** for a revision, **Starts on** (a later day says the current timetable keeps running), a tick for unplaced periods and warnings. **Publish** is off while a clash remains and says why. A coordinator sees **Mark Ready For Review** only. |
+| `/timetable/daily` | `override:manage`, `substitution:manage` or `report:view` | **Daily Operations** for a chosen day. Tabs: Today's Exceptions (periods with no teacher, changes made, **Cancel Change**), Substitutions (Teacher Absent: periods at once, suggested teacher with reasons, **Apply Suggestions**, who failed and why), Room Changes, Cancellations & Swaps (a lesson, a class or the whole day, swap two periods, **More One-Day Changes**). Every tab says "The weekly timetable is not changed." |
+| `/timetable/views` | `timetable:view` | Section, Teacher, Room or Teaching Group, week or day. Changes are marked (Substitute, Room changed, Cancelled, Swapped) with what was planned beside them. A teacher's and a room's free periods are listed. |
+| `/timetable/reports` | `report:view` | The 7 reports as tables with a basis line and **Download CSV**. |
+| `/me/timetable` | Faculty and Staff logins | **My Timetable**, Today first (free periods and cover marked), then the week. Read-only. A Today card is on the teacher's home page. |
+| `/parent/timetable` | Parent | **Timetable** in the parent portal: child switcher, Today and Week, with notes such as "Mathematics today is taken by Meena Rao". |

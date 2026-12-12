@@ -66,17 +66,30 @@ test.describe('timetable setup', () => {
     await expect(page.getByLabel('Periods a week for Mathematics')).toHaveValue('6');
   });
 
-  test('admin can copy Subject Needs from another class, and subjects that are already set are left out', async ({ page }) => {
+  test('admin can copy Subject Needs from another class, and a class with no Subject Needs has nothing to copy', async ({ page }) => {
     await login(page, 'admin@greenfield.demo');
     await page.goto('/timetable/setup?tab=needs');
     await financeBar(page);
+    const dialog = page.getByRole('dialog', { name: 'Copy from another class' });
+    const toCopy = dialog.getByRole('region', { name: 'Subject Needs to copy' });
+
+    // The e2e seed has no timetable plan of its own (the first test makes it), so only Class 8 has Subject Needs. Class 9 has none to give.
     await chooseOption(page.getByRole('combobox', { name: /^Class/ }), /^Class 8/);
     await page.getByRole('button', { name: 'Copy From Another Class' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Copy from another class' });
     await chooseOption(dialog.getByRole('combobox', { name: /copy from/i }), /^Class 9/);
-    // The seed already gives every subject its periods, so nothing is left to copy.
-    await expect(dialog.getByRole('region', { name: 'Subject Needs to copy' })).toContainText(/already set|not in this class/);
+    await expect(toCopy).toContainText('This class has no Subject Needs yet.');
     await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toBeHidden();
+
+    // The other way round, Class 9 is offered Class 8's Mathematics (6 a week, from the test above). Cancel, so nothing is saved and the
+    // Smart Draft tests below still see only Class 8 on the timetable.
+    await chooseOption(page.getByRole('combobox', { name: /^Class/ }), /^Class 9/);
+    await page.getByRole('button', { name: 'Copy From Another Class' }).click();
+    await chooseOption(dialog.getByRole('combobox', { name: /copy from/i }), /^Class 8/);
+    await expect(toCopy.getByRole('listitem').filter({ hasText: 'Mathematics' })).toContainText('6 periods a week');
+    await toCopy.getByRole('button', { name: 'Remove Mathematics' }).click();
+    await expect(toCopy.getByRole('listitem').filter({ hasText: 'Mathematics' }).getByRole('button', { name: 'Undo' })).toBeVisible();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await expect(dialog).toBeHidden();
   });

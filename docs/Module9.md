@@ -198,3 +198,23 @@ Commit lines go at the end of the part for you to commit and push yourself.
 4. Messages are only **queued** as events; sending them belongs to a later Communication module.
 5. Excused days are "not counted" by default; each school can change that in its rules.
 6. Seeded weights, times and the 75% shortage figure are examples; nothing is hard-coded as a board rule.
+
+---
+
+## Routes and screens
+
+Moved here from the README. New parts add theirs to this section.
+
+### Student attendance: rules, registers and submit (Part 1, backend)
+
+Code: `backend/src/modules/attendance/` (`context`, `policy.service`, `roster`, `target`, `register.service`, `summary`, `today.service`, `delegation.service`, `access.service`, `attendanceService`, `register`), routes in `attendance.routes.ts`, contracts in `shared/attendance.ts` and `shared/schemas/attendance.ts`. Tests: `tests/attendance-registers.test.ts` (22).
+
+| Area | What it does |
+|---|---|
+| Rules | `GET /attendance/policies?locationId&academicSessionId`, `PUT /attendance/policies/draft` (one draft per campus + session, `revision` guards it), `POST /attendance/policies/:id/publish { effectiveFrom, revision }`. The first version may start on any session day; a later one starts today or later and ends the one before. Registers keep the version they used (`policyId`). `GET /attendance/readiness` lists blockers and warnings with fix links. |
+| No-School Days | `GET/POST /attendance/no-school-days`, `DELETE …/:id`. A day with submitted attendance is refused with the count (`NO_SCHOOL_DAY_HAS_REGISTERS`). |
+| A teacher's day | `GET /attendance/me/today?date=`: the daily roll call of their section (or of a section with no class teacher where they teach), their held lessons (substitutes in, cancelled out), delegated classes, and earlier days still overdue inside the back-date limit. |
+| Registers | `POST /attendance/registers/resolve { kind, date, sectionOfferingId \| timetableEntryId }` finds or makes the one register (`registerKey`); `GET /attendance/registers/:id`; `PUT …/:id/draft { expectedRevision, exceptions }` (exceptions only, never counted); `POST …/:id/submit { expectedRevision, rosterHash, marks, reason? }` with an `Idempotency-Key` header. Errors: `ROSTER_CHANGED` (names who was added or removed), `NOT_AUTHORIZED`, `OCCURRENCE_CANCELLED`, `ALREADY_SUBMITTED` (with the winner's register), `CUT_OFF_PASSED`, `REVISION_CONFLICT`, `NOT_A_SCHOOL_DAY`, `DATE_IN_FUTURE`, `REGISTER_LOCKED`, `WRONG_ATTENDANCE_MODE`. |
+| Who marks | Daily: class teacher (or any teacher of a section with none). Period: the lesson's teacher that day (the substitute, not the original). `attendance:mark_any` (admin, Attendance Clerk bundle via `PUT /attendance/access/:userId`) marks any class at their campus, with a reason past the back-date limit. `POST/GET/DELETE /attendance/delegations` lets another teacher mark one class on one day ("Marked by X for Y"). Another campus or school is a 404. |
+| Official result | Submit writes every mark, the roster snapshot, the history, the Day Summaries, the audit row and an outbox event in one transaction. Daily and Hybrid count the roll call only; Period counts the lessons held. Other modules read `attendanceService.getDayStatus / getStudentSummary`; a missing register is `NOT_SUBMITTED`, never absent. |
+| Locking | A submitted register locks `lockAfterDays` after its date (on read and write, and `lockDueRegisters` for a job). |

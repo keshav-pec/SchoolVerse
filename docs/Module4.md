@@ -1,7 +1,7 @@
 # SchoolVerse — Module 4: Student & Parent Management (built)
 
 Source of truth: `../../School_ERP_Module_04_Student_Parent_Management_PRD_v2.1_Functional_Parity_UX_Enhanced.pdf` · Depends on Modules 1–3.
-Status: complete (Parts 1–4). MFA is skipped. Routes and screens: README. Security checklist: `backend/docs/SECURITY_GATE.md` (child-data section). Field inventory: `backend/docs/DATA_INVENTORY.md`.
+Status: complete (Parts 1–4). MFA is skipped. Routes and screens: end of this file. Security checklist: `backend/docs/SECURITY_GATE.md` (child-data section). Field inventory: `backend/docs/DATA_INVENTORY.md`.
 
 **Goal:** add a student **once**, give them a permanent **Admission Number**, link **parents and guardians**, place them in a **class, section and subjects each year**, and keep the **whole history** until they leave. Parents get a login that shows **only their own children**.
 
@@ -76,3 +76,78 @@ Status: complete (Parts 1–4). MFA is skipped. Routes and screens: README. Secu
 4. Roll numbers are unique inside a section; a new section or year gives a new one.
 5. A full section is a **warning** by default; the school can make it a blocker.
 6. Attendance, exams, homework, communication, transport and library read students only through `studentService.getStudentContext()`.
+
+---
+
+## Routes and screens
+
+Moved here from the README. New parts add theirs to this section.
+
+### Parts
+
+| Part | Scope | Status |
+|---|---|---|
+| 1 | Student and admission master, admission numbers, guardians and sibling reuse, enrollments, sections and roll numbers, subjects with the choice checker, history, faculty-scoped access (API) | ✅ Done |
+| 2 | Student & Family screens: persistent year and campus, Quick Add and Full Admission Form, student profile, Families, subject choice checker, Needs Attention, My Students | ✅ Done |
+| 3 | Parent access, documents, transfers, promotion, exit and TC, readmission, CSV import, student context service (API) | ✅ Done |
+| 4 | Parent portal, lifecycle screens (documents, parent access, transfers and exit with TC, promotion, imports, change requests), full Needs Attention, e2e, child-data security gate | ✅ Done |
+
+### API routes (Parts 1–2)
+
+| Area | Routes |
+|---|---|
+| Admission numbers | `GET`/`PUT /admission-number-settings` · `POST /admission-numbers/preview` |
+| Students | `GET`/`POST /students` · `GET /students/attention` (Needs Attention and the counts strip) · `POST /students/duplicate-check` · `GET`/`PATCH`/`DELETE /students/:id` · `GET …/completeness` · `…/academic-context` · `…/history` · `POST …/status` · `…/activate` · `…/admission` · `GET`/`POST …/external-ids` · `POST /external-ids/:id/end` |
+| Parents and guardians | `GET /guardians` (Families list) · `POST /guardians/match` · `GET /guardians/:personId/children` · `PATCH /guardians/:personId` · `GET`/`POST /students/:id/guardians` · `POST …/link-existing-guardian` · `PATCH /guardian-links/:id` · `POST …/:id/end` |
+| Enrollment, section, subjects | `GET`/`POST /students/:id/enrollments` · `PATCH /student-enrollments/:id` (programme change previews until `confirm: true`) · `POST …/complete` · `…/section-assignment` · `PATCH /student-section-assignments/:id` · `POST /students/:id/section-transfer` · `POST /sections/recommend` · `/sections/roll-numbers/bulk` · `GET`/`POST /student-enrollments/:id/subjects` · `…/subjects/initialize` · `…/subjects/validate-selection` · `POST /student-subject-enrollments/:id/end` |
+
+### Student screens (Part 2)
+
+| Route | Who | What |
+|---|---|---|
+| `/students` | School Admin | The student list with search, Class, Section, Status and More Filters. A strip above it puts **Needs attention** first. `/students/new` opens the same page with **Add Student** open. |
+| `/students/attention` | School Admin | **Needs Attention**, grouped as Student setup, Family and Subjects. Each row has a **Fix** button that opens the right drawer on the student (`?fix=`). A count badge sits in the sidebar. |
+| `/students/:studentId` | School Admin (full record) · Faculty (short summary) | Tabs `?tab=`: `overview`, `academic` (Class & Subjects), `guardians` (Parents & Guardians), `access` (Parent Access), `documents`, `admission`, `exit` (Transfers & Exit), `history`. A student outside a teacher's sections shows **Not found**. |
+| `/families`, `/families/:personId` | School Admin | Every parent once, with all their children. Parent details are edited once. **Link Existing Student** and **Add New Child** reuse the parent. |
+| `/my-students` | Faculty | Cards with name, class, roll and the subjects the teacher teaches. No contact, address or birth date. |
+
+The **year and campus bar** at the top of the admin pages ("2026-27 · Mohali Campus") is chosen once and remembered on the device. The list, Quick Add and Needs Attention follow it. Wording for these screens is in `frontend/src/features/students/help-copy.tsx`.
+
+**Things that differ from the plan.** The **Full Admission Form** has 11 steps: Student, Personal, Admission, Previous School, Class, Subjects, Parent, Emergency, Address, Notes, Review. The "Subject choice pending" list filter is not a filter: those students are on Needs Attention → Subjects. Part 2 added two read-only backend routes the screens need: `GET /students/attention` and `GET /guardians`.
+
+### Parent access, lifecycle and import (Part 3, API)
+
+All routes are under `/api/v1` and return the standard `{ data }` / `{ error }` envelopes.
+
+| Area | Routes | Needs |
+|---|---|---|
+| Parent logins | `POST /guardian-links/:id/enable-portal` (reuses the parent's login, or sends an activation link), `…/revoke-portal` (one child only), `…/resend-invitation`, `GET /students/:id/parent-access`, `POST /parents/invitations/bulk` | `parent_access:manage` |
+| Parent portal | `GET /parent/children`, `GET /parent/children/:studentId`, `…/documents`, `POST …/change-requests`, `GET /parent/change-requests`, `POST /parent/change-requests/:id/cancel` | Parent login only. A child that is not theirs is a 404. |
+| Documents | `GET/POST /students/:id/documents`, `POST /student-documents/:id/download` (signed link, 60 s), `DELETE /student-documents/:id` | `student:documents` (download: also a parent for their own child) |
+| Change requests | `GET /student-change-requests`, `POST …/:id/approve`, `POST …/:id/reject` | `student:approve_changes` |
+| Campus transfer | `POST /students/:id/location-transfer/validate`, `POST /students/:id/location-transfer`, `GET /students/:id/transfers` | `student:lifecycle` |
+| Promotion | `GET /promotions/readiness`, `POST /promotions/recommend`, `POST /promotions/bulk`, `POST /students/:id/repeat` | `student:lifecycle` |
+| Exit | `GET/POST/PATCH /students/:id/withdrawal`, `…/withdrawal/complete`, `…/withdrawal/cancel`, `POST /students/:id/readmit` | `student:lifecycle` |
+| Transfer Certificate | `GET/POST /students/:id/transfer-certificates`, `PATCH /transfer-certificates/:id`, `…/approve`, `…/issue`, `…/duplicate`, `…/cancel` | `student:lifecycle` |
+| Import | `GET /students/imports/template.csv`, `POST /students/imports` (CSV), `GET /students/imports/:id`, `…/map`, `…/validate`, `…/rows`, `PATCH …/rows/:rowId`, `…/issues`, `…/issues.csv`, `…/commit` | `student:import` |
+| Export | `POST /students/exports` (Directory, Academic, Parent contacts) | `student:export` |
+| Context | `GET /student-context?studentId=&academicSessionId=&date=` (admin, a teacher in scope, or a parent) | — |
+
+A sample file for the import is `backend/seed/students-sample.csv` (with a few mistakes on purpose). The hourly job `processDueWithdrawals` finishes withdrawals whose leaving date has come.
+
+**If you already have a database from before Part 3,** run `npm run migrate:admission-index` once in `backend/`. It changes one index (the admission number is now unique among *current* admissions, so a readmitted student can keep their number) and never touches data. A fresh database needs nothing. Then run `npm run seed` again to load the Part 3 demo data.
+
+### Lifecycle screens and the parent portal (Part 4)
+
+| Route | Who | What |
+|---|---|---|
+| `/students/:id?tab=access` | `parent_access:manage` | Each parent's portal state (Not invited, Invited, Has access, Access removed). **Invite Parent** reuses an existing login ("Priya already has a login. We'll use it."), **Resend**, **Remove Access** (this child only). |
+| `/students/:id?tab=documents` | `student:documents` | Completeness line ("0 of 4 done. Missing: …") with an Upload button, upload (open by itself while there are no files), download by a one-minute link, delete. |
+| `/students/:id?tab=exit` | `student:lifecycle` | Moves (history), **Move To Another Campus** (check first, board change → choose subjects again), **Start Withdrawal** with its checklist, **Finish Exit**, the Transfer Certificate steps (Requested → Waiting for dues → Approved → Issued, locked after issue, **Issue Duplicate** with a reason), **Re-admit** for students who left (then confirm the parents). |
+| `/students/requests` | `student:approve_changes` | **Parent requests**: changes parents asked for, values masked, **Approve** / **Reject** with a note. Sidebar badge with the pending count. |
+| `/students/promotion` | `student:lifecycle` | Exception first: "N checked. N ready. N need a look." Needs-a-look rows grouped by reason with Promote / Repeat / Leaving / Hold and a section picker; the ready group is collapsed. **Promote All Ready Students** confirms, then shows done / skipped / failed with the reason. Safe to run again. |
+| `/students/exits` | `student:lifecycle` | To finish (TCs and due withdrawals), leaving soon, left this year. |
+| `/students/imports`, `/students/imports/:id` | `student:import` | Upload a CSV (Existing Students or New Admissions), sample template, match only the unmatched columns, "N rows: N ready, N need attention", problems grouped by kind with the fix, **Download Error Report**, **Import Ready Rows** (never duplicates). |
+| `/parent`, `/parent/children/:studentId`, `/parent/documents`, `/parent/requests` | Parent | Mobile-first portal with its own layout (no admin sidebar): child switcher (kept in the URL as `?child=`), class and section, roll number, subjects, primary parent, documents the school shared, **Ask For A Change**. Another family's child is "Not found"; a child whose access was removed during the visit says "You no longer have access to this child". |
+
+**Needs Attention** now also has Parent access (invited but not signed in, access removed), Transfers (subjects to choose after a campus move), Leaving school (due withdrawals, TCs on their way) and Possible duplicates (same name and birth date; parents with the same phone). Missing documents and promotion review are listed under **Follow up**: they are not counted in the sidebar badge. The `/students` strip adds the share of active students with a parent login and the withdrawals this year. Parents who sign in land on `/parent`; staff and admins who open `/parent` see Not Found.
