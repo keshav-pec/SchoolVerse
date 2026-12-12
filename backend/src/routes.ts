@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { env, isProd } from './config/env';
 import { mount, ok } from './core/http';
 import { academicRouter } from './modules/academic/academic.routes';
+import { attendanceRouter } from './modules/attendance/attendance.routes';
 import { auditRouter } from './modules/audit/audit.routes';
 import { financeRouter } from './modules/finance/finance.routes';
 import { parentFeesRouter } from './modules/finance/parent.routes';
@@ -67,6 +68,7 @@ mount(apiRouter, '', parentCollectionsRouter);
 mount(apiRouter, '', timetableRouter);
 mount(apiRouter, '', scheduleRouter);
 mount(apiRouter, '', opsRouter);
+mount(apiRouter, '', attendanceRouter);
 mount(apiRouter, '/files', filesRouter);
 // The dev outbox shows the emails that would have been sent. Only when DEV_OUTBOX is on, and before the (authenticated) dev router.
 if (env.DEV_OUTBOX) mount(apiRouter, '/dev/outbox', outboxRouter);

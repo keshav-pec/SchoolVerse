@@ -293,6 +293,20 @@ export const ERROR_CODES = {
   EFFECTIVE_DATE_INVALID: { status: 422, message: 'This start date is not allowed.' },
   OVERRIDE_INVALID: { status: 422, message: 'This one-day change is not valid.' },
   NO_PUBLISHED_TIMETABLE: { status: 409, message: 'There is no published timetable for this date.' },
+  // Student attendance (Module 9)
+  NO_ATTENDANCE_RULES: { status: 409, message: 'Attendance rules are not published for this campus yet. Ask your admin to publish them.' },
+  NOT_A_SCHOOL_DAY: { status: 422, message: 'This is not a school day, so there is no attendance to take.' },
+  DATE_IN_FUTURE: { status: 422, message: "This day hasn't come yet. Attendance can only be taken on the day or after it." },
+  CUT_OFF_PASSED: { status: 409, message: 'It is too late to mark this day. Ask your admin to mark it or to make a correction.' },
+  WRONG_ATTENDANCE_MODE: { status: 409, message: 'This campus does not take attendance this way. Check the Attendance Rules.' },
+  NOT_AUTHORIZED: { status: 403, message: "You can't take attendance for this class. Ask the class teacher or your admin." },
+  OCCURRENCE_CANCELLED: { status: 409, message: 'This lesson is not held on this day, so there is no attendance to take.' },
+  ROSTER_CHANGED: { status: 409, message: 'The class list changed while you were marking. Refresh the roster and check the new names.' },
+  ALREADY_SUBMITTED: { status: 409, message: 'Attendance for this class is already submitted.' },
+  REVISION_CONFLICT: { status: 409, message: 'This register was changed on another screen. We loaded the latest copy.' },
+  REGISTER_LOCKED: { status: 409, message: 'This register is locked. Use a correction to change a mark.' },
+  POLICY_NOT_EDITABLE: { status: 409, message: 'Published rules cannot be changed. Make a new version with a start date.' },
+  NO_SCHOOL_DAY_HAS_REGISTERS: { status: 409, message: 'Attendance was already submitted on this day. Correct those registers first.' },
   COPY_NOT_AVAILABLE: { status: 409, message: "There is no published timetable from the last session at this campus to copy." },
 } as const;
 

@@ -529,3 +529,30 @@ export const TIMETABLE_DATA_CLASSIFICATION = {
   timetable_override_faculty: { ...TT_IDS, ...mark('INTERNAL', 'overrideId', 'planId', 'date', 'employeeId', 'role', 'status') },
   timetable_run_item: { ...TT_IDS, ...mark('INTERNAL', 'runId', 'versionId', 'kind', 'reason', 'payload', 'suggestion', 'status', 'resolvedBy') },
 } as const;
+
+/**
+ * Attendance field classes (Module 9). Attendance stores ids, dates and statuses, which are INTERNAL working data. A student's reason for
+ * being away (a category such as Medical) and any free-text note are PERSONAL: staff without `attendance:sensitive_reason:view` see them
+ * as null, and parents see categories only. A test fails when a stored field has no class here.
+ */
+const ATT_IDS = mark('INTERNAL', 'schoolId');
+export const ATTENDANCE_DATA_CLASSIFICATION = {
+  attendance_policy_version: { ...ATT_IDS, ...mark('INTERNAL', 'locationId', 'academicSessionId', 'status', 'versionNumber', 'effectiveFrom', 'effectiveTo', 'revision', 'mode', 'schoolDays', 'submitBy', 'backDays', 'lockAfterDays', 'weights', 'shortagePercent', 'approachingMargin', 'minDaysForShortage', 'classShortage', 'sameDaySelfCorrection', 'parentAlerts', 'publishedAt', 'publishedBy') },
+  attendance_no_school_day: { ...ATT_IDS, ...mark('INTERNAL', 'locationId', 'academicSessionId', 'date', 'name') },
+  attendance_register: {
+    ...ATT_IDS,
+    ...mark('INTERNAL', 'locationId', 'academicSessionId', 'registerKey', 'kind', 'date', 'classOfferingId', 'sectionOfferingIds', 'timetableEntryId', 'teachingGroupId', 'subjectOfferingId', 'periodId', 'startMin', 'endMin', 'scheduledTeacherIds', 'policyId', 'mode', 'status', 'revision', 'draftSavedAt', 'draftSavedBy', 'rosterHash', 'rosterSnapshot', 'shownRosters', 'counts', 'submittedAt', 'submittedBy', 'submittedByEmployeeId', 'markedForEmployeeId', 'onBehalfReason', 'submitKey', 'lockedAt'),
+    ...mark('PERSONAL', 'exceptions'),
+  },
+  attendance_mark: { ...ATT_IDS, ...mark('INTERNAL', 'registerId', 'kind', 'date', 'locationId', 'academicSessionId', 'studentId', 'sectionOfferingId', 'subjectOfferingId', 'status', 'revision', 'markedBy', 'markedAt'), ...mark('PERSONAL', 'reason', 'note') },
+  attendance_mark_history: { ...ATT_IDS, ...mark('INTERNAL', 'markId', 'registerId', 'studentId', 'date', 'revision', 'status', 'source', 'correctionId', 'changedBy', 'changedAt'), ...mark('PERSONAL', 'reason', 'note') },
+  attendance_correction: { ...ATT_IDS, ...mark('INTERNAL', 'locationId', 'registerId', 'markId', 'studentId', 'date', 'fromStatus', 'toStatus', 'status', 'requestedBy', 'decidedBy', 'decidedAt'), ...mark('PERSONAL', 'toReason', 'note', 'decisionNote') },
+  attendance_leave_request: {
+    ...ATT_IDS,
+    ...mark('INTERNAL', 'locationId', 'academicSessionId', 'studentId', 'fromDate', 'toDate', 'dayPart', 'status', 'requestedDates', 'approvedDates', 'requestedByUserId', 'reviewedBy', 'reviewedAt'),
+    ...mark('PERSONAL', 'category', 'note', 'reviewMessage'),
+  },
+  attendance_daily_summary: { ...ATT_IDS, ...mark('INTERNAL', 'studentId', 'date', 'locationId', 'academicSessionId', 'classOfferingId', 'sectionOfferingId', 'mode', 'status', 'eligible', 'attended', 'registerIds', 'policyId') },
+  attendance_delegation: { ...ATT_IDS, ...mark('INTERNAL', 'locationId', 'kind', 'date', 'registerKey', 'sectionOfferingId', 'timetableEntryId', 'toEmployeeId', 'reason', 'revokedAt', 'revokedBy') },
+  attendance_access_grant: { ...ATT_IDS, ...mark('INTERNAL', 'userId', 'bundles', 'locationIds', 'grantedBy') },
+} as const;

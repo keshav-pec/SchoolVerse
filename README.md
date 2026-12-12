@@ -287,7 +287,21 @@ Seed: `npm run seed` builds Class VIII at Mohali (Maths 6, Science 5, Social Stu
 
 ## Schedule for other modules
 
-Attendance, Homework, Communication and Exams read the schedule only through `timetableService` (`getEffectiveSchedule`, `getEntryContext`, `isClassHeld`) and store `timetableEntryId` and `date`. **Do not rebuild versions and overrides yourself.** See `backend/src/modules/timetable/CONTRACTS.md`.
+Attendance, Homework, Communication and Exams read the schedule only through `timetableService` (`getEffectiveSchedule`, `getEntryContext`, `isClassHeld`, and for Attendance `getDayLessons`, `getEntryCampus`, `getSchoolDays`, `hasPublished`, `getGroupMembers`) and store `timetableEntryId` and `date`. **Do not rebuild versions and overrides yourself.** See `backend/src/modules/timetable/CONTRACTS.md`.
+
+## Student attendance: rules, registers and submit (Module 9, Part 1, backend)
+
+Code: `backend/src/modules/attendance/` (`context`, `policy.service`, `roster`, `target`, `register.service`, `summary`, `today.service`, `delegation.service`, `access.service`, `attendanceService`, `register`), routes in `attendance.routes.ts`, contracts in `shared/attendance.ts` and `shared/schemas/attendance.ts`. Tests: `tests/attendance-registers.test.ts` (22).
+
+| Area | What it does |
+|---|---|
+| Rules | `GET /attendance/policies?locationId&academicSessionId`, `PUT /attendance/policies/draft` (one draft per campus + session, `revision` guards it), `POST /attendance/policies/:id/publish { effectiveFrom, revision }`. The first version may start on any session day; a later one starts today or later and ends the one before. Registers keep the version they used (`policyId`). `GET /attendance/readiness` lists blockers and warnings with fix links. |
+| No-School Days | `GET/POST /attendance/no-school-days`, `DELETE …/:id`. A day with submitted attendance is refused with the count (`NO_SCHOOL_DAY_HAS_REGISTERS`). |
+| A teacher's day | `GET /attendance/me/today?date=`: the daily roll call of their section (or of a section with no class teacher where they teach), their held lessons (substitutes in, cancelled out), delegated classes, and earlier days still overdue inside the back-date limit. |
+| Registers | `POST /attendance/registers/resolve { kind, date, sectionOfferingId \| timetableEntryId }` finds or makes the one register (`registerKey`); `GET /attendance/registers/:id`; `PUT …/:id/draft { expectedRevision, exceptions }` (exceptions only, never counted); `POST …/:id/submit { expectedRevision, rosterHash, marks, reason? }` with an `Idempotency-Key` header. Errors: `ROSTER_CHANGED` (names who was added or removed), `NOT_AUTHORIZED`, `OCCURRENCE_CANCELLED`, `ALREADY_SUBMITTED` (with the winner's register), `CUT_OFF_PASSED`, `REVISION_CONFLICT`, `NOT_A_SCHOOL_DAY`, `DATE_IN_FUTURE`, `REGISTER_LOCKED`, `WRONG_ATTENDANCE_MODE`. |
+| Who marks | Daily: class teacher (or any teacher of a section with none). Period: the lesson's teacher that day (the substitute, not the original). `attendance:mark_any` (admin, Attendance Clerk bundle via `PUT /attendance/access/:userId`) marks any class at their campus, with a reason past the back-date limit. `POST/GET/DELETE /attendance/delegations` lets another teacher mark one class on one day ("Marked by X for Y"). Another campus or school is a 404. |
+| Official result | Submit writes every mark, the roster snapshot, the history, the Day Summaries, the audit row and an outbox event in one transaction. Daily and Hybrid count the roll call only; Period counts the lessons held. Other modules read `attendanceService.getDayStatus / getStudentSummary`; a missing register is `NOT_SUBMITTED`, never absent. |
+| Locking | A submitted register locks `lockAfterDays` after its date (on read and write, and `lockDueRegisters` for a job). |
 
 ## Publishing, Daily Operations and the views (Module 6, Part 6, frontend)
 

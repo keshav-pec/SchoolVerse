@@ -251,6 +251,28 @@ export async function readEffective(ctx: ServiceContext, q: EffectiveQuery, opti
 
 // ───────────────────────────────────────────────────────────── for other modules
 
+export interface DayLesson extends EffectiveItemDTO {
+  planId: string;
+  /** False when the lesson was cancelled or joined another lesson on this date. */
+  held: boolean;
+  joinedInto: string | null;
+  /** The teachers the published timetable named, before substitutes. */
+  scheduledTeacherIds: string[];
+  /** Teaching Group lessons: the sections the group draws from, and its class. */
+  groupSectionPool: string[];
+  groupClassOfferingId: string | null;
+}
+
+export interface DayLessons {
+  planId: string | null;
+  /** The plan's school days, or null when the campus has no timetable plan for the date. */
+  operatingDays: TimetablePlanDoc['operatingDays'] | null;
+  /** A published timetable runs on this date. */
+  published: boolean;
+  isSchoolDay: boolean;
+  lessons: DayLesson[];
+}
+
 /**
  * The only way other modules (Attendance, Homework, Communication) read the schedule. Do not rebuild versions and overrides yourself. Store
  * `timetableEntryId` and `date` and ask here what was on.
@@ -271,6 +293,64 @@ export const timetableService = {
     if (!day.version || day.version._id !== entry.versionId) return null;
     const rec = day.eff.find((e) => e.id === entryId || e.origin.id === entryId);
     return rec ? itemOf(range.book, date, day.version, rec, range.absences) : null;
+  },
+
+  /**
+   * Every lesson of one campus + session on a date, held or not, with the teachers the published timetable named before any one-day
+   * change. A lesson that was cancelled or joined another one is `held: false`. Attendance builds its period registers from this.
+   */
+  async getDayLessons(ctx: ServiceContext, where: { locationId: string; academicSessionId: string; date: string }): Promise<DayLessons> {
+    const plans = await TimetablePlan.find({ tenantId: ctx.tenantId, locationId: where.locationId, academicSessionId: where.academicSessionId, status: { $ne: 'ARCHIVED' }, effectiveFrom: { $lte: where.date }, effectiveTo: { $gte: where.date } }).lean<TimetablePlanDoc[]>();
+    const out: DayLessons = { planId: plans[0]?._id ?? null, operatingDays: plans[0]?.operatingDays ?? null, published: false, isSchoolDay: false, lessons: [] };
+    for (const plan of plans) {
+      const range = await readRange(ctx, plan, where.date, where.date);
+      const day = range.days[0]!;
+      if (!day.version) continue;
+      out.published = true;
+      out.isSchoolDay = out.isSchoolDay || day.isSchoolDay;
+      for (const e of day.eff) {
+        const group = e.groupId ? range.book.groupDocs.get(e.groupId) : undefined;
+        out.lessons.push({
+          ...itemOf(range.book, where.date, day.version, e, range.absences),
+          planId: plan._id,
+          held: !e.cancelled && e.state !== 'CANCELLED',
+          joinedInto: e.joinedInto,
+          scheduledTeacherIds: e.origin.teachers.map((t) => t.employeeId),
+          groupSectionPool: group?.sectionPool ?? [],
+          groupClassOfferingId: group?.classOfferingId ?? null,
+        });
+      }
+    }
+    out.lessons.sort((a, b) => a.startMin - b.startMin || a.entryId.localeCompare(b.entryId));
+    return out;
+  },
+
+  /** The campus and session a lesson belongs to, or null for an id that does not exist in this school. */
+  async getEntryCampus(ctx: ServiceContext, entryId: string): Promise<{ locationId: string; academicSessionId: string } | null> {
+    const { TimetableEntry } = await import('../models');
+    const entry = await TimetableEntry.findOne({ _id: entryId, tenantId: ctx.tenantId }).select('planId').lean<{ planId: string }>();
+    const plan = entry ? await TimetablePlan.findOne({ _id: entry.planId, tenantId: ctx.tenantId }).select('locationId academicSessionId').lean<{ locationId: string; academicSessionId: string }>() : null;
+    return plan ? { locationId: plan.locationId, academicSessionId: plan.academicSessionId } : null;
+  },
+
+  /** The school days of the campus's timetable plan for a session, or null when there is no plan. */
+  async getSchoolDays(ctx: ServiceContext, locationId: string, academicSessionId: string): Promise<TimetablePlanDoc['operatingDays'] | null> {
+    const plan = await TimetablePlan.findOne({ tenantId: ctx.tenantId, locationId, academicSessionId, status: { $ne: 'ARCHIVED' } }).select('operatingDays').lean<Pick<TimetablePlanDoc, 'operatingDays'>>();
+    return plan?.operatingDays.length ? plan.operatingDays : null;
+  },
+
+  /** Whether a published timetable exists for the campus and session. */
+  async hasPublished(ctx: ServiceContext, locationId: string, academicSessionId: string): Promise<boolean> {
+    const plans = await TimetablePlan.find({ tenantId: ctx.tenantId, locationId, academicSessionId, status: { $ne: 'ARCHIVED' } }).select('_id').lean<{ _id: string }[]>();
+    return plans.length > 0 && Boolean(await TimetableVersion.exists({ tenantId: ctx.tenantId, planId: { $in: plans.map((p) => p._id) }, status: 'PUBLISHED' }));
+  },
+
+  /** The students in a Teaching Group today. */
+  async getGroupMembers(ctx: ServiceContext, groupId: string): Promise<string[]> {
+    const group = await TeachingGroup.findOne({ _id: groupId, tenantId: ctx.tenantId }).select('planId').lean<{ planId: string }>();
+    const plan = group ? await TimetablePlan.findOne({ _id: group.planId, tenantId: ctx.tenantId }).lean<TimetablePlanDoc>() : null;
+    if (!plan) return [];
+    return [...((await loadGroupFacts(ctx, plan)).get(groupId)?.members ?? [])];
   },
 
   /** Was this period of this section taught on that date? False when it was cancelled or there was no lesson. */

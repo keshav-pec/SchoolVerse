@@ -852,3 +852,81 @@ export async function publishedSchool(options: { lab?: boolean } = {}) {
   return { ...t, spare, lessons, monday: nextDate('MON'), tuesday: plusDays(nextDate('MON'), 1), published: (res.body.data as { version: TimetableVersionDTO }).version };
 }
 export type PublishedSchool = Awaited<ReturnType<typeof publishedSchool>>;
+
+// ───────────────────────────────────────────────────────────── student attendance (Module 9)
+
+export const ALL_WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+const WEEKDAY_OF = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'] as const;
+export const weekdayOfDate = (date: string) => WEEKDAY_OF[new Date(`${date}T00:00:00Z`).getUTCDay()]!;
+
+/** Rules a test can start from: every day is a school day, so "today" always works. */
+export const attendanceRules = (overrides: Record<string, unknown> = {}) => ({
+  mode: 'DAILY',
+  schoolDays: ALL_WEEKDAYS,
+  submitBy: '10:00',
+  backDays: 1,
+  lockAfterDays: 2,
+  weights: { PRESENT: 1, ABSENT: 0, LATE: 1, HALF_DAY: 0.5, EXCUSED: null },
+  shortagePercent: 75,
+  approachingMargin: 5,
+  minDaysForShortage: 10,
+  classShortage: [],
+  sameDaySelfCorrection: true,
+  parentAlerts: { enabled: true, sendAfter: '10:30', includeLate: false },
+  ...overrides,
+});
+
+/**
+ * `scheduleSchool()` open seven days a week, with Attendance Rules published from the start of the session:
+ *   - `classTeacher` (a faculty login) is the class teacher of 8-A since the session started
+ *   - three students in 8-A and two in 8-B, all placed since the session started
+ *   - `timetable: true` places 8-A Maths in Period 1 and 8-A Science in Period 2 on today's and yesterday's weekday, publishes it and
+ *     moves its start back to the session start, so today's and yesterday's lessons exist. `maths` and `sci` get faculty logins.
+ * `att` sends to `/attendance…` as anyone and returns the raw response.
+ */
+export async function attendanceSchool(options: { mode?: 'DAILY' | 'PERIOD' | 'HYBRID'; timetable?: boolean; rules?: Record<string, unknown> } = {}) {
+  const t = await scheduleSchool({ operatingDays: ALL_WEEKDAYS });
+  const start = '2026-04-01';
+  const day = today();
+  const yesterday = plusDays(day, -1);
+  const classTeacher = await teacherWith(t, [{ assignmentType: 'CLASS_TEACHER', sectionId: t.sections.A, effectiveFrom: start }]);
+  const add = async (section: 'A' | 'B') => (await addStudent(t, { sectionId: t.sections[section], admissionDate: start })).student.studentId as string;
+  const studentsA = [await add('A'), await add('A'), await add('A')];
+  const studentsB = [await add('B'), await add('B')];
+
+  const lessons: Record<string, string> = {};
+  if (options.timetable) {
+    for (const [key, date] of [['today', day], ['yesterday', yesterday]] as const) {
+      const weekday = weekdayOfDate(date);
+      for (const [subject, period] of [['MATH', 1], ['SCI', 2]] as const) {
+        const res = await t.put(t.lesson('A', subject, weekday, period));
+        expect(res.status, JSON.stringify(res.body)).toBe(201);
+        lessons[`${key}${subject === 'MATH' ? 'Maths' : 'Sci'}`] = (res.body.data as { entries: { entryId: string }[] }).entries[0]!.entryId;
+      }
+    }
+    const res = await t.send('post', `/timetable-versions/${t.versionId}/publish`, { acknowledgeWarnings: true });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const { TimetableVersion, TimetablePlan } = await import('../src/modules/timetable/models');
+    await TimetableVersion.updateOne({ _id: t.versionId, tenantId: t.tenantId }, { $set: { effectiveFrom: start } });
+    await TimetablePlan.updateOne({ _id: t.planId, tenantId: t.tenantId }, { $set: { effectiveFrom: start } });
+  }
+  const mathsLogin = await loginAs(t, 'FACULTY', t.maths);
+  const sciLogin = await loginAs(t, 'FACULTY', t.sci);
+
+  const att = (method: 'get' | 'post' | 'put' | 'delete', path: string, body: unknown = {}, agent: Agent = t.agent, headers: Record<string, string> = {}) => {
+    const req = method === 'get' ? agent.get(`${API}/attendance${path}`) : agent[method](`${API}/attendance${path}`).send(body as object);
+    for (const [k, v] of Object.entries(headers)) req.set(k, v);
+    return req;
+  };
+  const scope = { locationId: t.moh.locationId, academicSessionId: t.sessionId };
+  const publishRules = async (overrides: Record<string, unknown> = {}, effectiveFrom = start) => {
+    const draft = await att('put', '/policies/draft', { ...scope, ...attendanceRules({ mode: options.mode ?? 'DAILY', ...options.rules, ...overrides }) });
+    expect(draft.status, JSON.stringify(draft.body)).toBe(200);
+    const res = await att('post', `/policies/${draft.body.data.policyId}/publish`, { effectiveFrom, revision: draft.body.data.revision });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    return res.body.data as import('@shared').AttendancePolicyDTO;
+  };
+  const policy = await publishRules();
+  return { ...t, start, day, yesterday, classTeacher, mathsLogin, sciLogin, studentsA, studentsB, lessons, att, scope, policy, publishRules };
+}
+export type AttendanceSchool = Awaited<ReturnType<typeof attendanceSchool>>;

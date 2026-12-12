@@ -68,6 +68,12 @@ export const AUDIT_ENTITY_TYPES = [
   'timetable_override',
   'timetable_absence',
   'timetable_report',
+  // Student attendance (Module 9)
+  'attendance_policy',
+  'attendance_register',
+  'attendance_no_school_day',
+  'attendance_delegation',
+  'attendance_access',
 ] as const;
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 

@@ -117,6 +117,18 @@ export const PERMISSIONS = [
   'timetable:override:manage',
   'timetable:report:view',
   'timetable:audit:view',
+  // Student attendance (Module 9). Faculty get view, mark (their own classes) and correction:request. Staff get the rest through the
+  // Attendance Clerk bundle (ATTENDANCE_BUNDLES).
+  'attendance:view',
+  'attendance:mark', // take attendance for the classes the timetable or the class-teacher role gives you
+  'attendance:mark_any', // take attendance for any class at your campus (office staff, admin)
+  'attendance:setup', // Attendance Rules and No-School Days
+  'attendance:correction:request',
+  'attendance:correction:approve',
+  'attendance:leave:review',
+  'attendance:report:view',
+  'attendance:report:export',
+  'attendance:sensitive_reason:view', // medical and free-text reasons
   // Setup & governance
   'setup:manage',
   'audit:view',
@@ -131,7 +143,7 @@ const LIMITED_VIEW: Permission[] = ['school:view', 'location:view', 'academic:vi
 const COLLEAGUE_VIEW: Permission[] = [...LIMITED_VIEW, 'employee:directory'];
 
 /** Faculty may look up rooms; the server narrows what they see to schedulable rooms at their own locations. */
-const FACULTY_VIEW: Permission[] = [...COLLEAGUE_VIEW, 'space:view', 'timetable:view'];
+const FACULTY_VIEW: Permission[] = [...COLLEAGUE_VIEW, 'space:view', 'timetable:view', 'attendance:view', 'attendance:mark', 'attendance:correction:request'];
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   SCHOOL_ADMIN: PERMISSIONS,
