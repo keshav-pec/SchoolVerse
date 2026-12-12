@@ -201,3 +201,10 @@ export function RequireTimetableAny({ any }: { any: Permission[] }) {
   if (!any.some((p) => can(p))) return <Navigate to="/restricted" replace />;
   return <Outlet />;
 }
+
+/** Attendance screens. The server checks again; this only keeps people away from a page they can never use. */
+export function RequireAttendanceAny({ any }: { any: Permission[] }) {
+  const { can } = useAuth();
+  if (!any.some((p) => can(p))) return <Navigate to="/restricted" replace />;
+  return <Outlet />;
+}

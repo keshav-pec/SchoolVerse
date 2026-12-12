@@ -42,6 +42,8 @@ import {
   CalendarDays,
   GitBranch,
   CalendarRange,
+  ClipboardCheck,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { SchoolLogo } from '@/components/sv/school-logo';
 import { Avatar } from '@/components/ui/avatar';
@@ -180,6 +182,13 @@ const NAV: NavSection[] = [
     ],
   },
   {
+    label: 'Attendance',
+    items: [
+      { to: '/attendance/today', label: 'Today', Icon: ClipboardCheck, permission: 'attendance:view', when: (_u, can) => can('attendance:mark') || can('attendance:mark_any') },
+      { to: '/attendance/setup', label: 'Setup', Icon: SlidersHorizontal, permission: 'attendance:setup' },
+    ],
+  },
+  {
     label: 'Finance',
     items: [
       { to: '/finance', label: 'Overview', Icon: IndianRupee, permission: 'finance:view', end: true },
@@ -274,6 +283,9 @@ const CRUMBS: [string, string[]][] = [
   ['/timetable/reports', ['Timetable', 'Reports']],
   ['/timetable/views', ['Timetable', 'Views']],
   ['/me/timetable', ['People', 'My Timetable']],
+  ['/attendance/today', ['Attendance', 'Today']],
+  ['/attendance/setup', ['Attendance', 'Setup']],
+  ['/attendance/registers/', ['Attendance', 'Register']],
   ['/timetable/setup', ['Timetable', 'Setup']],
   ['/timetable/schedule', ['Timetable', 'Schedule']],
   ['/timetable/start', ['Timetable', 'Start']],

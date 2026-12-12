@@ -28,6 +28,7 @@ import { useAuth, useSession } from '@/lib/auth';
 import { firstName, greetingFor } from '@/lib/utils';
 import { MyClassroomCard } from '@/features/spaces/my-classroom-card';
 import { TodayCard } from '@/features/timetable/ops/today-card';
+import { NextClassCard } from '@/features/attendance/next-class-card';
 
 interface QuickLink {
   to: string;
@@ -245,6 +246,7 @@ export function HomePage() {
         </div>
       </motion.section>
 
+      {session.user.role === 'FACULTY' && can('attendance:mark') && <NextClassCard />}
       {session.user.role === 'FACULTY' && can('timetable:view') && <TodayCard />}
       {session.user.role === 'FACULTY' && can('space:view') && <MyClassroomCard />}
 

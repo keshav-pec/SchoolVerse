@@ -38,6 +38,9 @@ import { SpaceImportsPage } from '@/features/spaces/imports-page';
 import { SpacesLayout } from '@/features/spaces/spaces-layout';
 import { SpaceTypesPage } from '@/features/spaces/types-page';
 import { WorkspacePage } from '@/features/spaces/workspace-page';
+import { AttendanceRegisterPage } from '@/features/attendance/register-page';
+import { AttendanceSetupPage } from '@/features/attendance/setup-page';
+import { AttendanceTodayPage } from '@/features/attendance/today-page';
 import { TimetableLayout } from '@/features/timetable/context';
 import { TimetableOverviewPage } from '@/features/timetable/overview-page';
 import { TimetableSetupPage } from '@/features/timetable/setup-page';
@@ -82,6 +85,7 @@ import { SetupWizardPage } from '@/features/setup/wizard/setup-wizard-page';
 import { useAuth, useSession } from '@/lib/auth';
 import {
   GuestOnly,
+  RequireAttendanceAny,
   RequireAcademicAccess,
   RequireAcademicConfig,
   RequireAuth,
@@ -344,6 +348,24 @@ const router = createBrowserRouter([
                       {
                         element: <RequireTimetableAny any={['timetable:view']} />,
                         children: [{ path: 'views', element: <ViewsPage /> }],
+                      },
+                    ],
+                  },
+                  {
+                    path: '/attendance',
+                    children: [
+                      { index: true, element: <Navigate to="today" replace /> },
+                      {
+                        element: <RequireAttendanceAny any={['attendance:mark', 'attendance:mark_any']} />,
+                        children: [{ path: 'today', element: <AttendanceTodayPage /> }],
+                      },
+                      {
+                        element: <RequireAttendanceAny any={['attendance:view']} />,
+                        children: [{ path: 'registers/:registerId', element: <AttendanceRegisterPage /> }],
+                      },
+                      {
+                        element: <RequireAttendanceAny any={['attendance:setup']} />,
+                        children: [{ path: 'setup', element: <AttendanceSetupPage /> }],
                       },
                     ],
                   },

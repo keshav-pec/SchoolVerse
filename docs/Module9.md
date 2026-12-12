@@ -1,7 +1,7 @@
 # SchoolVerse — Module 9: Student Attendance (plan)
 
 Source of truth: `../../GrowwPilot_Module_08_Student_Attendance_Management_PRD_v1.0_UX_Locked.pdf` · Depends on Modules 1–4 and 6 (Module 5 is not needed; Module 7 is not used).
-Status: not started. Four parts: **1 Backend · 2 Frontend · 3 Backend · 4 Frontend**.
+Status: Parts 1–2 built. Four parts: **1 Backend · 2 Frontend · 3 Backend · 4 Frontend**.
 
 **Goal:** a teacher opens "Today", sees the right class with every student already shown as **Present**, taps only the exceptions (Absent, Late …) and presses **Submit**. The admin sees only what is **missing, wrong or waiting**. Parents see their child's attendance and can ask for leave. SchoolVerse already knows the students, teachers and timetable, so nobody types a class, a roster or a date.
 
@@ -218,3 +218,15 @@ Code: `backend/src/modules/attendance/` (`context`, `policy.service`, `roster`, 
 | Who marks | Daily: class teacher (or any teacher of a section with none). Period: the lesson's teacher that day (the substitute, not the original). `attendance:mark_any` (admin, Attendance Clerk bundle via `PUT /attendance/access/:userId`) marks any class at their campus, with a reason past the back-date limit. `POST/GET/DELETE /attendance/delegations` lets another teacher mark one class on one day ("Marked by X for Y"). Another campus or school is a 404. |
 | Official result | Submit writes every mark, the roster snapshot, the history, the Day Summaries, the audit row and an outbox event in one transaction. Daily and Hybrid count the roll call only; Period counts the lessons held. Other modules read `attendanceService.getDayStatus / getStudentSummary`; a missing register is `NOT_SUBMITTED`, never absent. |
 | Locking | A submitted register locks `lockAfterDays` after its date (on read and write, and `lockDueRegisters` for a job). |
+
+### Student attendance: setup and teacher marking (Part 2, frontend)
+
+Code: `frontend/src/features/attendance/` (`api.ts`, `help-copy.tsx`, `setup-page.tsx`, `today-page.tsx`, `register-page.tsx`, `next-class-card.tsx`). Tests: `src/features/attendance/__tests__/attendance.test.tsx` (10) and `e2e/attendance.spec.ts` (runs in the first Playwright project, on the fresh seed).
+
+| Screen | Route | Who | What it does |
+|---|---|---|---|
+| Attendance → Today | `/attendance/today` | `attendance:mark` or `mark_any` | The class to do now as a big card (**Take Attendance** / **Continue**), then Now, Due soon, Overdue (earlier days too) and Done (**View Register**). Substitute and "Asked to mark" badges. Plain states for nothing to mark, no school today, rules not published and no timetable, with a Fix button only for someone who can fix it. Admins and the Attendance Clerk also get **Mark Any Class** (campus, class, section, date → the daily roll call). |
+| Register | `/attendance/registers/:registerId` | `attendance:view` (marking needs the server's say-so) | Everyone starts as Present. Big **Present / Absent / Late** buttons with words, a **More** menu for Half-day, Excused and **Add Reason or Note**. Live counts, search, "New today" and "On approved leave" badges. Exceptions autosave ("Saved 09:31"); nothing is official until **Submit Attendance** → a confirm sheet with the counts. One Idempotency-Key per screen, so **Retry Submit** after a lost answer never makes a second register. Stale roster: who joined or left + **Refresh Roster** (marks kept). Someone else first: their register, read-only, with who and when. Submitted / locked: "Submitted 09:34 · 38 of 38 marked", "Marked by X for Y", and a pointer to a correction. |
+| Attendance → Setup | `/attendance/setup` | `attendance:setup` | Year and campus bar, readiness list with Fix links, rules status. Cards: how attendance is taken (three radio cards), school days (same as the timetable, or chosen days), what counts as present (a full day / half a day / nothing / not counted), roll call due time, parent alerts, shortage line. **More Options**: days back, lock after, "getting close" margin, minimum days, same-day self-fix, per-class shortage lines. A **Sample Day** box follows the choices. **Save Draft** and **Publish Rules** (asks for a start date). **No-School Days**: add a day or a run of days, remove one. |
+| Home | `/` | Teachers with `attendance:mark` | "Next class to mark" card (or "All your classes are marked for today"). |
+
