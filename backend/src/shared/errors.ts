@@ -307,6 +307,12 @@ export const ERROR_CODES = {
   REGISTER_LOCKED: { status: 409, message: 'This register is locked. Use a correction to change a mark.' },
   POLICY_NOT_EDITABLE: { status: 409, message: 'Published rules cannot be changed. Make a new version with a start date.' },
   NO_SCHOOL_DAY_HAS_REGISTERS: { status: 409, message: 'Attendance was already submitted on this day. Correct those registers first.' },
+  REGISTER_NOT_SUBMITTED: { status: 409, message: 'This attendance is not submitted yet. Change the mark on the register instead.' },
+  CORRECTION_PENDING: { status: 409, message: 'A correction for this student on this register is already waiting for a decision.' },
+  MARK_CHANGED: { status: 409, message: 'This mark changed after the request was made. Ask again with the new mark.' },
+  REQUEST_DECIDED: { status: 409, message: 'This request was already decided or withdrawn.' },
+  LEAVE_OVERLAP: { status: 409, message: 'There is already a leave request for some of these days.' },
+  NO_SCHOOL_DAYS_IN_RANGE: { status: 422, message: 'There are no school days in these dates.' },
   COPY_NOT_AVAILABLE: { status: 409, message: "There is no published timetable from the last session at this campus to copy." },
 } as const;
 

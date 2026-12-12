@@ -4,7 +4,12 @@ import {
   ATTENDANCE_MODES,
   ATTENDANCE_REASONS,
   ATTENDANCE_STATUSES,
+  CORRECTION_SOURCES,
+  CORRECTION_STATES,
   DAY_STATUSES,
+  DISPUTE_STATES,
+  LEAVE_PARTS,
+  LEAVE_REQUEST_STATES,
   POLICY_STATUSES,
   REGISTER_KINDS,
   REGISTER_STATUSES,
@@ -14,7 +19,12 @@ import {
   type AttendanceReason,
   type AttendanceStatus,
   type ClassShortageDTO,
+  type CorrectionSource,
+  type CorrectionState,
   type DayStatus,
+  type DisputeState,
+  type LeavePart,
+  type LeaveRequestState,
   type ParentAlertSettings,
   type PolicyStatus,
   type RegisterKind,
@@ -352,10 +362,9 @@ markHistorySchema.index({ tenantId: 1, studentId: 1, date: 1 });
 markHistorySchema.plugin(tenantScopePlugin);
 export const MarkHistory = model<MarkHistoryDoc>('AttendanceMarkHistory', markHistorySchema);
 
-// ───────────────────────────────────────────────────────────── corrections and leave (filled in by Part 3)
+// ───────────────────────────────────────────────────────────── corrections and leave
 
-export const CORRECTION_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'WITHDRAWN'] as const;
-export type CorrectionStatus = (typeof CORRECTION_STATUSES)[number];
+export type CorrectionStatus = CorrectionState;
 
 export interface CorrectionDoc extends BaseDoc, AuditFields {
   tenantId: string;
@@ -370,6 +379,11 @@ export interface CorrectionDoc extends BaseDoc, AuditFields {
   toReason: AttendanceReason | null;
   note: string;
   status: CorrectionStatus;
+  source: CorrectionSource;
+  leaveRequestId: string | null;
+  disputeId: string | null;
+  /** The teacher who submitted fixed it the same day (the rules allow it): no second person needed. */
+  selfApproved: boolean;
   requestedBy: string;
   decidedBy: string | null;
   decidedAt: Date | null;
@@ -388,7 +402,11 @@ const correctionSchema = new Schema<CorrectionDoc>(
     toStatus: { type: String, enum: ATTENDANCE_STATUSES, required: true },
     toReason: { type: String, enum: [...ATTENDANCE_REASONS, null], default: null },
     note: { type: String, required: true, maxlength: 300 },
-    status: { type: String, enum: CORRECTION_STATUSES, default: 'PENDING', required: true },
+    status: { type: String, enum: CORRECTION_STATES, default: 'PENDING', required: true },
+    source: { type: String, enum: CORRECTION_SOURCES, default: 'REQUEST', required: true },
+    leaveRequestId: { type: String, default: null },
+    disputeId: { type: String, default: null },
+    selfApproved: { type: Boolean, default: false },
     requestedBy: { type: String, required: true },
     decidedBy: { type: String, default: null },
     decidedAt: { type: Date, default: null },
@@ -400,13 +418,12 @@ const correctionSchema = new Schema<CorrectionDoc>(
 // One open request per mark.
 correctionSchema.index({ tenantId: 1, markId: 1 }, { unique: true, partialFilterExpression: { status: 'PENDING' }, name: 'one_pending_correction_per_mark' });
 correctionSchema.index({ tenantId: 1, locationId: 1, status: 1 });
+correctionSchema.index({ tenantId: 1, studentId: 1, date: 1 });
 correctionSchema.plugin(tenantScopePlugin);
 export const Correction = model<CorrectionDoc>('AttendanceCorrection', correctionSchema);
 
-export const LEAVE_STATUSES = ['PENDING', 'APPROVED', 'PARTLY_APPROVED', 'REJECTED', 'WITHDRAWN'] as const;
-export type LeaveStatus = (typeof LEAVE_STATUSES)[number];
-export const LEAVE_DAY_PARTS = ['FULL', 'FIRST_HALF', 'SECOND_HALF'] as const;
-export type LeaveDayPart = (typeof LEAVE_DAY_PARTS)[number];
+export type LeaveStatus = LeaveRequestState;
+export type LeaveDayPart = LeavePart;
 
 export interface LeaveRequestDoc extends BaseDoc, AuditFields {
   tenantId: string;
@@ -423,6 +440,8 @@ export interface LeaveRequestDoc extends BaseDoc, AuditFields {
   /** The school days the request covers, and the ones approved. */
   requestedDates: string[];
   approvedDates: string[];
+  /** Approved days already marked Absent where the reviewer chose to keep the mark: no suggestion for them any more. */
+  dismissedDates: string[];
   requestedByUserId: string;
   reviewedBy: string | null;
   reviewedAt: Date | null;
@@ -437,12 +456,13 @@ const leaveSchema = new Schema<LeaveRequestDoc>(
     studentId: { type: String, required: true, immutable: true },
     fromDate: { type: String, required: true },
     toDate: { type: String, required: true },
-    dayPart: { type: String, enum: LEAVE_DAY_PARTS, default: 'FULL', required: true },
+    dayPart: { type: String, enum: LEAVE_PARTS, default: 'FULL', required: true },
     category: { type: String, enum: ATTENDANCE_REASONS, required: true },
     note: { type: String, default: null, maxlength: 300 },
-    status: { type: String, enum: LEAVE_STATUSES, default: 'PENDING', required: true },
+    status: { type: String, enum: LEAVE_REQUEST_STATES, default: 'PENDING', required: true },
     requestedDates: { type: [String], default: [] },
     approvedDates: { type: [String], default: [] },
+    dismissedDates: { type: [String], default: [] },
     requestedByUserId: { type: String, required: true },
     reviewedBy: { type: String, default: null },
     reviewedAt: { type: Date, default: null },
@@ -563,3 +583,154 @@ const grantSchema = new Schema<AttendanceGrantDoc>(
 grantSchema.index({ tenantId: 1, userId: 1 }, { unique: true });
 grantSchema.plugin(tenantScopePlugin);
 export const AttendanceGrant = model<AttendanceGrantDoc>('AttendanceGrant', grantSchema);
+
+// ───────────────────────────────────────────────────────────── operations (Part 3)
+
+/** "This lesson was never held": the admin closes an expected register, so it is not Missing. Undoing it sets `revokedAt`. */
+export interface NotHeldDoc extends BaseDoc, AuditFields {
+  tenantId: string;
+  schoolId: string;
+  locationId: string;
+  academicSessionId: string;
+  registerKey: string;
+  kind: RegisterKind;
+  date: string;
+  reason: string;
+  revokedAt: Date | null;
+  revokedBy: string | null;
+}
+
+const notHeldSchema = new Schema<NotHeldDoc>(
+  {
+    ...ids,
+    locationId: { type: String, required: true, immutable: true },
+    academicSessionId: { type: String, required: true, immutable: true },
+    registerKey: { type: String, required: true, immutable: true },
+    kind: { type: String, enum: REGISTER_KINDS, required: true, immutable: true },
+    date: { type: String, required: true, immutable: true },
+    reason: { type: String, required: true, maxlength: 200 },
+    revokedAt: { type: Date, default: null },
+    revokedBy: { type: String, default: null },
+    ...auditFields,
+  },
+  baseSchemaOptions('attendance_not_held'),
+);
+notHeldSchema.index({ tenantId: 1, registerKey: 1 }, { unique: true, partialFilterExpression: { revokedAt: { $type: 'null' } }, name: 'one_live_not_held' });
+notHeldSchema.index({ tenantId: 1, locationId: 1, date: 1 });
+notHeldSchema.plugin(tenantScopePlugin);
+export const NotHeld = model<NotHeldDoc>('AttendanceNotHeld', notHeldSchema);
+
+/** One reminder per register per day. Sending it is Communication's job (an outbox event). */
+export interface ReminderDoc extends BaseDoc, AuditFields {
+  tenantId: string;
+  schoolId: string;
+  locationId: string;
+  registerKey: string;
+  /** The register's date. */
+  date: string;
+  /** The day the reminder was sent (school time). */
+  sentOn: string;
+  toEmployeeIds: string[];
+  sentBy: string;
+}
+
+const reminderSchema = new Schema<ReminderDoc>(
+  {
+    ...ids,
+    locationId: { type: String, required: true, immutable: true },
+    registerKey: { type: String, required: true, immutable: true },
+    date: { type: String, required: true, immutable: true },
+    sentOn: { type: String, required: true, immutable: true },
+    toEmployeeIds: { type: [String], default: [] },
+    sentBy: { type: String, required: true },
+    ...auditFields,
+  },
+  baseSchemaOptions('attendance_reminders'),
+);
+reminderSchema.index({ tenantId: 1, registerKey: 1, sentOn: 1 }, { unique: true, name: 'one_reminder_per_register_day' });
+reminderSchema.plugin(tenantScopePlugin);
+export const Reminder = model<ReminderDoc>('AttendanceReminder', reminderSchema);
+
+export const ALERT_STATES = ['QUEUED', 'SUPPRESSED', 'CORRECTED'] as const;
+export type AlertState = (typeof ALERT_STATES)[number];
+/** Why no message goes: the rules turned alerts off, or the register was for an earlier day. */
+export const ALERT_SUPPRESS_REASONS = ['ALERTS_OFF', 'OLD_DAY'] as const;
+export type AlertSuppressReason = (typeof ALERT_SUPPRESS_REASONS)[number];
+
+/**
+ * The decision to tell a parent about an absence: one per student per day (never one per lesson). Only a submitted absence (or a late,
+ * when the rules say so) makes one. Communication sends it from `sendAfter` on the day; a correction later writes one correction event.
+ */
+export interface AlertDoc extends BaseDoc {
+  tenantId: string;
+  schoolId: string;
+  locationId: string;
+  studentId: string;
+  date: string;
+  registerId: string;
+  markStatus: AttendanceStatus;
+  status: AlertState;
+  reason: AlertSuppressReason | null;
+  sendAfter: string;
+  correctedAt: Date | null;
+}
+
+const alertSchema = new Schema<AlertDoc>(
+  {
+    ...ids,
+    locationId: { type: String, required: true, immutable: true },
+    studentId: { type: String, required: true, immutable: true },
+    date: { type: String, required: true, immutable: true },
+    registerId: { type: String, required: true },
+    markStatus: { type: String, enum: ATTENDANCE_STATUSES, required: true },
+    status: { type: String, enum: ALERT_STATES, required: true },
+    reason: { type: String, enum: [...ALERT_SUPPRESS_REASONS, null], default: null },
+    sendAfter: { type: String, required: true },
+    correctedAt: { type: Date, default: null },
+  },
+  baseSchemaOptions('attendance_alerts'),
+);
+alertSchema.index({ tenantId: 1, studentId: 1, date: 1 }, { unique: true, name: 'one_alert_per_student_day' });
+alertSchema.index({ tenantId: 1, locationId: 1, date: 1 });
+alertSchema.plugin(tenantScopePlugin);
+export const AttendanceAlert = model<AlertDoc>('AttendanceAlert', alertSchema);
+
+/** A parent's "Report An Error" for one day. It never changes a mark; accepted, it becomes a correction request. */
+export interface DisputeDoc extends BaseDoc, AuditFields {
+  tenantId: string;
+  schoolId: string;
+  locationId: string;
+  academicSessionId: string;
+  studentId: string;
+  date: string;
+  message: string;
+  status: DisputeState;
+  requestedByUserId: string;
+  response: string | null;
+  decidedBy: string | null;
+  decidedAt: Date | null;
+  correctionId: string | null;
+}
+
+const disputeSchema = new Schema<DisputeDoc>(
+  {
+    ...ids,
+    locationId: { type: String, required: true, immutable: true },
+    academicSessionId: { type: String, required: true, immutable: true },
+    studentId: { type: String, required: true, immutable: true },
+    date: { type: String, required: true, immutable: true },
+    message: { type: String, required: true, maxlength: 300 },
+    status: { type: String, enum: DISPUTE_STATES, default: 'OPEN', required: true },
+    requestedByUserId: { type: String, required: true },
+    response: { type: String, default: null, maxlength: 300 },
+    decidedBy: { type: String, default: null },
+    decidedAt: { type: Date, default: null },
+    correctionId: { type: String, default: null },
+    ...auditFields,
+  },
+  baseSchemaOptions('attendance_disputes'),
+);
+disputeSchema.index({ tenantId: 1, studentId: 1, date: 1 }, { unique: true, partialFilterExpression: { status: 'OPEN' }, name: 'one_open_dispute_per_day' });
+disputeSchema.index({ tenantId: 1, locationId: 1, status: 1 });
+disputeSchema.plugin(tenantScopePlugin);
+export const Dispute = model<DisputeDoc>('AttendanceDispute', disputeSchema);

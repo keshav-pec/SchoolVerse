@@ -7,7 +7,7 @@ import {
   seededSchool, setupSchool, auditFor, expectError, today, type Agent,
 } from './helpers';
 import { Location } from '../src/modules/locations/location.model';
-import type { FinanceAttentionDTO, FinanceReadinessDTO, MasterLocationDTO, SetupStatusDTO, SpaceAttentionDTO, StudentAttentionDTO, TrialBalanceDTO } from '@shared';
+import type { AttendanceAttentionDTO, ExpectedRegistersDTO, FinanceAttentionDTO, FinanceReadinessDTO, MasterLocationDTO, SetupStatusDTO, SpaceAttentionDTO, StudentAttentionDTO, TrialBalanceDTO } from '@shared';
 import { School } from '../src/modules/school/school.model';
 import { masterService } from '../src/modules/master/master.service';
 import { listLocationDependencies, unregisterLocationDependency } from '../src/modules/dependencies/registry';
@@ -1029,5 +1029,13 @@ describe('the clean demo (npm run seed)', () => {
     expect((await read<TrialBalanceDTO>('/finance/trial-balance')).balanced).toBe(true);
     const open = await AccountingPeriod.find({ state: 'OPEN', endDate: { $lt: today() } }).setOptions(SKIP_TENANT_SCOPE).lean();
     expect(open.map((p) => p.code)).toEqual([]);
+
+    // Attendance at Mohali: every roll call is in, today's too, with no alerts; only Priya's correction and Arjun's leave wait for the admin.
+    const session = (await read<{ academicSessionId: string; status: string }[]>('/academic-sessions')).find((x) => x.status === 'ACTIVE')!;
+    const scope = `locationId=${ids.MOH}&academicSessionId=${session.academicSessionId}`;
+    const attendance = await read<AttendanceAttentionDTO>(`/attendance/operations/attention?${scope}`);
+    expect(attendance.groups.filter((g) => g.count).map((g) => `${g.group}: ${g.count}`)).toEqual(['CORRECTIONS: 1', 'LEAVE: 1']);
+    expect(attendance.pulse).toMatchObject({ missing: 0, pending: 0, alerts: 0 });
+    expect((await read<ExpectedRegistersDTO>(`/attendance/registers/expected?${scope}`)).rows.every((r) => r.state === 'SUBMITTED')).toBe(true);
   }, 180_000);
 });

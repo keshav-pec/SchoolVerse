@@ -170,7 +170,8 @@ export const FINANCE_BUNDLES = ['COLLECTOR', 'FEE_MANAGER', 'ACCOUNTANT', 'PAYRO
 export type FinanceBundle = (typeof FINANCE_BUNDLES)[number];
 
 const PAYROLL_ALL = PERMISSIONS.filter((p) => p.startsWith('payroll:'));
-const ALL_APPROVE = PERMISSIONS.filter((p) => p.endsWith(':approve'));
+/** Money approvals only: an Approver never gets another module's approvals (such as attendance corrections). */
+const ALL_APPROVE = PERMISSIONS.filter((p) => p.endsWith(':approve') && (p.startsWith('finance:') || p.startsWith('payroll:')));
 
 export const FINANCE_BUNDLE_PERMISSIONS: Record<FinanceBundle, readonly Permission[]> = {
   COLLECTOR: ['finance:view', 'finance:collection:record', 'finance:cashier:shift'],

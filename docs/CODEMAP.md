@@ -29,7 +29,7 @@ Never query another module's collections or keep your own copy of its data. Stor
 - **Locations:** `masterService` (`modules/master/master.service.ts`): `getSchoolContext`, `listLocations`, `getLocation`, `validateLocations`, `assertOperationalLocation`, `getPrimaryLocation`, `registerLocationDependency`.
 - **Academic structure:** `academicService` (`modules/academic/academic.service.ts`): `getContext`, `assertClassOfferingUsable`, `assertSectionUsable`, `assertSubjectOfferingUsable`, `registerAcademicDependency`.
 - **Employees:** `employeeService` (`modules/staff/employee-contract.ts`): `getEmployeeSummary`, `assertEmployeeUsable`, `listFacultyForSection`.
-- **Attendance:** `attendanceService` (`modules/attendance/attendanceService.ts`): `getDayStatus` (a missing register is `NOT_SUBMITTED`, never absent), `getStudentSummary`.
+- **Attendance:** `attendanceService` (`modules/attendance/attendanceService.ts`): `getDayStatus` (a missing register is `NOT_SUBMITTED`, never absent), `getStudentSummary`, and `getStudentStats` (the official percent, "X of Y", completeness and shortage state; evidence only, never an exam decision).
 
 ### Student context for other modules
 

@@ -1,4 +1,4 @@
-import type { DayStatusDTO } from '@shared';
+import type { AttendanceStatsDTO, DayStatusDTO } from '@shared';
 import type { ServiceContext } from '../../platform/rbac/tenant-context';
 import { StudentEnrollment, StudentSectionAssignment } from '../students/student.models';
 import { checkSchoolDay, loadSession, policyOn } from './context';
@@ -30,5 +30,14 @@ export const attendanceService = {
     const eligible = rows.reduce((n, r) => n + r.eligible, 0);
     const attended = rows.reduce((n, r) => n + r.attended, 0);
     return { studentId, from, to, attended, eligible, percent: eligible > 0 ? Math.round((attended / eligible) * 10_000) / 100 : null };
+  },
+
+  /**
+   * The full official numbers for a session (default the current one): "X of Y", percent or N/A, how complete it is, the rules versions
+   * and the shortage state with the line behind it. Evidence for people (Exams, report cards); it never says "may sit the exam".
+   */
+  async getStudentStats(ctx: ServiceContext, studentId: string, options: { academicSessionId?: string; from?: string; to?: string } = {}): Promise<AttendanceStatsDTO | null> {
+    const { studentStatsFor } = await import('./stats.service');
+    return studentStatsFor(ctx, studentId, options);
   },
 };

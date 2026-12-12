@@ -363,5 +363,436 @@ export const ATTENDANCE_EVENT_TYPES = [
   'attendance.no_school_day.removed',
   'attendance.delegation.created',
   'attendance.delegation.revoked',
+  'attendance.reminder.requested',
+  'attendance.register.not_held',
+  'attendance.correction.requested',
+  'attendance.correction.approved',
+  'attendance.correction.rejected',
+  'attendance.leave.requested',
+  'attendance.leave.decided',
+  'attendance.dispute.raised',
+  'attendance.alert.queued',
+  'attendance.alert.corrected',
 ] as const;
+
+// ═════════════════════════════════════════════════════════════ Part 3: operations, corrections, leave, numbers and reports
+
+export interface RegisterTargetDTO {
+  kind: RegisterKind;
+  date: string;
+  sectionOfferingId: string | null;
+  timetableEntryId: string | null;
+}
+
+// ───────────────────────────────────────────────────────────── expected registers
+
+/** Worked out, never stored: submitted, still on time, late (Missing), or not needed (lesson cancelled or closed as not held). */
+export const EXPECTED_STATES = ['SUBMITTED', 'PENDING', 'MISSING', 'EXEMPT'] as const;
+export type ExpectedState = (typeof EXPECTED_STATES)[number];
+export const EXPECTED_STATE_LABELS: Record<ExpectedState, string> = { SUBMITTED: 'Submitted', PENDING: 'Not due yet', MISSING: 'Not submitted', EXEMPT: 'Not needed' };
+
+export interface ExpectedRegisterDTO {
+  /** The register key: one class per day, or one lesson per day. */
+  key: string;
+  kind: RegisterKind;
+  date: string;
+  target: RegisterTargetDTO;
+  registerId: string | null;
+  classOfferingId: string;
+  sectionOfferingIds: string[];
+  classLabel: string;
+  subjectName: string | null;
+  periodName: string | null;
+  start: string | null;
+  end: string | null;
+  /** The class teacher, or the lesson's teachers that day (substitutes included). */
+  teachers: { employeeId: string; fullName: string }[];
+  studentCount: number;
+  state: ExpectedState;
+  /** "10:00" for a roll call, the lesson's end for a lesson. */
+  dueBy: string;
+  exemptReason: string | null;
+  /** The not-held record, so it can be undone. */
+  notHeldId: string | null;
+  submittedAt: string | null;
+  submittedBy: string | null;
+  counts: RegisterCountsDTO | null;
+  remindedAt: string | null;
+}
+
+export interface RegisterPulseDTO {
+  expected: number;
+  submitted: number;
+  /** Not submitted yet, but still on time. */
+  pending: number;
+  missing: number;
+  exempt: number;
+}
+
+export interface ExpectedRegistersDTO {
+  locationId: string;
+  academicSessionId: string;
+  date: string;
+  /** Null when no rules are in force on the date. */
+  mode: AttendanceMode | null;
+  schoolDay: { ok: boolean; reason: string | null };
+  pulse: RegisterPulseDTO;
+  rows: ExpectedRegisterDTO[];
+}
+
+// ───────────────────────────────────────────────────────────── Needs Attention
+
+export const ATTENDANCE_ATTENTION_GROUPS = ['MISSING', 'CORRECTIONS', 'LEAVE', 'ROSTER_CHANGED', 'ALERTS', 'UNUSUAL'] as const;
+export type AttendanceAttentionGroup = (typeof ATTENDANCE_ATTENTION_GROUPS)[number];
+export const ATTENDANCE_ATTENTION_LABELS: Record<AttendanceAttentionGroup, { title: string; help: string }> = {
+  MISSING: { title: 'Not submitted', help: 'Classes whose attendance should be in by now. Nobody is counted absent for these days.' },
+  CORRECTIONS: { title: 'Corrections', help: 'Requests to change a submitted mark, and days a parent asked the school to check.' },
+  LEAVE: { title: 'Leave', help: 'Leave requests from parents, and absences on approved leave days that can be changed to Excused.' },
+  ROSTER_CHANGED: { title: 'Class list changed', help: 'A student joined or left after the attendance was submitted. New students have no mark for that day.' },
+  ALERTS: { title: 'Messages to parents', help: 'Absences that parents will be told about. Check the mark if something looks wrong.' },
+  UNUSUAL: { title: 'Unusual', help: 'Many more absences than usual in a class. For information only.' },
+};
+
+export const ATTENDANCE_ATTENTION_ACTIONS = ['SEND_REMINDER', 'LET_SOMEONE_ELSE_MARK', 'OPEN_REGISTER', 'MARK_NOT_HELD', 'REVIEW_CORRECTION', 'REVIEW_DISPUTE', 'REVIEW_LEAVE', 'APPLY_SUGGESTION'] as const;
+export type AttendanceAttentionAction = (typeof ATTENDANCE_ATTENTION_ACTIONS)[number];
+
+export interface AttendanceAttentionRowDTO {
+  /** Stable for the same problem, so a screen can keep its place. */
+  id: string;
+  group: AttendanceAttentionGroup;
+  /** ACTION needs someone to act; INFO is for a look only. */
+  severity: 'ACTION' | 'INFO';
+  cause: string;
+  classLabel: string | null;
+  date: string;
+  /** Teachers, the requester or the parent. */
+  who: string | null;
+  /** Whole days since the date (or since the request). */
+  ageDays: number;
+  impact: string;
+  /** The first is the main one. */
+  actions: AttendanceAttentionAction[];
+  registerId: string | null;
+  target: RegisterTargetDTO | null;
+  correctionId: string | null;
+  leaveRequestId: string | null;
+  disputeId: string | null;
+  studentId: string | null;
+  studentName: string | null;
+}
+
+export interface AttendanceAttentionGroupDTO {
+  group: AttendanceAttentionGroup;
+  title: string;
+  help: string;
+  count: number;
+  rows: AttendanceAttentionRowDTO[];
+}
+
+export interface AttendanceAttentionDTO {
+  locationId: string;
+  academicSessionId: string;
+  date: string;
+  /** The first day looked at for Missing registers. */
+  from: string;
+  pulse: RegisterPulseDTO & { corrections: number; leave: number; alerts: number };
+  groups: AttendanceAttentionGroupDTO[];
+}
+
+/** A bulk call answers item by item: "12 done, 2 skipped: …". */
+export interface AttendanceBulkItemDTO {
+  key: string;
+  ok: boolean;
+  reason: string | null;
+}
+export interface AttendanceBulkResultDTO {
+  done: number;
+  skipped: number;
+  message: string;
+  items: AttendanceBulkItemDTO[];
+}
+
+export interface NotHeldDTO {
+  notHeldId: string;
+  key: string;
+  date: string;
+  reason: string;
+  createdAt: string;
+}
+
+// ───────────────────────────────────────────────────────────── corrections
+
+export const CORRECTION_STATES = ['PENDING', 'APPROVED', 'REJECTED', 'WITHDRAWN'] as const;
+export type CorrectionState = (typeof CORRECTION_STATES)[number];
+/** Where a correction came from: a teacher or office request, an approved leave, or a parent's "Report An Error". */
+export const CORRECTION_SOURCES = ['REQUEST', 'LEAVE', 'DISPUTE'] as const;
+export type CorrectionSource = (typeof CORRECTION_SOURCES)[number];
+
+export interface MarkHistoryRowDTO {
+  revision: number;
+  status: AttendanceStatus;
+  reason: AttendanceReason | null;
+  source: 'SUBMIT' | 'CORRECTION';
+  changedBy: string;
+  changedAt: string;
+}
+
+export interface CorrectionDTO {
+  correctionId: string;
+  registerId: string;
+  kind: RegisterKind;
+  date: string;
+  locationId: string;
+  classLabel: string;
+  subjectName: string | null;
+  studentId: string;
+  studentName: string;
+  fromStatus: AttendanceStatus;
+  toStatus: AttendanceStatus;
+  toReason: AttendanceReason | null;
+  note: string;
+  status: CorrectionState;
+  source: CorrectionSource;
+  leaveRequestId: string | null;
+  disputeId: string | null;
+  requestedBy: PersonRefDTO;
+  requestedAt: string;
+  decidedBy: PersonRefDTO | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  /** The teacher who submitted fixed it the same day, and the rules allow that. */
+  selfApproved: boolean;
+  canDecide: boolean;
+  canWithdraw: boolean;
+  /** Every version of the mark, oldest first (detail only). */
+  history: MarkHistoryRowDTO[];
+}
+
+// ───────────────────────────────────────────────────────────── leave
+
+export const LEAVE_REQUEST_STATES = ['PENDING', 'APPROVED', 'PARTLY_APPROVED', 'REJECTED', 'WITHDRAWN'] as const;
+export type LeaveRequestState = (typeof LEAVE_REQUEST_STATES)[number];
+export const LEAVE_PARTS = ['FULL', 'FIRST_HALF', 'SECOND_HALF'] as const;
+export type LeavePart = (typeof LEAVE_PARTS)[number];
+export const LEAVE_PART_LABELS: Record<LeavePart, string> = { FULL: 'Full day', FIRST_HALF: 'First half', SECOND_HALF: 'Second half' };
+
+export interface LeaveDayDTO {
+  date: string;
+  /** null while the request waits. */
+  approved: boolean | null;
+  /** The official mark already submitted for the day, if any. */
+  mark: AttendanceStatus | null;
+  /** Approved leave on a day already marked Absent: one click changes it (never done silently). */
+  suggestion: { toStatus: AttendanceStatus; registerIds: string[] } | null;
+}
+
+export interface LeaveRequestDTO {
+  leaveRequestId: string;
+  studentId: string;
+  studentName: string;
+  classLabel: string | null;
+  locationId: string;
+  academicSessionId: string;
+  fromDate: string;
+  toDate: string;
+  dayPart: LeavePart;
+  category: AttendanceReason;
+  /** Hidden as null from staff who may not see sensitive reasons. */
+  note: string | null;
+  status: LeaveRequestState;
+  days: LeaveDayDTO[];
+  requestedDates: string[];
+  approvedDates: string[];
+  requestedBy: string;
+  requestedAt: string;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  reviewMessage: string | null;
+  canWithdraw: boolean;
+}
+
+/** What a leave request would cover, before it is sent. */
+export interface LeaveDaysDTO {
+  fromDate: string;
+  toDate: string;
+  schoolDays: string[];
+  skipped: { date: string; reason: string }[];
+}
+
+// ───────────────────────────────────────────────────────────── numbers
+
+export const SHORTAGE_STATES = ['MEETS', 'APPROACHING', 'AT_RISK', 'NOT_ENOUGH_DATA'] as const;
+export type ShortageState = (typeof SHORTAGE_STATES)[number];
+export const SHORTAGE_LABELS: Record<ShortageState, string> = { MEETS: 'Meets the line', APPROACHING: 'Getting close', AT_RISK: 'Below the line', NOT_ENOUGH_DATA: 'Not enough days yet' };
+
+export interface ShortageDTO {
+  state: ShortageState;
+  /** The % the class must stay at or above. */
+  line: number;
+  margin: number;
+  minDays: number;
+  /** A warning only. Exam decisions are made by people. */
+  message: string;
+}
+
+export interface AttendanceStatsDTO {
+  from: string;
+  to: string;
+  /** DAYS for daily and hybrid; LESSONS when every lesson is marked. */
+  unit: 'DAYS' | 'LESSONS';
+  attended: number;
+  eligible: number;
+  /** null = N/A (nothing counts yet). Never 0 or 100 by default. */
+  percent: number | null;
+  /** "Present on 18 of 20 school days" */
+  text: string;
+  /** School days the student should have attendance for, and how many of them are in. */
+  daysExpected: number;
+  daysRecorded: number;
+  complete: boolean;
+  warning: string | null;
+  policyVersions: number[];
+  shortage: ShortageDTO;
+}
+
+export interface SubjectStatsDTO {
+  subjectOfferingId: string;
+  subjectName: string;
+  attended: number;
+  eligible: number;
+  percent: number | null;
+}
+
+/** One day for a calendar or a timeline. */
+export const CALENDAR_STATES = [...DAY_STATUSES, 'NOT_SUBMITTED', 'NO_SCHOOL', 'NOT_ENROLLED', 'FUTURE'] as const;
+export type CalendarState = (typeof CALENDAR_STATES)[number];
+
+export interface CalendarDayDTO {
+  date: string;
+  state: CalendarState;
+  /** The category only (never a free-text note). */
+  reason: AttendanceReason | null;
+  onLeave: boolean;
+}
+
+export interface TimelineMarkDTO {
+  registerId: string;
+  kind: RegisterKind;
+  subjectName: string | null;
+  periodName: string | null;
+  status: AttendanceStatus;
+  reason: AttendanceReason | null;
+  note: string | null;
+  revision: number;
+}
+
+export interface TimelineDayDTO extends CalendarDayDTO {
+  attended: number | null;
+  eligible: number | null;
+  marks: TimelineMarkDTO[];
+}
+
+export interface StudentAttendanceSummaryDTO {
+  studentId: string;
+  studentName: string;
+  classLabel: string | null;
+  locationId: string | null;
+  academicSessionId: string | null;
+  mode: AttendanceMode | null;
+  stats: AttendanceStatsDTO;
+  /** Per subject, from the lessons (Period and Hybrid). */
+  subjects: SubjectStatsDTO[];
+  /** The last ten school days, newest first. */
+  recent: CalendarDayDTO[];
+}
+
+export interface StudentTimelineDTO {
+  studentId: string;
+  from: string;
+  to: string;
+  days: TimelineDayDTO[];
+}
+
+// ───────────────────────────────────────────────────────────── parents
+
+export interface ParentDayDTO {
+  date: string;
+  /** RECORDED, or NOT_SUBMITTED = "Waiting for school to submit" (never an absence). */
+  state: DayStatusDTO['state'];
+  status: DayStatus | null;
+  /** When the school last submitted or corrected it. */
+  updatedAt: string | null;
+}
+
+export interface ParentAttendanceChildDTO {
+  studentId: string;
+  studentName: string;
+  classLabel: string | null;
+  today: ParentDayDTO;
+}
+
+export const DISPUTE_STATES = ['OPEN', 'ACCEPTED', 'DECLINED'] as const;
+export type DisputeState = (typeof DISPUTE_STATES)[number];
+
+export interface DisputeDTO {
+  disputeId: string;
+  studentId: string;
+  studentName: string;
+  classLabel: string | null;
+  date: string;
+  message: string;
+  status: DisputeState;
+  /** The mark the school has for the day. */
+  mark: DayStatus | null;
+  response: string | null;
+  correctionId: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+export interface ParentAttendanceSummaryDTO {
+  studentId: string;
+  studentName: string;
+  classLabel: string | null;
+  today: ParentDayDTO;
+  month: string;
+  calendar: CalendarDayDTO[];
+  stats: AttendanceStatsDTO;
+  pendingLeave: number;
+}
+
+// ───────────────────────────────────────────────────────────── reports
+
+export const ATTENDANCE_REPORT_TYPES = ['today', 'student-statement', 'class-register', 'missing-submissions', 'shortage', 'leave', 'corrections'] as const;
+export type AttendanceReportType = (typeof ATTENDANCE_REPORT_TYPES)[number];
+export const ATTENDANCE_REPORT_LABELS: Record<AttendanceReportType, { title: string; help: string }> = {
+  today: { title: 'Today', help: 'Every class that should take attendance on a day, and where it stands.' },
+  'student-statement': { title: 'Student statement', help: 'One student, day by day, with the totals.' },
+  'class-register': { title: 'Class register', help: 'One section for up to a month: a column for each day.' },
+  'missing-submissions': { title: 'Submissions by teacher', help: 'How many registers each teacher sent on time, late or not at all.' },
+  shortage: { title: 'Shortage list', help: 'Students below or close to the attendance line, with the numbers behind it.' },
+  leave: { title: 'Leave', help: 'Leave requests in the dates chosen.' },
+  corrections: { title: 'Corrections log', help: 'Every change to a submitted mark: who asked, who decided, and the old and new mark.' },
+};
+
+export interface AttendanceReportColumnDTO {
+  key: string;
+  label: string;
+}
+
+export interface AttendanceReportDTO {
+  type: AttendanceReportType;
+  title: string;
+  generatedAt: string;
+  timeZone: string;
+  from: string;
+  to: string;
+  /** "Version 1 (from 2026-04-01)" for each set of rules used. */
+  rules: string[];
+  columns: AttendanceReportColumnDTO[];
+  rows: Record<string, string | number | null>[];
+  /** Set when some registers are not in: the numbers count only what is in. */
+  incomplete: { expected: number; recorded: number; message: string } | null;
+  notes: string[];
+}
 export type AttendanceEventType = (typeof ATTENDANCE_EVENT_TYPES)[number];

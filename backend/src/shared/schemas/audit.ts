@@ -74,6 +74,10 @@ export const AUDIT_ENTITY_TYPES = [
   'attendance_no_school_day',
   'attendance_delegation',
   'attendance_access',
+  'attendance_correction',
+  'attendance_leave',
+  'attendance_dispute',
+  'attendance_report',
 ] as const;
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 

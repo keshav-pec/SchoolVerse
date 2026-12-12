@@ -18,6 +18,7 @@ import { checkSchoolDay, clockOf, emitAttendanceEvent, loadSession, locksOn, rec
 import { AttendanceMark, AttendancePolicy, AttendanceRegister, MarkHistory, type AttendancePolicyDoc, type AttendanceRegisterDoc, type MarkInput, type RegisterCounts } from './models';
 import { personRef, studentNames } from './names';
 import { rosterDTO, rosterFor, rosterHashOf, type RosterEntry } from './roster';
+import { decideAlerts } from './alerts';
 import { rebuildDays } from './summary';
 import { authorityFor, dailyTarget, periodTarget, type Authority, type RegisterTarget } from './target';
 
@@ -28,7 +29,7 @@ import { authorityFor, dailyTarget, periodTarget, type Authority, type RegisterT
  *   draft    saves the exceptions only (everyone else is Present on screen); never official, never counted
  *   submit   writes every mark, the roster snapshot, the history, the day summaries and the audit row in ONE transaction
  *
- * A submitted register never changes in place: after it, only a correction (Part 3) changes a mark.
+ * A submitted register never changes in place: after it, only a correction (`correction.service`) changes a mark.
  */
 
 const emptyCounts = (): RegisterCounts => ({ PRESENT: 0, ABSENT: 0, LATE: 0, HALF_DAY: 0, EXCUSED: 0, total: 0 });
@@ -51,20 +52,20 @@ const sameMarks = (a: MarkInput[], b: MarkInput[]) => JSON.stringify([...a].sort
 
 // ───────────────────────────────────────────────────────────── loading
 
-async function loadRegister(ctx: ServiceContext, id: string, db?: ClientSession): Promise<AttendanceRegisterDoc> {
+export async function loadRegister(ctx: ServiceContext, id: string, db?: ClientSession): Promise<AttendanceRegisterDoc> {
   const doc = await AttendanceRegister.findOne({ _id: id, tenantId: ctx.tenantId }).session(db ?? null).lean<AttendanceRegisterDoc>();
   if (!doc) throw AppError.notFound('Register not found.');
   return doc;
 }
 
-async function loadPolicy(ctx: ServiceContext, policyId: string): Promise<AttendancePolicyDoc> {
+export async function loadPolicy(ctx: ServiceContext, policyId: string): Promise<AttendancePolicyDoc> {
   const doc = await AttendancePolicy.findOne({ _id: policyId, tenantId: ctx.tenantId }).lean<AttendancePolicyDoc>();
   if (!doc) throw new AppError('NO_ATTENDANCE_RULES');
   return doc;
 }
 
 /** The register's target as it stands now. A period register follows the lesson; a cancelled lesson is still readable here. */
-async function targetOf(ctx: ServiceContext, reg: AttendanceRegisterDoc, options: { allowCancelled?: boolean } = {}): Promise<RegisterTarget> {
+export async function targetOf(ctx: ServiceContext, reg: AttendanceRegisterDoc, options: { allowCancelled?: boolean } = {}): Promise<RegisterTarget> {
   if (reg.kind === 'DAILY') return dailyTarget(ctx, reg.sectionOfferingIds[0]!, reg.date);
   try {
     return await periodTarget(ctx, reg.timetableEntryId!, reg.date);
@@ -80,7 +81,7 @@ async function targetOf(ctx: ServiceContext, reg: AttendanceRegisterDoc, options
 }
 
 /** A submitted register locks `lockAfterDays` after its date. Done lazily on every read and write (and by the job). */
-async function lockIfDue(ctx: ServiceContext, reg: AttendanceRegisterDoc, policy: AttendancePolicyDoc, today: string): Promise<AttendanceRegisterDoc> {
+export async function lockIfDue(ctx: ServiceContext, reg: AttendanceRegisterDoc, policy: AttendancePolicyDoc, today: string): Promise<AttendanceRegisterDoc> {
   if (reg.status !== 'SUBMITTED' || today < locksOn(reg.date, policy.lockAfterDays)) return reg;
   await AttendanceRegister.updateOne({ _id: reg._id, tenantId: ctx.tenantId, status: 'SUBMITTED' }, { $set: { status: 'LOCKED', lockedAt: new Date() } });
   return { ...reg, status: 'LOCKED', lockedAt: new Date() };
@@ -373,6 +374,7 @@ export async function submitRegister(ctx: ServiceContext, id: string, data: Subm
         { session: db },
       );
       await rebuildDays(ctx, school._id, live.map((r) => r.studentId), reg.date, db);
+      await decideAlerts(ctx, db, { schoolId: school._id, registerId: id, kind: reg.kind, date: reg.date, locationId: reg.locationId, policy, marks: marks.map((m) => ({ studentId: m.studentId, status: m.status })), clock });
       await recordAttendanceAudit(ctx, db, {
         entityType: 'attendance_register',
         entityId: id,

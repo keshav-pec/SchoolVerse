@@ -1,6 +1,6 @@
 import type { ClientSession } from 'mongoose';
-import type { AttendanceStatus, DayStatus, StatusWeights } from '@shared';
 import type { ServiceContext } from '../../platform/rbac/tenant-context';
+import { dayResult } from './calc';
 import { AttendanceMark, AttendancePolicy, AttendanceRegister, DailySummary, type AttendanceMarkDoc, type AttendancePolicyDoc, type AttendanceRegisterDoc } from './models';
 
 /**
@@ -10,15 +10,6 @@ import { AttendanceMark, AttendancePolicy, AttendanceRegister, DailySummary, typ
  *   Daily and Hybrid   the daily roll call is the day. Lessons in Hybrid add subject detail only and never change the day.
  *   Period             the lessons held that day: eligible = lessons that count, attended = their weights added up.
  */
-
-const weightOf = (weights: StatusWeights, status: AttendanceStatus) => weights[status] ?? null;
-
-function dayOf(marks: AttendanceMarkDoc[], weights: StatusWeights): { status: DayStatus; eligible: number; attended: number } {
-  const counted = marks.filter((m) => weightOf(weights, m.status) !== null);
-  const statuses = new Set(marks.map((m) => m.status));
-  const status: DayStatus = statuses.size === 1 ? marks[0]!.status : 'PARTIAL';
-  return { status, eligible: counted.length, attended: counted.reduce((n, m) => n + (weightOf(weights, m.status) ?? 0), 0) };
-}
 
 /** Rebuilds the Day Summaries of some students on one date, inside the caller's transaction. */
 export async function rebuildDays(ctx: ServiceContext, schoolId: string, studentIds: string[], date: string, db: ClientSession) {
@@ -39,7 +30,7 @@ export async function rebuildDays(ctx: ServiceContext, schoolId: string, student
       await DailySummary.deleteOne({ tenantId: ctx.tenantId, studentId, date }, { session: db });
       continue;
     }
-    const day = dayOf(used, policy.weights);
+    const day = dayResult(used.map((m) => m.status), policy.weights);
     await DailySummary.updateOne(
       { tenantId: ctx.tenantId, studentId, date },
       {

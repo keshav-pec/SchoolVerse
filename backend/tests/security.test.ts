@@ -692,10 +692,12 @@ describe('server-side permissions (SCH-LOC-09, QA 27/29)', () => {
     const faculty = await createUserAndLogin(b.tenantId, 'FACULTY');
     const staff = await createUserAndLogin(b.tenantId, 'STAFF');
     for (const who of [b.agent, faculty.agent, staff.agent]) {
-      for (const path of ['/parent/children', `/parent/children/${b.students.studentId}`, `/parent/children/${b.students.studentId}/documents`, '/parent/change-requests']) {
+      const child = `/attendance/parents/me/children/${b.students.studentId}`;
+      for (const path of ['/parent/children', `/parent/children/${b.students.studentId}`, `/parent/children/${b.students.studentId}/documents`, '/parent/change-requests', '/attendance/parents/me/children', `${child}/summary`, `${child}/leave`, `${child}/disputes`]) {
         expectError(await who.get(`${API}${path}`), 403, 'FORBIDDEN');
       }
       expectError(await who.post(`${API}/parent/children/${b.students.studentId}/change-requests`).send({ field: 'DATE_OF_BIRTH', value: { dateOfBirth: '2014-01-01' } }), 403, 'FORBIDDEN');
+      expectError(await who.post(`${API}${child}/disputes`).send({ date: '2026-04-02', message: 'He was in school that day' }), 403, 'FORBIDDEN');
     }
     // Faculty and staff are told 404, not 403, so they cannot tell a document exists.
     for (const who of [faculty.agent, staff.agent]) expectError(await who.post(`${API}/student-documents/${b.students.documentId}/download`), 404, 'NOT_FOUND');

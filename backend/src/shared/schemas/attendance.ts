@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { ATTENDANCE_BUNDLES, ATTENDANCE_MODES, ATTENDANCE_REASONS, ATTENDANCE_STATUSES, REGISTER_KINDS } from '../attendance';
+import { ATTENDANCE_BUNDLES, ATTENDANCE_MODES, ATTENDANCE_REASONS, ATTENDANCE_REPORT_TYPES, ATTENDANCE_STATUSES, CORRECTION_STATES, DISPUTE_STATES, LEAVE_PARTS, LEAVE_REQUEST_STATES, REGISTER_KINDS } from '../attendance';
 import { clockToMinutes, WEEKDAYS } from '../timetable';
 import { uuidSchema } from './common';
-import { requiredDateSchema, requiredText } from './fields';
+import { optionalText, requiredDateSchema, requiredText } from './fields';
 
 /** Module 9, Part 1 — request bodies and queries. Every body is `.strict()`. */
 
@@ -113,3 +113,108 @@ export const createDelegationSchema = z
 export type CreateDelegationData = z.output<typeof createDelegationSchema>;
 
 export const listDelegationsQuerySchema = z.object({ date: requiredDateSchema.optional(), locationId: uuidSchema.optional() });
+
+// ═════════════════════════════════════════════════════════════ Part 3: operations, corrections, leave, parents and reports
+
+const targetSchema = z
+  .object({ kind: z.enum(REGISTER_KINDS), date: requiredDateSchema, sectionOfferingId: uuidSchema.nullable().optional(), timetableEntryId: uuidSchema.nullable().optional() })
+  .strict()
+  .refine((b) => (b.kind === 'DAILY' ? Boolean(b.sectionOfferingId) && !b.timetableEntryId : Boolean(b.timetableEntryId) && !b.sectionOfferingId), { message: 'Choose a section for a daily register, or a lesson for a period register.', path: ['kind'] });
+export type RegisterTargetData = z.output<typeof targetSchema>;
+
+/** Campus + session + one day (default today). */
+export const operationsQuerySchema = z.object({ locationId: uuidSchema, academicSessionId: uuidSchema, date: requiredDateSchema.optional() });
+export type OperationsQuery = z.output<typeof operationsQuerySchema>;
+
+export const sendRemindersSchema = z.object({ items: z.array(targetSchema).min(1, { message: 'Choose at least one class.' }).max(100, { message: 'Send at most 100 reminders at a time.' }) }).strict();
+export type SendRemindersData = z.output<typeof sendRemindersSchema>;
+
+export const markNotHeldSchema = z.object({ target: targetSchema, reason: requiredText('Reason', 200) }).strict();
+export type MarkNotHeldData = z.output<typeof markNotHeldSchema>;
+
+// ───────────────────────────────────────────────────────────── corrections
+
+export const createCorrectionSchema = z
+  .object({
+    registerId: uuidSchema,
+    studentId: uuidSchema,
+    toStatus: z.enum(ATTENDANCE_STATUSES, { message: 'Choose the right mark.' }),
+    toReason: z.enum(ATTENDANCE_REASONS).nullable().optional(),
+    note: requiredText('Why', 300),
+  })
+  .strict();
+export type CreateCorrectionData = z.output<typeof createCorrectionSchema>;
+
+export const attendanceDecideSchema = z.object({ message: optionalText(300) }).strict();
+export const attendanceRejectSchema = z.object({ message: requiredText('Message', 300) }).strict();
+
+export const listCorrectionsQuerySchema = z.object({
+  locationId: uuidSchema.optional(),
+  status: z.enum(CORRECTION_STATES).optional(),
+  registerId: uuidSchema.optional(),
+  studentId: uuidSchema.optional(),
+  mine: z.enum(['true', 'false']).optional(),
+});
+export type ListCorrectionsQuery = z.output<typeof listCorrectionsQuerySchema>;
+
+// ───────────────────────────────────────────────────────────── leave
+
+export const leaveDaysQuerySchema = z
+  .object({ fromDate: requiredDateSchema, toDate: requiredDateSchema })
+  .refine((b) => b.toDate >= b.fromDate, { message: 'The last day is before the first day.', path: ['toDate'] });
+
+export const createLeaveSchema = z
+  .object({
+    fromDate: requiredDateSchema,
+    toDate: requiredDateSchema,
+    dayPart: z.enum(LEAVE_PARTS).default('FULL'),
+    category: z.enum(ATTENDANCE_REASONS, { message: 'Choose why.' }),
+    note: optionalText(300),
+  })
+  .strict()
+  .refine((b) => b.toDate >= b.fromDate, { message: 'The last day is before the first day.', path: ['toDate'] })
+  .refine((b) => b.dayPart === 'FULL' || b.fromDate === b.toDate, { message: 'Half-day leave is for one day only.', path: ['dayPart'] });
+export type CreateLeaveData = z.output<typeof createLeaveSchema>;
+
+export const approveLeaveSchema = z.object({ dates: z.array(requiredDateSchema).min(1, { message: 'Tick at least one day.' }).max(31).optional(), message: optionalText(300) }).strict();
+export type ApproveLeaveData = z.output<typeof approveLeaveSchema>;
+
+export const leaveDateSchema = z.object({ date: requiredDateSchema }).strict();
+
+export const listLeaveQuerySchema = z.object({ locationId: uuidSchema.optional(), status: z.enum(LEAVE_REQUEST_STATES).optional(), from: requiredDateSchema.optional(), to: requiredDateSchema.optional() });
+export type ListLeaveQuery = z.output<typeof listLeaveQuerySchema>;
+
+// ───────────────────────────────────────────────────────────── parents and disputes
+
+export const parentMonthQuerySchema = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'Use a month like 2026-11.' }).optional() });
+
+export const createDisputeSchema = z.object({ date: requiredDateSchema, message: requiredText('Message', 300) }).strict();
+export type CreateDisputeData = z.output<typeof createDisputeSchema>;
+
+export const acceptDisputeSchema = z
+  .object({ registerId: uuidSchema.optional(), toStatus: z.enum(ATTENDANCE_STATUSES, { message: 'Choose the right mark.' }), toReason: z.enum(ATTENDANCE_REASONS).nullable().optional(), note: optionalText(300) })
+  .strict();
+export type AcceptDisputeData = z.output<typeof acceptDisputeSchema>;
+
+export const listDisputesQuerySchema = z.object({ locationId: uuidSchema.optional(), status: z.enum(DISPUTE_STATES).optional() });
+
+// ───────────────────────────────────────────────────────────── students and reports
+
+export const studentAttendanceQuerySchema = z.object({ academicSessionId: uuidSchema.optional(), from: requiredDateSchema.optional(), to: requiredDateSchema.optional() });
+export type StudentAttendanceQuery = z.output<typeof studentAttendanceQuerySchema>;
+
+export const attendanceReportParamsSchema = z.object({ type: z.enum(ATTENDANCE_REPORT_TYPES) });
+export const attendanceReportQuerySchema = z
+  .object({
+    locationId: uuidSchema,
+    academicSessionId: uuidSchema,
+    from: requiredDateSchema.optional(),
+    to: requiredDateSchema.optional(),
+    classOfferingId: uuidSchema.optional(),
+    sectionOfferingId: uuidSchema.optional(),
+    employeeId: uuidSchema.optional(),
+    studentId: uuidSchema.optional(),
+    format: z.enum(['json', 'csv']).default('json'),
+  })
+  .refine((q) => !q.from || !q.to || q.to >= q.from, { message: 'The last day is before the first day.', path: ['to'] });
+export type AttendanceReportQuery = z.output<typeof attendanceReportQuerySchema>;

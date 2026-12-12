@@ -1,14 +1,33 @@
 import { Router, type RequestHandler } from 'express';
 import {
+  acceptDisputeSchema,
   addNoSchoolDaysSchema,
+  approveLeaveSchema,
   attendanceAccessSchema,
+  attendanceDecideSchema,
+  attendanceRejectSchema,
+  attendanceReportParamsSchema,
+  attendanceReportQuerySchema,
   attendanceScopeQuerySchema,
+  createCorrectionSchema,
   createDelegationSchema,
+  createDisputeSchema,
+  createLeaveSchema,
+  leaveDateSchema,
+  leaveDaysQuerySchema,
+  listCorrectionsQuerySchema,
   listDelegationsQuerySchema,
+  listDisputesQuerySchema,
+  listLeaveQuerySchema,
+  markNotHeldSchema,
+  operationsQuerySchema,
+  parentMonthQuerySchema,
   publishAttendancePolicySchema,
   resolveRegisterSchema,
   saveAttendanceDraftSchema,
   saveRegisterDraftSchema,
+  sendRemindersSchema,
+  studentAttendanceQuerySchema,
   submitRegisterSchema,
   todayQuerySchema,
   uuidSchema,
@@ -22,21 +41,30 @@ import { authenticate } from '../../platform/auth/authenticate';
 import { requirePermission } from '../../platform/rbac/require-permission';
 import { contextOf } from '../../platform/rbac/tenant-context';
 import * as access from './access.service';
+import * as corrections from './correction.service';
 import * as delegations from './delegation.service';
+import * as leave from './leave.service';
+import * as operations from './operations.service';
+import * as parents from './parent.service';
 import * as policy from './policy.service';
 import * as registers from './register.service';
+import { attendanceReport } from './report.service';
+import * as stats from './stats.service';
 import { myToday } from './today.service';
 
 /**
- * Module 9, Part 1 — Attendance Rules, No-School Days, a teacher's day, registers (resolve, draft, submit) and "Let X Mark This Class".
- * The permission check comes first, so a caller without access learns nothing; campus scope, who-may-mark and the tenant are checked in
- * the services. Parents have no route here yet (Part 3).
+ * Module 9 — Attendance Rules, No-School Days, a teacher's day, registers (resolve, draft, submit), "Let X Mark This Class" (Part 1);
+ * operations, corrections, leave, parents, student numbers and reports (Part 3). The permission check comes first, so a caller without
+ * access learns nothing; campus scope, who-may-mark and the tenant are checked in the services. Parent routes need a Parent login (403
+ * for anyone else) and reach only their own children (404 for another child).
  */
 export const attendanceRouter = Router();
 attendanceRouter.use('/attendance', authenticate);
 
 const idParams = z.object({ id: uuidSchema });
 const userParams = z.object({ userId: uuidSchema });
+const childParams = z.object({ studentId: uuidSchema });
+const childLeaveParams = z.object({ studentId: uuidSchema, id: uuidSchema });
 
 /** At least one of these permissions. */
 const requireAny = (...any: Permission[]): RequestHandler => (req, _res, next) => {
@@ -45,6 +73,8 @@ const requireAny = (...any: Permission[]): RequestHandler => (req, _res, next) =
   next();
 };
 const MARKERS = requireAny('attendance:mark', 'attendance:mark_any');
+/** The office's reads (Part 3): whoever runs attendance or reads its reports. */
+const OFFICE = requireAny('attendance:mark_any', 'attendance:report:view');
 
 // ───────────────────────────────────────────────────────────── access bundles
 
@@ -107,6 +137,11 @@ attendanceRouter.post('/attendance/registers/resolve', MARKERS, validate({ body:
   ok(res, await registers.resolveRegister(contextOf(req), req.body));
 });
 
+// Before `/registers/:id`, so "expected" is not read as an id.
+attendanceRouter.get('/attendance/registers/expected', OFFICE, validate({ query: operationsQuerySchema }), async (req, res) => {
+  ok(res, await operations.expectedRegisters(contextOf(req), res.locals.query));
+});
+
 attendanceRouter.get('/attendance/registers/:id', requirePermission('attendance:view'), validate({ params: idParams }), async (req, res) => {
   ok(res, await registers.getRegister(contextOf(req), req.params.id as string));
 });
@@ -132,4 +167,149 @@ attendanceRouter.post('/attendance/delegations', MARKERS, validate({ body: creat
 attendanceRouter.delete('/attendance/delegations/:id', MARKERS, validate({ params: idParams }), async (req, res) => {
   await delegations.revokeDelegation(contextOf(req), req.params.id as string);
   noContent(res);
+});
+
+// ═════════════════════════════════════════════════════════════ Part 3
+
+
+// ───────────────────────────────────────────────────────────── operations
+
+attendanceRouter.get('/attendance/operations/attention', OFFICE, validate({ query: operationsQuerySchema }), async (req, res) => {
+  ok(res, await operations.attention(contextOf(req), res.locals.query));
+});
+
+attendanceRouter.post('/attendance/operations/reminders', requirePermission('attendance:mark_any'), validate({ body: sendRemindersSchema }), async (req, res) => {
+  ok(res, await operations.sendReminders(contextOf(req), req.body));
+});
+
+attendanceRouter.post('/attendance/operations/not-held', requirePermission('attendance:mark_any'), validate({ body: markNotHeldSchema }), async (req, res) => {
+  created(res, await operations.markNotHeld(contextOf(req), req.body));
+});
+
+attendanceRouter.delete('/attendance/operations/not-held/:id', requirePermission('attendance:mark_any'), validate({ params: idParams }), async (req, res) => {
+  await operations.undoNotHeld(contextOf(req), req.params.id as string);
+  noContent(res);
+});
+
+// ───────────────────────────────────────────────────────────── corrections
+
+const CORRECTIONS = requireAny('attendance:correction:request', 'attendance:correction:approve');
+
+attendanceRouter.get('/attendance/corrections', CORRECTIONS, validate({ query: listCorrectionsQuerySchema }), async (req, res) => {
+  ok(res, await corrections.listCorrections(contextOf(req), res.locals.query));
+});
+
+attendanceRouter.post('/attendance/corrections', requirePermission('attendance:correction:request'), validate({ body: createCorrectionSchema }), async (req, res) => {
+  created(res, await corrections.requestCorrection(contextOf(req), req.body));
+});
+
+attendanceRouter.get('/attendance/corrections/:id', CORRECTIONS, validate({ params: idParams }), async (req, res) => {
+  ok(res, await corrections.getCorrection(contextOf(req), req.params.id as string));
+});
+
+attendanceRouter.post('/attendance/corrections/:id/approve', requirePermission('attendance:correction:approve'), validate({ params: idParams, body: attendanceDecideSchema }), async (req, res) => {
+  ok(res, await corrections.approveCorrection(contextOf(req), req.params.id as string, req.body.message));
+});
+
+attendanceRouter.post('/attendance/corrections/:id/reject', requirePermission('attendance:correction:approve'), validate({ params: idParams, body: attendanceRejectSchema }), async (req, res) => {
+  ok(res, await corrections.rejectCorrection(contextOf(req), req.params.id as string, req.body.message));
+});
+
+attendanceRouter.post('/attendance/corrections/:id/withdraw', requirePermission('attendance:correction:request'), validate({ params: idParams }), async (req, res) => {
+  ok(res, await corrections.withdrawCorrection(contextOf(req), req.params.id as string));
+});
+
+// A parent's "Report An Error", on the school's side: accepted, it becomes a correction request.
+attendanceRouter.get('/attendance/disputes', requirePermission('attendance:correction:approve'), validate({ query: listDisputesQuerySchema }), async (req, res) => {
+  ok(res, await corrections.listDisputes(contextOf(req), res.locals.query));
+});
+
+attendanceRouter.post('/attendance/disputes/:id/accept', requirePermission('attendance:correction:approve'), validate({ params: idParams, body: acceptDisputeSchema }), async (req, res) => {
+  ok(res, await corrections.acceptDispute(contextOf(req), req.params.id as string, req.body));
+});
+
+attendanceRouter.post('/attendance/disputes/:id/decline', requirePermission('attendance:correction:approve'), validate({ params: idParams, body: attendanceRejectSchema }), async (req, res) => {
+  ok(res, await corrections.declineDispute(contextOf(req), req.params.id as string, req.body.message));
+});
+
+// ───────────────────────────────────────────────────────────── leave (the school's side)
+
+attendanceRouter.get('/attendance/leave', requirePermission('attendance:leave:review'), validate({ query: listLeaveQuerySchema }), async (req, res) => {
+  ok(res, await leave.listLeave(contextOf(req), res.locals.query));
+});
+
+attendanceRouter.get('/attendance/leave/:id', requirePermission('attendance:leave:review'), validate({ params: idParams }), async (req, res) => {
+  ok(res, await leave.getLeave(contextOf(req), req.params.id as string));
+});
+
+attendanceRouter.post('/attendance/leave/:id/approve', requirePermission('attendance:leave:review'), validate({ params: idParams, body: approveLeaveSchema }), async (req, res) => {
+  ok(res, await leave.approveLeave(contextOf(req), req.params.id as string, req.body));
+});
+
+attendanceRouter.post('/attendance/leave/:id/reject', requirePermission('attendance:leave:review'), validate({ params: idParams, body: attendanceRejectSchema }), async (req, res) => {
+  ok(res, await leave.rejectLeave(contextOf(req), req.params.id as string, req.body.message));
+});
+
+attendanceRouter.post('/attendance/leave/:id/apply', requirePermission('attendance:correction:approve'), validate({ params: idParams, body: leaveDateSchema }), async (req, res) => {
+  ok(res, await leave.applyLeaveSuggestion(contextOf(req), req.params.id as string, req.body.date));
+});
+
+attendanceRouter.post('/attendance/leave/:id/keep-mark', requirePermission('attendance:leave:review'), validate({ params: idParams, body: leaveDateSchema }), async (req, res) => {
+  ok(res, await leave.dismissLeaveSuggestion(contextOf(req), req.params.id as string, req.body.date));
+});
+
+// ───────────────────────────────────────────────────────────── parents (Parent login only; their own children only)
+
+attendanceRouter.get('/attendance/parents/me/children', async (req, res) => {
+  ok(res, await stats.parentChildren(contextOf(req)));
+});
+
+attendanceRouter.get('/attendance/parents/me/children/:studentId/summary', validate({ params: childParams, query: parentMonthQuerySchema }), async (req, res) => {
+  ok(res, await stats.parentChildSummary(contextOf(req), req.params.studentId as string, (res.locals.query as { month?: string }).month));
+});
+
+attendanceRouter.get('/attendance/parents/me/children/:studentId/leave-days', validate({ params: childParams, query: leaveDaysQuerySchema }), async (req, res) => {
+  const q = res.locals.query as z.output<typeof leaveDaysQuerySchema>;
+  ok(res, await leave.leaveDaysForParent(contextOf(req), req.params.studentId as string, q.fromDate, q.toDate));
+});
+
+attendanceRouter.get('/attendance/parents/me/children/:studentId/leave', validate({ params: childParams }), async (req, res) => {
+  ok(res, await leave.listLeaveForParent(contextOf(req), req.params.studentId as string));
+});
+
+attendanceRouter.post('/attendance/parents/me/children/:studentId/leave', validate({ params: childParams, body: createLeaveSchema }), async (req, res) => {
+  created(res, await leave.createLeave(contextOf(req), req.params.studentId as string, req.body));
+});
+
+attendanceRouter.post('/attendance/parents/me/children/:studentId/leave/:id/withdraw', validate({ params: childLeaveParams }), async (req, res) => {
+  ok(res, await leave.withdrawLeave(contextOf(req), req.params.studentId as string, req.params.id as string));
+});
+
+attendanceRouter.get('/attendance/parents/me/children/:studentId/disputes', validate({ params: childParams }), async (req, res) => {
+  ok(res, await parents.listDisputesForParent(contextOf(req), req.params.studentId as string));
+});
+
+attendanceRouter.post('/attendance/parents/me/children/:studentId/disputes', validate({ params: childParams, body: createDisputeSchema }), async (req, res) => {
+  created(res, await parents.createDispute(contextOf(req), req.params.studentId as string, req.body));
+});
+
+// ───────────────────────────────────────────────────────────── one student, and reports
+
+attendanceRouter.get('/attendance/students/:id/summary', requirePermission('attendance:view'), validate({ params: idParams, query: studentAttendanceQuerySchema }), async (req, res) => {
+  ok(res, await stats.studentSummary(contextOf(req), req.params.id as string, res.locals.query));
+});
+
+attendanceRouter.get('/attendance/students/:id/timeline', requirePermission('attendance:view'), validate({ params: idParams, query: studentAttendanceQuerySchema }), async (req, res) => {
+  ok(res, await stats.studentTimeline(contextOf(req), req.params.id as string, res.locals.query));
+});
+
+attendanceRouter.get('/attendance/reports/:type', requirePermission('attendance:report:view'), validate({ params: attendanceReportParamsSchema, query: attendanceReportQuerySchema }), async (req, res) => {
+  const type = req.params.type as z.output<typeof attendanceReportParamsSchema>['type'];
+  const { report, csv, fileName } = await attendanceReport(contextOf(req), type, res.locals.query);
+  if (csv === null) return ok(res, report);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.send(csv);
 });

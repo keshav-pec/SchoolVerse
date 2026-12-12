@@ -74,3 +74,18 @@ export async function personRef(ctx: ServiceContext, userId: string | null, empl
   const user = userId ? await User.findOne({ tenantId: ctx.tenantId, _id: userId }).select('fullName').lean<{ fullName: string }>() : null;
   return { userId, employeeId, fullName: user?.fullName ?? 'Someone' };
 }
+
+/** "8-A" (or "8-A, 8-B") and the subject for each register, in bulk. */
+export async function registerLabels(ctx: ServiceContext, registers: { _id: string; sectionOfferingIds: string[]; subjectOfferingId: string | null }[]): Promise<Map<string, { classLabel: string; subjectName: string | null }>> {
+  const facts = await sectionFacts(ctx, registers.flatMap((r) => r.sectionOfferingIds));
+  const subjects = new Map<string, string | null>();
+  for (const id of new Set(registers.map((r) => r.subjectOfferingId).filter((x): x is string => Boolean(x)))) subjects.set(id, await subjectName(ctx, id));
+  return new Map(registers.map((r) => [r._id, { classLabel: joinLabels(r.sectionOfferingIds.map((id) => facts.get(id)?.label ?? '?')), subjectName: r.subjectOfferingId ? (subjects.get(r.subjectOfferingId) ?? null) : null }]));
+}
+
+/** User id → full name (parents, office staff and teachers alike). */
+export async function userNames(ctx: ServiceContext, userIds: string[]): Promise<Map<string, string>> {
+  const ids = [...new Set(userIds.filter(Boolean))];
+  if (ids.length === 0) return new Map();
+  return new Map((await User.find({ tenantId: ctx.tenantId, _id: { $in: ids } }).select('fullName').lean<{ _id: string; fullName: string }[]>()).map((u) => [u._id, u.fullName]));
+}

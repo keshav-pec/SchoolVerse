@@ -930,3 +930,31 @@ export async function attendanceSchool(options: { mode?: 'DAILY' | 'PERIOD' | 'H
   return { ...t, start, day, yesterday, classTeacher, mathsLogin, sciLogin, studentsA, studentsB, lessons, att, scope, policy, publishRules };
 }
 export type AttendanceSchool = Awaited<ReturnType<typeof attendanceSchool>>;
+
+let attendanceParentSeq = 0;
+/** An activated Parent login for a new 8-A student placed since the session started (so the roster of 8-A grows by one). */
+export async function attendanceParent(t: AttendanceSchool) {
+  attendanceParentSeq += 1;
+  const email = `att.parent${attendanceParentSeq}.${Date.now()}@greenfield.demo`;
+  const made = await addStudent(t, { sectionId: t.sections.A, admissionDate: t.start, guardian: { legalFirstName: 'Asha', legalLastName: 'Learner', phone: nextPhone(), email, relationshipType: 'Mother' } });
+  const parent = await activatedParent(t, made.student.studentId, email);
+  return { ...parent, studentId: made.student.studentId as string };
+}
+
+let attendanceKeySeq = 0;
+/**
+ * Opens a register and submits it with these exceptions (everyone else Present): the daily roll call of a section, or a lesson. The
+ * School Admin adds a reason, so earlier days work too. Returns the submitted register.
+ */
+export async function takeAttendance(t: AttendanceSchool, options: { agent?: Agent; date?: string; section?: 'A' | 'B'; entryId?: string; marks?: { studentId: string; status: string; reason?: string; note?: string }[] } = {}) {
+  const agent = options.agent ?? t.agent;
+  const date = options.date ?? t.day;
+  const body = options.entryId ? { kind: 'PERIOD', date, timetableEntryId: options.entryId } : { kind: 'DAILY', date, sectionOfferingId: t.sections[options.section ?? 'A'] };
+  const opened = await t.att('post', '/registers/resolve', body, agent);
+  expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+  const reg = opened.body.data as import('@shared').RegisterDTO;
+  attendanceKeySeq += 1;
+  const res = await t.att('post', `/registers/${reg.registerId}/submit`, { expectedRevision: reg.revision, rosterHash: reg.rosterHash, marks: options.marks ?? [], ...(agent === t.agent ? { reason: 'Typed in from the paper register' } : {}) }, agent, { 'Idempotency-Key': `take-${Date.now()}-${attendanceKeySeq}` });
+  expect(res.status, JSON.stringify(res.body)).toBe(200);
+  return (res.body.data as import('@shared').SubmitResultDTO).register;
+}

@@ -51,6 +51,10 @@ Greenfield's first-time setup is **completed**, so its admin goes straight to th
 
 Seed: `npm run seed` builds Class VIII at Mohali (Maths 6, Science 5, Social Studies 4, PE 2, Art 2 a week) with the real Smart Draft and publishes it from today with zero clashes, zero warnings and zero Needs Attention. Every other subject of the campus is set to 0 periods ("not on the timetable yet"). The test and e2e seed (`seedDemo()` without `clean`) has no timetable, because the Playwright specs create their own.
 
+## Attendance (Module 9)
+
+Seed: `npm run seed` publishes Daily attendance rules at Mohali from three weeks back and submits the roll call of every Mohali section with students on every school day since, today included, so nothing is Missing. A few students were away now and then (one per section a day at most, nobody twice), so no one is near the 75% line and no day looks unusual. Past absences make no parent alert, and today everyone is present. Two things wait for the admin under **Needs Attention**: Priya's request to change one 8-A mark from Absent to Present, and Simran's (parent@) leave request for Arjun for the next two school days. The test and e2e seed (`seedDemo()` without `clean`) has no attendance, because the specs publish their own rules.
+
 ## Finance (Module 7)
 
 **Seed data (demo).** Greenfield has the standard chart, FY 2026-27, a State Bank account (••••1234), fee types, the **Class VIII plan** (published, assigned to the Class 8 students), a sibling concession, October billed and November checked but not issued. Deliberate exceptions: one Class 8 student with no plan, one with two matching plans, and a Sports Fee with no tax code. `accounts@greenfield.demo` (Accountant + Fee Manager + Cashier) and `approver@greenfield.demo` (Approver) sign in with the demo password. `parent@greenfield.demo` (Simran) sees Riya and Arjun under Fees.

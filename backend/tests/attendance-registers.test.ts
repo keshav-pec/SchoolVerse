@@ -1,7 +1,7 @@
 import { ATTENDANCE_DATA_CLASSIFICATION, type AttendanceReadinessDTO, type AttendanceTodayDTO, type RegisterDTO, type SubmitResultDTO } from '@shared';
 import { describe, expect, it } from 'vitest';
 import { attendanceService } from '../src/modules/attendance/attendanceService';
-import { AttendanceGrant, AttendanceMark, AttendancePolicy, AttendanceRegister, Correction, DailySummary, Delegation, LeaveRequest, MarkHistory, NoSchoolDay } from '../src/modules/attendance/models';
+import { AttendanceAlert, AttendanceGrant, AttendanceMark, AttendancePolicy, AttendanceRegister, Correction, DailySummary, Delegation, Dispute, LeaveRequest, MarkHistory, NoSchoolDay, NotHeld, Reminder } from '../src/modules/attendance/models';
 import { AuditEvent } from '../src/modules/audit/audit.model';
 import { OutboxEvent } from '../src/modules/spaces/space.models';
 import { addActiveEmployee, addStudent, attendanceRules, attendanceSchool, createUserAndLogin, expectClassified, expectError, loginAs, plusDays, staffWith, useTestDatabase, type Agent, type AttendanceSchool } from './helpers';
@@ -346,6 +346,7 @@ describe('Attendance data', () => {
     expectClassified(ATTENDANCE_DATA_CLASSIFICATION, {
       attendance_policy_version: AttendancePolicy, attendance_no_school_day: NoSchoolDay, attendance_register: AttendanceRegister, attendance_mark: AttendanceMark, attendance_mark_history: MarkHistory,
       attendance_correction: Correction, attendance_leave_request: LeaveRequest, attendance_daily_summary: DailySummary, attendance_delegation: Delegation, attendance_access_grant: AttendanceGrant,
+      attendance_not_held: NotHeld, attendance_reminder: Reminder, attendance_alert: AttendanceAlert, attendance_dispute: Dispute,
     });
     expect(ATTENDANCE_DATA_CLASSIFICATION.attendance_mark.note).toBe('PERSONAL');
     expect(ATTENDANCE_DATA_CLASSIFICATION.attendance_mark.reason).toBe('PERSONAL');
