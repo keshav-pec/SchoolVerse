@@ -11,6 +11,7 @@ import { TabIntro } from '@/components/sv/help';
 import { InfoGrid, InfoItem } from '@/components/sv/info-grid';
 import { api } from '@/lib/api';
 import { formatDateOnly, formatPhone } from '@/lib/format';
+import { StudentAttendancePanel } from '../../attendance/student-panel';
 import { useStudentMutation } from '../api';
 import { ADMISSION_NUMBER_HELP, OVERVIEW_INTRO } from '../help-copy';
 import { placementText, StudentStatusPill } from '../student-bits';
@@ -139,6 +140,8 @@ export function OverviewTab({ student, onFix, onEdit }: { student: StudentAdminP
           )}
         </InfoGrid>
       </Card>
+
+      <StudentAttendancePanel studentId={student.studentId} />
 
       {!readOnly && (actions.includes('activate') || actions.includes('deactivate') || actions.includes('reactivate')) && (
         <Can permission="student:manage">

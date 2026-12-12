@@ -181,7 +181,13 @@ function MarkAnyCard() {
   return (
     <Card aria-label="Mark any class">
       <h2 className="text-lg font-bold text-ink">Mark Any Class</h2>
-      <p className="mt-0.5 mb-3 text-sm text-muted">For office staff: open the daily roll call of any section at your campus. Teachers mark lessons from their own Today page.</p>
+      <p className="mt-0.5 mb-3 text-sm text-muted">
+        For office staff: open the daily roll call of any section at your campus. To open a lesson, or see which classes are still not in, use{' '}
+        <Link to="/attendance/operations?tab=registers" className="font-semibold text-brand hover:underline">
+          Operations
+        </Link>
+        .
+      </p>
       <ContextBar />
       <div className="grid gap-4 sm:grid-cols-3">
         <ComboboxField

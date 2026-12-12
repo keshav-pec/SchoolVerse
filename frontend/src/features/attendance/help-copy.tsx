@@ -1,4 +1,4 @@
-import type { AttendanceMode, AttendanceStatus, RosterBadge, TodayState } from '@shared';
+import type { AttendanceAttentionAction, AttendanceMode, AttendanceStatus, CalendarState, CorrectionState, LeaveRequestState, RosterBadge, ShortageState, TodayState } from '@shared';
 
 /**
  * Module 9 wording in one place, so the same idea reads the same on Setup, Today and the register. Short sentences, everyday words,
@@ -54,4 +54,88 @@ export const COPY = {
   shortageHelp: 'Students below this line are flagged so you can talk to the family. It is a warning only, never an exam decision.',
   sampleDayHelp: 'What these rules mean for a few students on one day.',
   missingIsNotAbsent: 'A class nobody submitted shows as “Not submitted”. Nobody in it is marked absent, and no message goes to parents.',
+};
+
+// ═════════════════════════════════════════════════════════════ Part 4: operations, corrections, leave, parents, reports
+
+
+/** Each day state in a word, a one-letter code for small calendars, and a colour (never the colour alone). */
+export const DAY_STATE: Record<CalendarState, { label: string; code: string; tone: 'success' | 'danger' | 'warning' | 'lavender' | 'brand' | 'neutral' | 'sun' }> = {
+  PRESENT: { label: 'Present', code: 'P', tone: 'success' },
+  ABSENT: { label: 'Absent', code: 'A', tone: 'danger' },
+  LATE: { label: 'Late', code: 'L', tone: 'warning' },
+  HALF_DAY: { label: 'Half-day', code: 'H', tone: 'lavender' },
+  EXCUSED: { label: 'Excused', code: 'E', tone: 'brand' },
+  PARTIAL: { label: 'Part of the day', code: 'Pt', tone: 'lavender' },
+  NOT_SUBMITTED: { label: 'Waiting for school', code: '?', tone: 'sun' },
+  NO_SCHOOL: { label: 'No school', code: '–', tone: 'neutral' },
+  NOT_ENROLLED: { label: 'Not in the class yet', code: '', tone: 'neutral' },
+  FUTURE: { label: 'Coming up', code: '', tone: 'neutral' },
+};
+
+export const SHORTAGE_TONE: Record<ShortageState, 'success' | 'warning' | 'danger' | 'neutral'> = { MEETS: 'success', APPROACHING: 'warning', AT_RISK: 'danger', NOT_ENOUGH_DATA: 'neutral' };
+
+export const CORRECTION_STATE: Record<CorrectionState, { label: string; tone: 'sun' | 'success' | 'danger' | 'neutral' }> = {
+  PENDING: { label: 'Waiting for approval', tone: 'sun' },
+  APPROVED: { label: 'Approved', tone: 'success' },
+  REJECTED: { label: 'Not approved', tone: 'danger' },
+  WITHDRAWN: { label: 'Withdrawn', tone: 'neutral' },
+};
+
+export const LEAVE_STATE: Record<LeaveRequestState, { label: string; tone: 'sun' | 'success' | 'danger' | 'neutral' | 'brand' }> = {
+  PENDING: { label: 'Waiting for the school', tone: 'sun' },
+  APPROVED: { label: 'Approved', tone: 'success' },
+  PARTLY_APPROVED: { label: 'Some days approved', tone: 'brand' },
+  REJECTED: { label: 'Not approved', tone: 'danger' },
+  WITHDRAWN: { label: 'Withdrawn', tone: 'neutral' },
+};
+
+/** Button words for each next step the server offers on a Needs Attention row. */
+export const ACTION_LABELS: Record<AttendanceAttentionAction, string> = {
+  SEND_REMINDER: 'Send Reminder',
+  LET_SOMEONE_ELSE_MARK: 'Let Someone Else Mark',
+  OPEN_REGISTER: 'Open Register',
+  MARK_NOT_HELD: 'Mark As Not Held',
+  REVIEW_CORRECTION: 'Review',
+  REVIEW_DISPUTE: 'Review',
+  REVIEW_LEAVE: 'Review Leave',
+  APPLY_SUGGESTION: 'Change To Excused',
+};
+
+export const OPS_COPY = {
+  intro: 'Only what needs you: classes not submitted yet, changes waiting for approval, leave and unusual days. Click a row to see why and fix it.',
+  registersIntro: 'Every class that should take attendance on this day, and where it stands.',
+  allClear: 'Nothing needs you right now. Every class due so far is in, and nothing is waiting for approval.',
+  notHeldHelp: 'Use this when a lesson did not happen (a trip, an exam). Nobody is marked, and it never counts as absent.',
+  delegateHelp: 'The teacher you choose can take this class’s attendance for this day only. The register will say who marked it for whom.',
+};
+
+export const CORRECTION_COPY = {
+  requestHelp: 'A submitted mark never changes in place. Ask for a correction: someone else approves it, and the old mark stays in the history.',
+  selfFix: 'You submitted this today, so your fix is applied straight away.',
+  pending: 'Waiting for the School Admin to approve.',
+};
+
+export const LEAVE_COPY = {
+  intro: 'Leave requests from parents. Approving never changes a mark: on future days the student shows as “On approved leave” for the teacher.',
+  suggestionsHelp: 'The student was marked Absent on a day that now has approved leave. Change it to Excused with one click, or keep the mark.',
+  partHelp: 'Untick the days you do not approve. Only the ticked days are approved.',
+};
+
+export const PARENT_COPY = {
+  intro: 'See your child’s attendance, ask for leave, and tell the school if a day looks wrong.',
+  waiting: 'Waiting for school to submit',
+  waitingHelp: 'The teacher has not sent today’s attendance yet. This is not an absence.',
+  na: 'No school days counted yet, so there is no percentage.',
+  leaveHelp: 'Holidays and closed days are left out on their own. Leave is for up to 31 days.',
+  disputeHelp: 'Tell the school if a day looks wrong. The school checks it; the mark only changes if they agree.',
+};
+
+export const REPORTS_COPY = {
+  intro: 'Pick a report and the dates. Each one says which attendance rules it used and warns when some classes are not in yet.',
+  noExport: 'You can see this report but not download it. Ask your School Admin for export access.',
+};
+
+export const STUDENT_PANEL_COPY = {
+  help: 'Worked out from submitted attendance only. Days before the student joined and No-School Days are left out. The shortage line is a warning, never an exam decision.',
 };

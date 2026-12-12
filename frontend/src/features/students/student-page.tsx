@@ -14,6 +14,7 @@ import { useAuth } from '@/lib/auth';
 import { formatDateOnly } from '@/lib/format';
 import { NotFoundPage } from '../errors/not-found-page';
 import { StudentNotFound } from './not-found';
+import { StudentAttendancePanel } from '../attendance/student-panel';
 import { useFacultyStudent, useStudent } from './api';
 import { StudentContextProvider } from './context';
 import { EditStudentDrawer } from './edit-student-drawer';
@@ -250,6 +251,9 @@ function FacultyStudentPage({ studentId }: { studentId: string }) {
           </ul>
         )}
       </section>
+      <div className="mt-4">
+        <StudentAttendancePanel studentId={studentId} />
+      </div>
     </>
   );
 }

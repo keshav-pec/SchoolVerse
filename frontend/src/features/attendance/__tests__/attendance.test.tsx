@@ -5,6 +5,13 @@ import { Route, Routes } from 'react-router';
 import { Toaster } from 'sonner';
 import {
   DEFAULT_ATTENDANCE_SETTINGS,
+  ATTENDANCE_ATTENTION_LABELS,
+  permissionsFor,
+  type AttendanceAttentionDTO,
+  type AttendanceAttentionRowDTO,
+  type AttendanceReportDTO,
+  type CorrectionDTO,
+  type LeaveRequestDTO,
   type AttendancePolicyDTO,
   type AttendanceRulesDTO,
   type AttendanceTodayDTO,
@@ -13,8 +20,11 @@ import {
   type RosterStudentDTO,
   type TodayItemDTO,
 } from '@shared';
-import { LOCATION_ID, SECTION_A_ID, SESSION_ID, academicSession, masterLocation } from '@/test/fixtures';
+import { LOCATION_ID, SECTION_A_ID, SESSION_ID, academicSession, masterLocation, sessionFor } from '@/test/fixtures';
 import { API, Ready, mockApi, pickOption, renderWithApp, type Handlers } from '@/test/utils';
+import { AttendanceLeavePage } from '../leave-page';
+import { AttendanceOperationsPage } from '../operations-page';
+import { AttendanceReportsPage } from '../reports-page';
 import { AttendanceRegisterPage } from '../register-page';
 import { AttendanceSetupPage } from '../setup-page';
 import { AttendanceTodayPage } from '../today-page';
@@ -74,6 +84,7 @@ function renderAttendance(route: string, handlers: Handlers, role: Role = 'FACUL
   const api = mockApi(role, {
     [`GET ${API}/academic-sessions`]: { data: [academicSession] },
     [`GET ${API}/master/locations`]: { data: [masterLocation] },
+    [`GET ${API}/attendance/corrections`]: { data: [] },
     ...handlers,
   });
   renderWithApp(
@@ -83,6 +94,9 @@ function renderAttendance(route: string, handlers: Handlers, role: Role = 'FACUL
         <Route path="/attendance/today" element={<AttendanceTodayPage />} />
         <Route path="/attendance/registers/:registerId" element={<AttendanceRegisterPage />} />
         <Route path="/attendance/setup" element={<AttendanceSetupPage />} />
+        <Route path="/attendance/operations" element={<AttendanceOperationsPage />} />
+        <Route path="/attendance/leave" element={<AttendanceLeavePage />} />
+        <Route path="/attendance/reports" element={<AttendanceReportsPage />} />
       </Routes>
     </Ready>,
     { route },
@@ -411,3 +425,271 @@ describe('Attendance Setup (Module 9, Part 2)', () => {
     expect(await screen.findByText(/attendance rules published\. version 1 starts on/i)).toBeInTheDocument();
   });
 });
+
+// ═════════════════════════════════════════════════════════════ Part 4: operations, corrections, leave, reports
+
+const CORR_ID = 'c0c0c0c0-0000-4000-8000-000000000001';
+const LEAVE_ID = 'b0b0b0b0-0000-4000-8000-000000000001';
+
+const attRow = (over: Partial<AttendanceAttentionRowDTO> = {}): AttendanceAttentionRowDTO => ({
+  id: 'MISSING|8-B',
+  group: 'MISSING',
+  severity: 'ACTION',
+  cause: '8-B roll call not submitted',
+  classLabel: '8-B',
+  date: TODAY,
+  who: 'Priya Sharma',
+  ageDays: 0,
+  impact: '34 students have no attendance for this day.',
+  actions: ['SEND_REMINDER', 'LET_SOMEONE_ELSE_MARK', 'OPEN_REGISTER'],
+  registerId: null,
+  target: { kind: 'DAILY', date: TODAY, sectionOfferingId: SECTION_A_ID, timetableEntryId: null },
+  correctionId: null,
+  leaveRequestId: null,
+  disputeId: null,
+  studentId: null,
+  studentName: null,
+  ...over,
+});
+
+const ROWS = [
+  attRow(),
+  attRow({ id: 'MISSING|8-C', cause: '8-C roll call not submitted', classLabel: '8-C', who: 'Meena Rao', target: { kind: 'DAILY', date: TODAY, sectionOfferingId: 'sec-c', timetableEntryId: null } }),
+  attRow({ id: `CORR|${CORR_ID}`, group: 'CORRECTIONS', cause: 'Correction for Arjun Kaur: Absent to Present', classLabel: '8-A', actions: ['REVIEW_CORRECTION'], target: null, correctionId: CORR_ID, studentName: 'Arjun Kaur', impact: 'The mark stays Absent until someone approves.' }),
+];
+
+function attention(rows = ROWS): AttendanceAttentionDTO {
+  return {
+    locationId: LOCATION_ID,
+    academicSessionId: SESSION_ID,
+    date: TODAY,
+    from: '2026-11-29',
+    pulse: { expected: 3, submitted: 1, pending: 0, missing: 2, exempt: 0, corrections: 1, leave: 0, alerts: 0 },
+    groups: (['MISSING', 'CORRECTIONS'] as const).map((g) => ({ group: g, ...ATTENDANCE_ATTENTION_LABELS[g], count: rows.filter((r) => r.group === g).length, rows: rows.filter((r) => r.group === g) })),
+  };
+}
+
+function correction(over: Partial<CorrectionDTO> = {}): CorrectionDTO {
+  return {
+    correctionId: CORR_ID,
+    registerId: REG_ID,
+    kind: 'DAILY',
+    date: TODAY,
+    locationId: LOCATION_ID,
+    classLabel: '8-A',
+    subjectName: null,
+    studentId: 's1',
+    studentName: 'Arjun Kaur',
+    fromStatus: 'ABSENT',
+    toStatus: 'PRESENT',
+    toReason: null,
+    note: 'Came in at 9:20 with a note',
+    status: 'PENDING',
+    source: 'REQUEST',
+    leaveRequestId: null,
+    disputeId: null,
+    requestedBy: { userId: 'u9', employeeId: 'e1', fullName: 'Priya Sharma' },
+    requestedAt: '2026-12-12T04:30:00.000Z',
+    decidedBy: null,
+    decidedAt: null,
+    decisionNote: null,
+    selfApproved: false,
+    canDecide: true,
+    canWithdraw: false,
+    history: [{ revision: 1, status: 'ABSENT', reason: null, source: 'SUBMIT', changedBy: 'Priya Sharma', changedAt: '2026-12-12T04:04:00.000Z' }],
+    ...over,
+  };
+}
+
+const OFFICE = { [`GET ${API}/attendance/operations/attention`]: { data: attention() } };
+
+describe('Attendance operations, corrections, leave and reports (Module 9, Part 4)', () => {
+  it('groups Needs Attention, opens the side panel and keeps the filters (ATT-OPS-04)', async () => {
+    const user = userEvent.setup();
+    renderAttendance('/attendance/operations', OFFICE, 'SCHOOL_ADMIN');
+    expect(await screen.findByRole('region', { name: 'Not submitted' })).toHaveTextContent('8-B roll call not submitted');
+    expect(screen.getByRole('region', { name: 'Corrections' })).toBeInTheDocument();
+    expect(within(screen.getByLabelText('Today in numbers')).getByText('Not submitted').nextSibling).toHaveTextContent('2');
+
+    // Filter to one problem, then open and close a row: the filter stays.
+    await pickOption(user, screen.getByRole('combobox', { name: 'Problem' }), 'Not submitted');
+    expect(screen.queryByRole('region', { name: 'Corrections' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Open: 8-B roll call not submitted' }));
+    const panel = await screen.findByRole('dialog', { name: '8-B roll call not submitted' });
+    expect(panel).toHaveTextContent('34 students have no attendance for this day.');
+    expect(within(panel).getByRole('button', { name: /send reminder/i })).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Let Someone Else Mark' })).toBeInTheDocument();
+    await user.click(within(panel).getByRole('button', { name: 'Close panel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('combobox', { name: 'Problem' })).toHaveTextContent('Not submitted');
+    expect(screen.queryByRole('region', { name: 'Corrections' })).not.toBeInTheDocument();
+  });
+
+  it('bulk reminders say what worked and what was skipped (ATT-OPS-05)', async () => {
+    const user = userEvent.setup();
+    const api = renderAttendance(
+      '/attendance/operations',
+      {
+        ...OFFICE,
+        [`POST ${API}/attendance/operations/reminders`]: {
+          data: { done: 1, skipped: 1, message: '1 done, 1 skipped.', items: [{ key: 'a', ok: true, reason: null }, { key: 'b', ok: false, reason: '8-C: a reminder was already sent today.' }] },
+        },
+      },
+      'SCHOOL_ADMIN',
+    );
+    await user.click(await screen.findByRole('button', { name: 'Select All Not Submitted' }));
+    await user.click(screen.getByRole('button', { name: 'Send Reminders (2)' }));
+    expect(await screen.findByRole('list', { name: 'Skipped' })).toHaveTextContent('8-C: a reminder was already sent today.');
+    expect(screen.getAllByText('1 done, 1 skipped.').length).toBeGreaterThan(0);
+    const body = api.callsTo('/operations/reminders')[0]!.body as { items: object[] };
+    expect(body.items).toEqual([
+      { kind: 'DAILY', date: TODAY, sectionOfferingId: SECTION_A_ID },
+      { kind: 'DAILY', date: TODAY, sectionOfferingId: 'sec-c' },
+    ]);
+  });
+
+  it('a teacher requests a correction on a submitted register, and the admin approves or rejects it (ATT-LC-08)', async () => {
+    const user = userEvent.setup();
+    const absent = submittedRegister({ exceptions: [{ studentId: 's1', status: 'ABSENT', reason: null, note: null }], counts: { PRESENT: 2, ABSENT: 1, LATE: 0, HALF_DAY: 0, EXCUSED: 0, total: 3 } });
+    let sent = false;
+    const api = renderAttendance(`/attendance/registers/${REG_ID}`, {
+      [`GET ${API}/attendance/registers/${REG_ID}`]: { data: absent },
+      [`POST ${API}/attendance/corrections`]: () => {
+        sent = true;
+        return { status: 201, data: correction({ canDecide: false, canWithdraw: true }) };
+      },
+      // The list of requests refreshes after sending.
+      [`GET ${API}/attendance/corrections`]: () => ({ data: sent ? [correction({ canDecide: false, canWithdraw: true })] : [] }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Request correction for Arjun Kaur' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Request a correction' });
+    expect(within(dlg).getByTestId('current-mark')).toHaveTextContent('Marked now: Absent');
+    await user.click(within(dlg).getByRole('button', { name: 'Send Request' }));
+    expect(await within(dlg).findByText('Choose the right mark.')).toBeInTheDocument();
+    await pickOption(user, within(dlg).getByRole('combobox', { name: /^right mark/i }), 'Present');
+    await user.type(within(dlg).getByLabelText(/^why/i), 'Came in at 9:20 with a note');
+    await user.click(within(dlg).getByRole('button', { name: 'Send Request' }));
+    expect(await screen.findByText('Correction requested. The School Admin will review it.')).toBeInTheDocument();
+    expect(api.callsTo('/attendance/corrections', 'POST')[0]!.body).toEqual({ registerId: REG_ID, studentId: 's1', toStatus: 'PRESENT', toReason: null, note: 'Came in at 9:20 with a note' });
+    expect(await screen.findByRole('region', { name: 'Correction requests' })).toHaveTextContent('Waiting for approval');
+    expect(screen.getByRole('button', { name: 'Withdraw' })).toBeInTheDocument();
+  });
+
+  it('the admin sees old and new side by side, rejects only with a message, and approves (ATT-LC-08)', async () => {
+    const user = userEvent.setup();
+    const api = renderAttendance(
+      `/attendance/operations?row=${encodeURIComponent(`CORR|${CORR_ID}`)}`,
+      {
+        ...OFFICE,
+        [`GET ${API}/attendance/corrections/${CORR_ID}`]: { data: correction() },
+        [`POST ${API}/attendance/corrections/${CORR_ID}/reject`]: { data: correction({ status: 'REJECTED' }) },
+        [`POST ${API}/attendance/corrections/${CORR_ID}/approve`]: { data: correction({ status: 'APPROVED' }) },
+      },
+      'SCHOOL_ADMIN',
+    );
+    const panel = await screen.findByRole('dialog', { name: /correction for arjun kaur/i });
+    const sides = await within(panel).findByLabelText('Old and new mark');
+    expect(sides).toHaveTextContent('Marked nowAbsent');
+    expect(sides).toHaveTextContent('Change toPresent');
+    expect(within(panel).getByLabelText('Mark history')).toHaveTextContent('Absent');
+
+    // Reject asks for a message first and sends nothing without one.
+    await user.click(within(panel).getByRole('button', { name: 'Reject' }));
+    await user.click(within(panel).getByRole('button', { name: 'Reject' }));
+    expect(await within(panel).findByText('Write a short message.')).toBeInTheDocument();
+    expect(api.callsTo('/reject')).toHaveLength(0);
+
+    await user.click(within(panel).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(api.callsTo('/approve')).toHaveLength(1));
+    expect(await screen.findByText(/correction approved/i)).toBeInTheDocument();
+  });
+
+  it('approves only the days ticked; a No-School Day in the range cannot be ticked (ATT-LC-09)', async () => {
+    const user = userEvent.setup();
+    const days = ['2026-12-14', '2026-12-15', '2026-12-17'];
+    const req: LeaveRequestDTO = {
+      leaveRequestId: LEAVE_ID,
+      studentId: 's1',
+      studentName: 'Arjun Kaur',
+      classLabel: '8-A',
+      locationId: LOCATION_ID,
+      academicSessionId: SESSION_ID,
+      fromDate: '2026-12-14',
+      toDate: '2026-12-17',
+      dayPart: 'FULL',
+      category: 'PERSONAL',
+      note: 'Family wedding',
+      status: 'PENDING',
+      days: days.map((date) => ({ date, approved: null, mark: null, suggestion: null })),
+      requestedDates: days,
+      approvedDates: [],
+      requestedBy: 'Simran Kaur',
+      requestedAt: '2026-12-12T03:00:00.000Z',
+      reviewedBy: null,
+      reviewedAt: null,
+      reviewMessage: null,
+      canWithdraw: false,
+    };
+    const api = renderAttendance(
+      '/attendance/leave',
+      {
+        [`GET ${API}/attendance/leave`]: { data: [req] },
+        [`POST ${API}/attendance/leave/${LEAVE_ID}/approve`]: { data: { ...req, status: 'PARTLY_APPROVED', approvedDates: days.slice(0, 2) } },
+      },
+      'SCHOOL_ADMIN',
+    );
+    await user.click(await screen.findByRole('button', { name: 'Choose Days' }));
+    const panel = await screen.findByRole('dialog', { name: 'Arjun Kaur: leave' });
+    expect(within(panel).getByTestId('leave-covers')).toHaveTextContent('3 school days');
+    // Wednesday 16 is a No-School Day: shown, never tickable.
+    expect(within(panel).getAllByRole('checkbox')).toHaveLength(3);
+    expect(within(panel).getByText('No school')).toBeInTheDocument();
+    await user.click(within(panel).getByRole('checkbox', { name: /17/ }));
+    await user.click(within(panel).getByRole('button', { name: 'Approve Selected Days (2)' }));
+    await waitFor(() => expect(api.callsTo('/approve')).toHaveLength(1));
+    expect(api.callsTo('/approve')[0]!.body).toEqual({ dates: ['2026-12-14', '2026-12-15'] });
+    expect(await screen.findByText('Approved 2 of 3 days.')).toBeInTheDocument();
+  });
+
+  it('reports warn when data is incomplete, and hide Download CSV without export access (ATT-REP-02, ATT-SEC-05)', async () => {
+    const report: AttendanceReportDTO = {
+      type: 'shortage',
+      title: 'Shortage list',
+      generatedAt: '2026-12-12T05:00:00.000Z',
+      timeZone: 'Asia/Kolkata',
+      from: '2026-12-01',
+      to: TODAY,
+      rules: ['Version 1 (from 2026-12-01)'],
+      columns: [
+        { key: 'student', label: 'Student' },
+        { key: 'state', label: 'Shortage' },
+      ],
+      rows: [{ student: 'Arjun Kaur', state: 'Getting close' }],
+      incomplete: { expected: 10, recorded: 6, message: 'Incomplete: 6 of 10 registers are in (4 missing). The numbers count only what is in.' },
+      notes: [],
+    };
+    const handlers = { [`GET ${API}/attendance/reports/shortage`]: { data: report }, [`GET ${API}/academic-sessions/${SESSION_ID}/class-offerings`]: { data: [] } };
+    renderAttendance('/attendance/reports', handlers, 'SCHOOL_ADMIN');
+    expect(await screen.findByText(/Incomplete: 6 of 10 registers are in/)).toBeInTheDocument();
+    expect(screen.getByTestId('report-rules')).toHaveTextContent('Version 1 (from 2026-12-01)');
+    expect(screen.getByRole('cell', { name: 'Arjun Kaur' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download CSV' })).toBeInTheDocument();
+  });
+
+  it('someone who may read reports but not export them gets no Download CSV button (ATT-SEC-05)', async () => {
+    const clerk = sessionFor('SCHOOL_ADMIN');
+    clerk.permissions = permissionsFor('SCHOOL_ADMIN').filter((p) => p !== 'attendance:report:export');
+    renderAttendance(
+      '/attendance/reports',
+      {
+        'GET /api/v1/auth/me': { data: clerk },
+        [`GET ${API}/academic-sessions/${SESSION_ID}/class-offerings`]: { data: [] },
+        [`GET ${API}/attendance/reports/shortage`]: { data: { type: 'shortage', title: 'Shortage list', generatedAt: '', timeZone: 'Asia/Kolkata', from: TODAY, to: TODAY, rules: [], columns: [], rows: [], incomplete: null, notes: [] } },
+      },
+      'SCHOOL_ADMIN',
+    );
+    expect(await screen.findByText(/You can see this report but not download it/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Download CSV' })).not.toBeInTheDocument();
+  });
+});
+

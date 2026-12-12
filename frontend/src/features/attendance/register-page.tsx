@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowLeft, Check, ChevronDown, Clock, Lock, NotebookPen, RefreshCw, Search, UserCheck, UserX, WifiOff } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, Clock, Lock, NotebookPen, PencilLine, RefreshCw, Search, UserCheck, UserX, WifiOff } from 'lucide-react';
 import {
   ATTENDANCE_REASON_LABELS,
   ATTENDANCE_REASONS,
@@ -26,10 +26,12 @@ import { ComboboxField, TextareaField, TextField } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ApiError } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 import { messageFor } from '@/lib/errors';
 import { formatDateOnly } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { AT, classLine, clockTime, newKey, saveRegisterDraft, submitRegister, useRegister } from './api';
+import { RegisterCorrections, RequestCorrectionDialog } from './corrections';
 import { BADGE_LABELS, COPY } from './help-copy';
 
 type Mark = { status: AttendanceStatus; reason: AttendanceReason | null; note: string | null };
@@ -98,7 +100,7 @@ function StatusButton({ status, active, onClick, name }: { status: 'PRESENT' | '
   );
 }
 
-function RosterRow({ student, mark, editable, onChange, onDetails }: { student: RosterStudentDTO; mark: Mark; editable: boolean; onChange: (m: Mark) => void; onDetails: () => void }) {
+function RosterRow({ student, mark, editable, onChange, onDetails, onCorrect }: { student: RosterStudentDTO; mark: Mark; editable: boolean; onChange: (m: Mark) => void; onDetails: () => void; onCorrect?: () => void }) {
   const other = mark.status === 'HALF_DAY' || mark.status === 'EXCUSED';
   const set = (status: AttendanceStatus) => onChange({ status, reason: status === 'PRESENT' ? null : mark.reason, note: mark.note });
   return (
@@ -145,6 +147,11 @@ function RosterRow({ student, mark, editable, onChange, onDetails }: { student: 
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
+      )}
+      {!editable && onCorrect && (
+        <Button size="sm" variant="ghost" className="self-start sm:self-center" onClick={onCorrect} aria-label={`Request correction for ${student.fullName}`}>
+          <PencilLine aria-hidden="true" /> Request Correction
+        </Button>
       )}
     </li>
   );
@@ -209,7 +216,10 @@ export function AttendanceRegisterPage() {
 }
 
 function RegisterScreen({ registerId }: { registerId: string }) {
+  const { can } = useAuth();
   const q = useRegister(registerId);
+  /** `undefined` = closed; `null` = open with a student to pick. */
+  const [correcting, setCorrecting] = useState<string | null | undefined>(undefined);
   const qc = useQueryClient();
   const refetch = q.refetch;
 
@@ -380,6 +390,7 @@ function RegisterScreen({ registerId }: { registerId: string }) {
   const shownCounts = reg.status === 'DRAFT' ? counts : { PRESENT: reg.counts.PRESENT, ABSENT: reg.counts.ABSENT, LATE: reg.counts.LATE, HALF_DAY: reg.counts.HALF_DAY, EXCUSED: reg.counts.EXCUSED };
   const teachers = reg.scheduledTeachers.map((t) => t.fullName).join(', ');
   const detailsStudent = roster.find((r) => r.studentId === details) ?? null;
+  const canCorrect = reg.status !== 'DRAFT' && !already && can('attendance:correction:request');
 
   return (
     <div className="space-y-4 pb-24 lg:pb-4">
@@ -413,13 +424,20 @@ function RegisterScreen({ registerId }: { registerId: string }) {
           </p>
           {reg.status === 'LOCKED' ? (
             <p className="mt-1 inline-flex items-center gap-1.5">
-              <Lock className="size-4" aria-hidden="true" /> Locked. To change a mark, ask your School Admin for a correction.
+              <Lock className="size-4" aria-hidden="true" /> Locked. A mark now changes only through a correction.
             </p>
           ) : (
-            <p className="mt-1">To change a mark, ask your School Admin for a correction. It locks on {formatDateOnly(reg.locksOn)}.</p>
+            <p className="mt-1">A submitted mark changes only through a correction. It locks on {formatDateOnly(reg.locksOn)}.</p>
           )}
+          {canCorrect && (
+            <Button size="sm" variant="outline" className="mt-2" onClick={() => setCorrecting(null)}>
+              <PencilLine aria-hidden="true" /> Request Correction
+            </Button>
+          )}
+          {!canCorrect && <p className="mt-1 text-[13px] text-muted">Ask your School Admin if a mark is wrong.</p>}
         </Alert>
       )}
+      {reg.status !== 'DRAFT' && can('attendance:correction:request') && <RegisterCorrections registerId={reg.registerId} />}
       {reg.status === 'DRAFT' && !reg.canEdit && reg.readOnlyReason && <Alert tone="warning" title="You can look, but not mark">{reg.readOnlyReason}</Alert>}
 
       {rosterChange && (
@@ -450,7 +468,15 @@ function RegisterScreen({ registerId }: { registerId: string }) {
             ) : (
               <ul className="divide-y divide-line" aria-label="Students">
                 {visible.map((s) => (
-                  <RosterRow key={s.studentId} student={s} mark={marks[s.studentId] ?? PRESENT} editable={editable} onChange={(m) => change(s.studentId, m)} onDetails={() => setDetails(s.studentId)} />
+                  <RosterRow
+                    key={s.studentId}
+                    student={s}
+                    mark={marks[s.studentId] ?? PRESENT}
+                    editable={editable}
+                    onChange={(m) => change(s.studentId, m)}
+                    onDetails={() => setDetails(s.studentId)}
+                    onCorrect={canCorrect ? () => setCorrecting(s.studentId) : undefined}
+                  />
                 ))}
               </ul>
             )}
@@ -473,6 +499,8 @@ function RegisterScreen({ registerId }: { registerId: string }) {
           </div>
         </div>
       )}
+
+      {canCorrect && <RequestCorrectionDialog register={reg} studentId={correcting ?? null} open={correcting !== undefined} onClose={() => setCorrecting(undefined)} onDone={(c) => c.status === 'APPROVED' && void reload()} />}
 
       <DetailsDialog student={detailsStudent} mark={(details && marks[details]) || PRESENT} onClose={() => setDetails(null)} onSave={(m) => details && change(details, m)} />
 

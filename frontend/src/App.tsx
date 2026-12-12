@@ -41,6 +41,10 @@ import { WorkspacePage } from '@/features/spaces/workspace-page';
 import { AttendanceRegisterPage } from '@/features/attendance/register-page';
 import { AttendanceSetupPage } from '@/features/attendance/setup-page';
 import { AttendanceTodayPage } from '@/features/attendance/today-page';
+import { AttendanceOperationsPage } from '@/features/attendance/operations-page';
+import { AttendanceLeavePage } from '@/features/attendance/leave-page';
+import { AttendanceReportsPage } from '@/features/attendance/reports-page';
+import { ParentAttendancePage } from '@/features/parent/parent-attendance-page';
 import { TimetableLayout } from '@/features/timetable/context';
 import { TimetableOverviewPage } from '@/features/timetable/overview-page';
 import { TimetableSetupPage } from '@/features/timetable/setup-page';
@@ -171,6 +175,7 @@ const router = createBrowserRouter([
                   { path: 'requests', element: <ParentRequestsPage /> },
                   { path: 'fees', element: <ParentFeesPage /> },
                   { path: 'timetable', element: <ParentTimetablePage /> },
+                  { path: 'attendance', element: <ParentAttendancePage /> },
                 ],
               },
             ],
@@ -366,6 +371,18 @@ const router = createBrowserRouter([
                       {
                         element: <RequireAttendanceAny any={['attendance:setup']} />,
                         children: [{ path: 'setup', element: <AttendanceSetupPage /> }],
+                      },
+                      {
+                        element: <RequireAttendanceAny any={['attendance:mark_any', 'attendance:report:view']} />,
+                        children: [{ path: 'operations', element: <AttendanceOperationsPage /> }],
+                      },
+                      {
+                        element: <RequireAttendanceAny any={['attendance:leave:review']} />,
+                        children: [{ path: 'leave', element: <AttendanceLeavePage /> }],
+                      },
+                      {
+                        element: <RequireAttendanceAny any={['attendance:report:view']} />,
+                        children: [{ path: 'reports', element: <AttendanceReportsPage /> }],
                       },
                     ],
                   },
