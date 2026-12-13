@@ -560,3 +560,28 @@ export const ATTENDANCE_DATA_CLASSIFICATION = {
   attendance_alert: { ...ATT_IDS, ...mark('INTERNAL', 'locationId', 'studentId', 'date', 'registerId', 'markStatus', 'status', 'reason', 'sendAfter', 'correctedAt') },
   attendance_dispute: { ...ATT_IDS, ...mark('INTERNAL', 'locationId', 'academicSessionId', 'studentId', 'date', 'status', 'requestedByUserId', 'decidedBy', 'decidedAt', 'correctionId'), ...mark('PERSONAL', 'message', 'response') },
 } as const;
+
+/**
+ * Exam field classes (Module 10, Part 1). Rules, layouts, papers, seats and duties are INTERNAL working data. Why a student is not taking
+ * an exam and the note behind extra time are PERSONAL (often medical): only `exam:sensitive:view` sees the extra-time note, and parents
+ * never see either. A test fails when a stored field has no class here.
+ */
+const EXAM_IDS = mark('INTERNAL', 'schoolId');
+export const EXAM_DATA_CLASSIFICATION = {
+  exam_rules: { ...EXAM_IDS, ...mark('INTERNAL', 'locationId', 'academicSessionId', 'status', 'isWorking', 'versionNumber', 'revision', 'starter', 'copiedFromRulesId', 'content', 'editedBy', 'submittedBy', 'submittedAt', 'approvedBy', 'approvedAt', 'activatedBy', 'activatedAt', 'sentBackNote') },
+  exam_report_layout: { ...EXAM_IDS, ...mark('INTERNAL', 'locationId', 'academicSessionId', 'familyId', 'versionNumber', 'starter', 'status', 'revision', 'name', 'blocks', 'title', 'signatures', 'footerText', 'editedBy', 'approvedBy', 'approvedAt') },
+  exam: {
+    ...EXAM_IDS,
+    ...mark('INTERNAL', 'locationId', 'academicSessionId', 'name', 'type', 'termId', 'combineKey', 'classOfferingIds', 'subjectIds', 'startDate', 'endDate', 'marksDueDate', 'rulesId', 'rulesVersion', 'layoutId', 'instructions', 'status', 'cancelReason', 'cancelledAt', 'cancelledBy', 'revision', 'sectionLists', 'publishedVersion', 'publishedAt', 'changedSincePublish', 'hallTicketsReleasedAt', 'hallTicketsReleasedBy'),
+  },
+  exam_sitting: { ...EXAM_IDS, ...mark('INTERNAL', 'examId', 'locationId', 'academicSessionId', 'classOfferingId', 'subjectId', 'subjectOfferingId', 'partKey', 'date', 'startMin', 'durationMin', 'roomIds', 'version') },
+  exam_date_sheet_version: { ...EXAM_IDS, ...mark('INTERNAL', 'examId', 'versionNumber', 'papers', 'note', 'publishedAt', 'publishedBy') },
+  exam_candidate: {
+    ...EXAM_IDS,
+    ...mark('INTERNAL', 'examId', 'locationId', 'academicSessionId', 'classOfferingId', 'sectionOfferingId', 'studentId', 'rollNumber', 'subjects', 'notTaking', 'extraTimeMinutes', 'joinedDuring', 'leftDuring', 'removedAt'),
+    ...mark('PERSONAL', 'notTakingReason', 'extraTimeNote'),
+  },
+  exam_seat: { ...EXAM_IDS, ...mark('INTERNAL', 'examId', 'slotKey', 'date', 'startMin', 'sittingId', 'studentId', 'physicalSpaceId', 'seatNumber', 'pinned') },
+  exam_duty: { ...EXAM_IDS, ...mark('INTERNAL', 'examId', 'locationId', 'slotKey', 'date', 'startMin', 'endMin', 'physicalSpaceId', 'employeeId', 'replacedEmployeeId', 'replaceReason') },
+  exam_access_grant: { ...EXAM_IDS, ...mark('INTERNAL', 'userId', 'bundles', 'locationIds', 'grantedBy') },
+} as const;

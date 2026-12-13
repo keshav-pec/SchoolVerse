@@ -129,6 +129,19 @@ export const PERMISSIONS = [
   'attendance:report:view',
   'attendance:report:export',
   'attendance:sensitive_reason:view', // medical and free-text reasons
+  // Exams, marks and report cards (Module 10). Faculty get view and marks:enter (their own sheets). Staff get the rest through the Exam
+  // Office and Exam Approver bundles (EXAM_BUNDLES). Approving always needs someone other than the person who prepared it.
+  'exam:view',
+  'exam:setup', // Exam Rules and report card layouts
+  'exam:plan', // exams, student lists, date sheet, rooms, seats, duties, hall tickets
+  'exam:marks:enter',
+  'exam:marks:review',
+  'exam:result:approve', // also approves rules and layouts someone else prepared
+  'exam:result:release',
+  'exam:correct',
+  'exam:report:view',
+  'exam:report:export',
+  'exam:sensitive:view', // extra-time notes, exam-day incidents, private remarks
   // Setup & governance
   'setup:manage',
   'audit:view',
@@ -143,7 +156,7 @@ const LIMITED_VIEW: Permission[] = ['school:view', 'location:view', 'academic:vi
 const COLLEAGUE_VIEW: Permission[] = [...LIMITED_VIEW, 'employee:directory'];
 
 /** Faculty may look up rooms; the server narrows what they see to schedulable rooms at their own locations. */
-const FACULTY_VIEW: Permission[] = [...COLLEAGUE_VIEW, 'space:view', 'timetable:view', 'attendance:view', 'attendance:mark', 'attendance:correction:request'];
+const FACULTY_VIEW: Permission[] = [...COLLEAGUE_VIEW, 'space:view', 'timetable:view', 'attendance:view', 'attendance:mark', 'attendance:correction:request', 'exam:view', 'exam:marks:enter'];
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   SCHOOL_ADMIN: PERMISSIONS,

@@ -19,6 +19,7 @@ Read this at the start of a module or part, with that module's `docs/ModuleN.md`
 | 6 Timetable | `timetable` | `timetable` | `Module6.md`, `timetable/CONTRACTS.md` |
 | 7 Finance | `finance` | `finance` | `Module7.md`, `FINANCE_RUNBOOK.md` |
 | 9 Attendance | `attendance` | `attendance` | `Module9.md` |
+| 10 Exams | `exams` | `exams` (Part 2 on) | `Module10.md` |
 
 Shared screens: `home` (dashboards and Today cards), `auth`, `errors`.
 
@@ -29,7 +30,8 @@ Never query another module's collections or keep your own copy of its data. Stor
 - **Locations:** `masterService` (`modules/master/master.service.ts`): `getSchoolContext`, `listLocations`, `getLocation`, `validateLocations`, `assertOperationalLocation`, `getPrimaryLocation`, `registerLocationDependency`.
 - **Academic structure:** `academicService` (`modules/academic/academic.service.ts`): `getContext`, `assertClassOfferingUsable`, `assertSectionUsable`, `assertSubjectOfferingUsable`, `registerAcademicDependency`.
 - **Employees:** `employeeService` (`modules/staff/employee-contract.ts`): `getEmployeeSummary`, `assertEmployeeUsable`, `listFacultyForSection`.
-- **Attendance:** `attendanceService` (`modules/attendance/attendanceService.ts`): `getDayStatus` (a missing register is `NOT_SUBMITTED`, never absent), `getStudentSummary`, and `getStudentStats` (the official percent, "X of Y", completeness and shortage state; evidence only, never an exam decision).
+- **Attendance:** `attendanceService` (`modules/attendance/attendanceService.ts`): `getDayStatus` (a missing register is `NOT_SUBMITTED`, never absent), `getStudentSummary`, `getStudentStats` (the official percent, "X of Y", completeness and shortage state; evidence only, never an exam decision), and `getStatsForStudents` (the same numbers for many students at once; the exam Student Lists use it).
+- **Exams:** `examService` (`modules/exams/examService.ts`): `getActiveRules` (the Exam Rules in use at a campus and session, or null), `listExams`, `getExam`. Marks, results and report cards join it in Parts 3 and 5. Exams store room ids only and read rooms, rosters, subject choices, attendance and school days through the services above.
 
 ### Student context for other modules
 
@@ -37,6 +39,7 @@ Attendance, fees, timetable, exams and every later module must read students thr
 
 - `studentService.getStudentContext(ctx, { studentId, academicSessionId?, date? })` — where the student is on that date: status, admission number, session, enrollment, campus, class and section, roll number, programme and subjects. Worked out from the effective-dated rows, so a past date gives the old section.
 - `studentService.listStudentsForSection(ctx, sectionId, date?)` — the section's roster on a date.
+- `studentService.listSubjectChoices(ctx, studentIds, date)` — each student's subject offerings on a date (mandatory and chosen electives). A subject not in the set is not taken: Exams show it as NA, never 0.
 - `studentService.listGuardiansForStudent(ctx, studentId)` — the student's guardian links.
 - `studentService.assertStudentUsable(ctx, studentId, 'NEW_RECORD' | 'HISTORICAL_READ')` — refuses new records for a student who has left, while history stays readable.
 
@@ -80,7 +83,7 @@ A module that adds a charge (transport, a lost library book) adds a **fee head**
 
 ## Tests
 
-- **Backend:** `backend/tests/`, one file per area. All files share one in-memory MongoDB replica set (`tests/global-setup.ts`), each with its own database, so they run in parallel. Agents, the seed school, `expectError`, `auditFor` and the per-module school builders (`scheduleSchool`, `publishedSchool`, `attendanceSchool` …) are in `tests/helpers.ts`.
+- **Backend:** `backend/tests/`, one file per area. All files share one in-memory MongoDB replica set (`tests/global-setup.ts`), each with its own database, so they run in parallel. Agents, the seed school, `expectError`, `auditFor` and the per-module school builders (`scheduleSchool`, `publishedSchool`, `attendanceSchool`, `examSchool` …) are in `tests/helpers.ts`.
 - **Frontend:** `src/features/*/__tests__/` (React Testing Library, mocked `fetch`); pick dropdown options with `pickOption` from `@/test/utils`.
 - **E2E:** `frontend/e2e/`, one spec per area, on one shared database in order. The people, students and spaces specs run first on purpose: they use the seeded Mohali campus and session that the later specs replace. Use `chooseOption` from `e2e/helpers.ts`.
 - QA scenario ids go in test titles, so `grep -rn "<id>"` finds the test.

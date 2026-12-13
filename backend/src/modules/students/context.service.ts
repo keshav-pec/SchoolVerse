@@ -120,6 +120,20 @@ export async function countStudentsBySection(ctx: ServiceContext, sectionIds: st
   return counts;
 }
 
+/**
+ * Module 10 — the subjects each student studies on a date: their open subject rows (mandatory ones included, which are added as rows
+ * when a student is placed). Exams use it to mark "Not taking this subject" (NA), never a zero. Students with no rows get an empty set.
+ */
+export async function listSubjectChoices(ctx: ServiceContext, studentIds: string[], date: string): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>(studentIds.map((id) => [id, new Set<string>()]));
+  if (studentIds.length === 0) return out;
+  const rows = await StudentSubjectEnrollment.find({ tenantId: ctx.tenantId, studentId: { $in: studentIds }, cancelledAt: null, effectiveFrom: { $lte: date }, $or: [{ effectiveTo: null }, { effectiveTo: { $gte: date } }] })
+    .select('studentId subjectOfferingId')
+    .lean<{ studentId: string; subjectOfferingId: string }[]>();
+  for (const r of rows) out.get(r.studentId)?.add(r.subjectOfferingId);
+  return out;
+}
+
 export function listGuardiansForStudent(ctx: ServiceContext, studentId: string): Promise<GuardianLinkDTO[]> {
   return listGuardians(ctx, studentId);
 }
@@ -135,5 +149,5 @@ export async function assertStudentUsable(ctx: ServiceContext, studentId: string
   return student.status;
 }
 
-export const studentService = { getStudentContext, listStudentsForSection, countStudentsBySection, listGuardiansForStudent, assertStudentUsable };
+export const studentService = { getStudentContext, listStudentsForSection, countStudentsBySection, listSubjectChoices, listGuardiansForStudent, assertStudentUsable };
 export { fullNameOf };

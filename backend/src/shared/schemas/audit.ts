@@ -78,6 +78,15 @@ export const AUDIT_ENTITY_TYPES = [
   'attendance_leave',
   'attendance_dispute',
   'attendance_report',
+  // Exams (Module 10)
+  'exam_rules',
+  'exam_layout',
+  'exam',
+  'exam_sitting',
+  'exam_candidate',
+  'exam_seat',
+  'exam_duty',
+  'exam_access',
 ] as const;
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 

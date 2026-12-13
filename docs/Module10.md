@@ -1,0 +1,328 @@
+# SchoolVerse — Module 10: Exams, Marks & Report Cards (plan)
+
+Source of truth: `../../GrowwPilot_Module_09_Examination_Assessment_Report_Card_PRD_v1.0_UX_Locked.pdf` (the PRD calls it Module 09; in SchoolVerse it is Module 10 because Attendance is Module 9).
+Depends on Modules 1–4, 5 (rooms), 6 (school days) and 9 (attendance numbers). Module 7 (Finance) is **never** used: fees never block an exam or a result.
+Status: planned, nothing built yet. Six parts: **1 Backend · 2 Frontend · 3 Backend · 4 Frontend · 5 Backend · 6 Frontend**.
+
+**Goal:** the admin sets up the school's exam rules once. The teacher opens **My Marks**, sees the right class and subject already filled in, types marks like in a spreadsheet and presses **Submit**. SchoolVerse adds everything up, shows what is missing, and builds the report cards. The admin only fixes problems, approves and releases. Parents see their child's date sheet, hall ticket and released report card, nothing else.
+
+---
+
+## Golden rules
+
+- **Zero is a mark. Blank is not.** 0 means "scored zero". A blank cell is "Not entered" and blocks the result. Absent, Exempt and "Will take later" are their own statuses, never a hidden zero.
+- **Rules are checked before they are used.** Weights must add up, grade bands must have no gaps or overlaps, and a second person approves the rules before any exam uses them.
+- **No rule is hard-coded.** CBSE, ICSE, State Board or school-made: all are settings with a version number. Starter examples are labelled "Example: check with your board".
+- **Theory and practical can each have their own pass mark.** Passing the total does not hide failing a part.
+- **Exact sums, rounding only where the rules say.** Marks are added up exactly; rounding happens at the step the rules choose (by default only for display).
+- **Nothing is released with a blocking problem.** Missing marks, unapproved sheets or stale results stop the release and say why.
+- **Released marks and report cards never change in place.** A change is a **correction**: approved by someone else, recalculated, and released again as a new version. The old one stays in the history.
+- **Grace marks and corrections need a second person and leave a trail.**
+- **A supplementary exam never overwrites the first attempt.** Both are kept; the rules say which one counts.
+- **Not everything needs a number.** Early years and co-scholastic areas can use levels and written comments with no total, no percentage and no rank.
+- **Teachers see only their own classes and subjects. Parents see only their own child, and only what has been released.**
+- **Attendance comes from Module 9.** Exams never count attendance themselves and never stop a child sitting an exam because of it; low attendance is shown for review only.
+- **Fees never block anything.**
+- **Promotion is a suggestion.** The exam result feeds Module 4's promotion screen; a person still confirms every move.
+- **Old results can be rebuilt exactly.** Each result remembers the rules version and the marks it used.
+- **The computer suggests, people decide.** No automatic fails, no automatic grace, no automatic promotion, no automatic release.
+
+---
+
+## Words
+
+| Shown | Meaning | Stored |
+|---|---|---|
+| Exam Rules | How a campus marks and grades this session: subjects' parts, grade scale, pass marks, how exams add up | `exam_rules` (versioned) |
+| Part | One piece of a subject: Theory 80, Practical 20, Project, Oral … | inside `exam_rules` |
+| Grade Scale | Bands such as A1 = 91–100 | inside `exam_rules` |
+| Report Card Layout | What a report card shows and in what order | `exam_report_layouts` (versioned) |
+| Exam | One exam event: "Half-Yearly 2026", "Unit Test 2" | `exams` |
+| Student List | Who takes an exam in each section and subject, frozen when marks entry opens | `exam_candidates` |
+| Date Sheet | Dates, times and rooms of each paper | `exam_sittings` (+ `exam_seats`, `exam_duties`) |
+| Exam-Day Register | Who was present in an exam room | `exam_presence` |
+| Marks Sheet | One section × one subject for one exam; columns are the parts | `exam_mark_sheets`, `exam_marks` (+ `exam_mark_history`) |
+| Remarks | Class teacher's comments for the report card | `exam_remarks` |
+| Result | A student's worked-out totals, grades and outcome | `exam_result_runs`, `exam_results` |
+| Grace Marks | Extra marks allowed by the rules, approved by someone else | `exam_grace` |
+| Report Card | Frozen copy of the result in a layout, with a version number | `exam_report_cards` |
+| Release | Making report cards visible to parents | `exam_releases` |
+| Correction | A change to approved or released marks | `exam_corrections` |
+| Result Query | A parent asking the school to check a result | `exam_queries` |
+
+Mark statuses (what a cell can hold): **marks** (including 0), **blank** (not entered), **AB** Absent, **EX** Exempt (reason needed), **LT** Will take later, **NA** Not taking this subject (set by the system).
+Result outcomes: **Pass**, **Not met**, **Incomplete**, **Not applicable**, **Needs review**, **Withheld**.
+
+---
+
+## Decisions
+
+| Decision | Choice | Why |
+|---|---|---|
+| Code location | `backend/src/modules/exams/`; contracts in `shared/exams.ts` and `shared/schemas/exams.ts`; frontend `features/exams/`; parent screens in `features/parent/` | Same layout as Modules 4–9 |
+| Database | MongoDB with transactions and unique indexes (the PRD says PostgreSQL) | One database for the app |
+| Numbers | Marks are saved as whole numbers of hundredths (64.5 → 6450), like money in paise. Totals and weights are worked out with exact fractions; rounding is done once, half-up, at the step the rules choose | No floating-point mistakes; same inputs always give the same answer |
+| Rules scope | One set of Exam Rules per **campus + session**, with a section per class (or group of classes: "Apply to Classes 6–8"). Versioned: Draft → Approved (by someone else) → Active. An exam pins the version it started with | Skips the PRD's long scope tree |
+| Starter rules | Three examples: **Marks + Internal (80/20)**, **Theory + Practical (70/30)**, **Grades and comments only (early years)**. Labelled "Example: check with your board"; a "Checked by / on" field shows "Needs review" until filled | Fast setup without claiming board compliance |
+| Students | From `studentService.listStudentsForSection` on the exam's start date plus their subject choices; a student who does not take a subject is **NA**, never 0. The list freezes when marks entry opens; later joiners or leavers show as "List changed" for the admin to accept | One source of truth; no surprise rows |
+| Who enters marks | The subject teacher of that section from Module 3 (`SUBJECT_FACULTY`); remarks and co-scholastic by the `CLASS_TEACHER`. Admin can hand a sheet to someone else (reason, audited) | The app already knows |
+| One sheet per section × subject | Columns are the parts (Theory /80, Internal /20). One teacher per sheet | Matches how teachers work |
+| Who approves | Marks sheets: `exam:marks:review`, never the teacher who entered them. Rules, results, grace and corrections: someone other than the person who prepared them (`SELF_APPROVAL_BLOCKED`). The seed's `approver@` is the second person | Maker-checker without new roles |
+| Permissions | `exam:view`, `setup`, `plan`, `marks:enter`, `marks:review`, `result:approve`, `result:release`, `correct`, `report:view`, `report:export`, `sensitive:view`. Faculty: view, marks:enter (own sheets). Staff bundle **Exam Office**: plan, presence, print. Admin: all | Capabilities, not new roles (same as Module 9) |
+| Rooms | Only `physicalSpaceId`, checked through `spaceService` (`findAvailable`, `checkAvailability`, `recommendRooms` with `EXAM`). No exam room list | CODEMAP rule |
+| School days | `timetableService.getSchoolDays` warns when a paper falls on a non-school day | Reuse |
+| Attendance | `attendanceService.getStudentStats` for the report card block and an "attendance low: review" flag. Never excludes a student by itself | Module 9 is the source |
+| Promotion | Module 10 gives Module 4 the year's outcome (`examService.getAnnualOutcome`). Module 4's promotion run adds "Exam result: Not met / Incomplete" as a review reason. Module 4 still does the move | No enrollment writes here |
+| Report card file | The report card is an HTML page (print-friendly, A4) plus a simple server PDF from the same frozen data, built the way the TC PDF is built today | No heavy PDF stack |
+| Calculation | Runs straight away for one exam and one class or section (schools are small). Same inputs → same result (input hash); stale results cannot be released | Simple; a background job only if it gets slow |
+| Messages | Outbox events only (`exam.datesheet.published`, `exam.results.released`, `exam.report.revised` …), no marks inside. Sending is Communication's job later | Same as Module 9 |
+| Audit | Every approve, return, release, grace, correction and export is audited with who, when, before and after | Append-only |
+
+---
+
+## Left out on purpose (simple first release)
+
+| PRD item | What we do instead | Later |
+|---|---|---|
+| Board exports, external board results, board connectors | Not built. Report cards say "School assessment" | P1/P2 |
+| Automatic date-sheet solver, drag-and-drop calendar | List and grid editing with clash checks | P1 |
+| Exam blocks pushed into the timetable (Module 6) | Date sheet lives in Exams only | Later |
+| Seating optimiser, script custody, scanning | Simple fill by roll number with optional mixing of classes | P1 |
+| Accommodations beyond extra time | Extra time (minutes) with a private note only | Later |
+| Two examiners per paper, blind marking, statistical moderation | One teacher per sheet; grace marks with a cap | P1 |
+| Offline marks entry | Autosave; Submit blocked until everything is saved | P1 |
+| Drag-and-drop report card builder, Hindi fonts, QR verification, e-signature | Three layouts with show/hide blocks; signature as text or a picture | P1 |
+| Scheduled release, partial-release wording packs | Release now, for chosen classes, sections or students | Later |
+| Ranks, cohort analytics, question bank, item analysis | Not built; ranks off | P1 |
+| Historical marks import | Not built | Later |
+| Fees for rechecking | Not built | Later |
+
+---
+
+# Part 1 — Backend: Exam Rules, Exams and Date Sheet
+
+**What it gives:** everything the admin needs before exam day: rules, report card layout, exams, student lists, date sheet, rooms, seating, duties and hall tickets.
+
+**Build**
+
+1. **Foundations.** Models and indexes for the collections above (tenant, school, campus and session on every row). Permissions and the **Exam Office** bundle (`PUT /exams/access/:userId`, like Attendance). Register with the module list, an `examService` shell, dependency hooks (a campus or session with exams cannot be archived). Add the Exams row to `CODEMAP.md`.
+2. **Exam Rules.** Draft, edit, approve (someone else), activate; copy from last session (never copies marks or students). Per class (or "apply to classes"): subjects and their **parts** (type: Marks / Grade only / Rubric / Comment; max marks; counts in total yes/no; own pass mark optional), subject pass mark, **grade scale** (bands with clear "from / up to" ends), **how exams add up** (e.g. Term 1 = 40, Term 2 = 60), what **Absent** means (default "result incomplete"; option "count as zero"), what **Exempt** means (left out and total shrinks, shown on the card), rounding (default "only for display"; option "before grading"), grace allowed (cap per subject, default off), supplementary rule (use the better / the new / replace failed part only), co-scholastic areas (Art, Sports, Work habits …) with level scales.
+3. **Rule checks.** Weights must add up exactly (99.99 or 101 is refused), bands with gaps or overlaps are refused, duplicate grade codes refused, a rubric-only subject cannot have a percentage. **Try It** (`POST /exams/rules/:id/simulate`) runs sample students (scored, zero, blank, absent, exempt) and shows each step.
+4. **Report Card Layouts.** Three starters: **Marks report**, **Grades only**, **Progress card (early years)**. Show/hide blocks: school header, student details, marks table (parts on/off), grade key, attendance, co-scholastic, remarks, outcome, signatures (text or picture), footer. Approve a version; later changes make a new version, never touch released cards. Preview with a sample student.
+5. **Exams.** `POST /exams` (name, type: Unit Test / Half-Yearly / Final / Practical / Project / Classwork, term, classes, dates, marks due date, rules version, report layout). **Generate papers** from the rules: one per class × subject × part that needs a sitting; parts without a sitting (Internal, Project) need only a due date. States: Draft → Planned → Open for marks → Results → Released → Closed (or Cancelled with a reason; nothing deleted).
+6. **Student Lists.** Preview per section and subject: who is in, who is NA and why, students who joined or left during the exam, attendance flag from Module 9 ("78% — review"; info only). **Confirm** freezes the list; a later change appears as "List changed" with **Accept**. Admin can mark a student "Not taking this exam" with a reason. Extra time per student (minutes, private note, `sensitive:view`).
+7. **Date Sheet.** Add or edit sittings (paper, date, start time, duration, rooms). Clash check on save and on publish: **hard** — the same student in two papers at the same time (real students, electives included, extra time counted), a room booked twice or over capacity, a room not available (`spaceService.checkAvailability`), an invigilator in two places; **warnings** — more than two papers a day for a class, not a school day. **Publish** makes a version; a change after publishing makes a new version and an event, and keeps the old dates.
+8. **Seating and duties.** Fill seats room by room by roll number (option: mix classes); pinned seats stay when refilled; no student twice. Invigilators per room from Module 3 staff, with overlap checks and **Replace**.
+9. **Hall tickets.** `GET /exams/:id/hall-tickets?sectionId=` returns the printable data (name, roll, class, papers, dates, rooms, instructions, signature) from the published date sheet. Not released to parents until the admin presses **Release Hall Tickets**.
+10. **Readiness.** `GET /exams/readiness` and `GET /exams/:id/readiness`: what is missing (no active rules, subjects without parts, no approved layout, no second approver, papers without dates or rooms, sections without a subject teacher) with fix links. Rooms are not needed for classwork-type exams.
+11. **Seed.** Clean `npm run seed`: approved rules for Classes VI–VIII (80/20 starter), an approved Marks report layout, an upcoming "Unit Test 2" with a published date sheet and no problems.
+
+**Rules to keep**
+
+- An active rules version never changes; a change is a new version. Exams keep the version they started with.
+- Draft lists, draft date sheets and unreleased hall tickets are never shown to parents.
+- Nothing checks fees.
+
+**Tests** (`exams-setup.test.ts`, QA ids in titles)
+
+- Weights 99.99 refused (EXM-CFG-01); band gap or overlap refused (EXM-CFG-02); approving your own rules refused (EXM-CFG-03); active rules cannot be edited (EXM-CFG-04); copy from last session brings no marks (EXM-CFG-05).
+- Student not taking an elective is NA, not 0 (EXM-PLN-01); joiner after freeze shows as "List changed" (EXM-PLN-02); low attendance flags but does not exclude (EXM-PLN-03).
+- Same student in two electives at one time is a hard clash (EXM-PLN-04); extra time causes a room clash (EXM-PLN-05); invigilator in two rooms refused (EXM-PLN-06); change after publish keeps the old version (EXM-PLN-07).
+- Teacher cannot change rules (EXM-SEC-01); another campus or tenant is 404 (EXM-SEC-02).
+
+**Part 1 is done when** an admin can set up rules, a layout and an exam with a clash-free published date sheet through the API, and the tests pass (new file first, full backend suite, typecheck and lint, then Playwright once at the end). Commit lines go at the end of the part for you to commit and push yourself.
+
+---
+
+# Part 2 — Frontend: Setup and Planning Screens
+
+**What it gives:** the admin's setup and exam planning screens.
+
+**Build**
+
+1. **Navigation.** New **Exams** group: Overview, Exam Rules, Exams (My Marks, Marks Review, Results and Reports come later). Home gets an "Upcoming exams" card for admins.
+2. **Overview** (`/exams`). Current exam and its next step ("Publish the date sheet", "3 marks sheets waiting"), the readiness list with **Fix** buttons, and **New Exam** / **Copy Last Exam**. No exams yet → a short guided start.
+3. **Exam Rules** (`/exams/rules`). Pick a starter or copy last session. Tabs: **Subjects & Parts** (table per class, "Apply To Other Classes"), **Grades**, **Pass Marks**, **How Exams Add Up**, **Special Cases** (absent, exempt, rounding, grace, supplementary; behind "More Options"). A **Try It** box shows a sample student step by step. **Send For Approval** → the approver sees **Approve** / **Send Back**. "Example: check with your board" until **Checked By** is filled.
+4. **Report Card Layout** (tab under Exam Rules). Pick a layout, tick blocks on or off, school header and signatures, live preview with a sample student, **Approve Layout**.
+5. **Exam planner** (`/exams/:examId`). A step bar: **Details → Students → Date Sheet → Rooms & Duties → Hall Tickets**.
+   - *Students:* per section, who is in / NA / not taking, with reasons; joiners and leavers; attendance flag; **Confirm List**; **Accept Change**.
+   - *Date Sheet:* list by date (and a simple grid by class × date); add or edit a paper; clashes shown in words beside the row ("Riya (8-A) also has Hindi at 10:00"); **Publish Date Sheet** blocked while hard clashes remain.
+   - *Rooms & Duties:* room cards with capacity, **Fill Seats**, pin a seat, invigilators with **Replace**; **Print Room Lists** and **Print Duty List**.
+   - *Hall Tickets:* preview, print a section, **Release Hall Tickets**.
+6. **Wording** in `features/exams/help-copy.tsx`; themed `Combobox`; red stars; `TabIntro` with `need`; `HelpHeading` and InfoTips; Title Case buttons; dead ends point to the fix.
+
+**Tests**
+
+- Frontend (`exams.test.tsx`, helper `renderExams`): weights that don't add up show an error and block approval (EXM-UX-01); Try It explains a blank vs a zero (EXM-UX-02); clashes show in words and block publish (EXM-UX-03); readiness Fix links (EXM-UX-04).
+- Playwright (`e2e/exams.spec.ts`, written now, run at the end of the part): admin picks the 80/20 starter → approver approves → admin creates "Half-Yearly" for Class VIII → confirms students → adds dates → publishes → prints hall tickets.
+
+**Part 2 is done when** the setup and planning story above works in the browser. New test files while building; full frontend suite and Playwright once at the end. Commit lines at the end.
+
+---
+
+# Part 3 — Backend: Exam Day, Marks Entry and Review
+
+**What it gives:** exam-day attendance, the marks sheets with autosave, paste and import, rubric and comment entry, remarks, and the submit → review → approve flow.
+
+**Build**
+
+1. **Exam-Day Register.** The invigilator opens their sitting: roster prefilled, mark Present / Absent / Late / Left early, booklet count, **Submit**. Not submitted = "Pending", never absent. Short incident note (late arrival, illness, malpractice suspected …; private, `sensitive:view`) with no automatic effect. Exam-day presence never changes Module 9 attendance.
+2. **My Marks inbox.** `GET /exams/me/inbox`: the teacher's marks sheets and duties: exam, class, subject, parts, entered / missing counts, due date, state, next action. Returned sheets first, then due soon.
+3. **Marks Sheet.** `GET /exams/mark-sheets/:id`: students (roll, name), parts with max marks, each cell's value, status and version; Absent suggested where the exam-day register says absent (teacher confirms). **Autosave** `PATCH …/cells` with each cell's version: marks as text ("64.5") checked on the server — 0 to max, allowed decimals only, no letters, formulas or negatives; codes AB / EX / LT; blank = not entered. Same cell saved by two people → 409 with the other value; nothing is silently overwritten.
+4. **Paste and import.** `POST …/paste-preview` matches pasted rows by the sheet's row order and shows every match and error before saving; a bad row never shifts marks onto the next student. CSV template with student and sheet ids (and names for reading only); import matches by id, refuses duplicates, stale lists and unsafe cells (`=`, `+`, `-`, `@` at the start); valid rows saved together, bad rows listed.
+5. **Rubric, grade and comment parts.** Grade cells accept only the scale's codes; rubric cells pick a level per criterion; comment cells have a length limit and are saved as plain text. Co-scholastic areas are filled by the class teacher in their own sheet.
+6. **Remarks.** The class teacher's sheet per section: one remark per student for the report card (from a school phrase list or typed), plus an optional private note never shown to parents. Submit like a marks sheet.
+7. **Submit.** `POST …/submit` with an `Idempotency-Key`: every cell has marks or a status (EX needs a reason), list and rules still current, nothing unsaved. Saves a frozen copy and returns a receipt ("Submitted 14:02 · 38 students"). A retry returns the same receipt.
+8. **Review.** `GET /exams/review`: submitted sheets, with what stands out (zeros, absents, exempts, missing reasons, very high or low averages as info only). **Return** the whole sheet or chosen cells with a reason (the teacher may edit only those cells); **Approve** (not the teacher who entered it); **Approve Selected** shows how many will be approved and which are skipped and why. An approved sheet is frozen; changes after that go through a correction (Part 5).
+9. **Hand a sheet to someone else.** Admin reassigns a sheet (reason, audited); the old teacher loses access at once.
+
+**Rules to keep**
+
+- Never fill a cell with 0 or last exam's marks.
+- Autosave is not submit; only approved sheets count in results.
+- A teacher sees only their own sheets; another sheet is 404.
+
+**Tests** (`exams-marks.test.ts`)
+
+- 0 is saved as a mark, blank stays not entered (EXM-MRK-01); 81 on /80 refused (EXM-MRK-02); "=1+1" and "-5" refused (EXM-MRK-03); 3 decimals refused when 2 allowed (EXM-MRK-04).
+- Same-cell conflict returns 409 and the other value (EXM-MRK-05); paste with a bad row shifts nothing (EXM-MRK-06); CSV with duplicate students refused (EXM-MRK-07); stale list refused (EXM-MRK-08).
+- Submit with a blank cell refused (EXM-MRK-09); submit retry gives the same receipt (EXM-MRK-10); EX without a reason refused (EXM-MRK-11).
+- Return chosen cells: teacher can edit only those (EXM-REV-01); approving your own sheet refused (EXM-REV-02); approved sheet cannot be edited (EXM-REV-03).
+- Exam-day register not submitted = pending, not absent (EXM-PLN-08); teacher of another section gets 404 (EXM-SEC-03); reassigned teacher loses access (EXM-SEC-04).
+
+**Part 3 is done when** a teacher can enter, paste, import and submit marks and a reviewer can return and approve them through the API, and the tests pass. New file first; full backend suite, typecheck, lint, then Playwright once at the end. Commit lines at the end.
+
+---
+
+# Part 4 — Frontend: My Marks, Marks Sheet and Review
+
+**What it gives:** the fast teacher screen, the exam-day register and the reviewer's inbox.
+
+**Build**
+
+1. **My Marks** (`/exams/my-marks`). Cards: "Half-Yearly · 8-A · Maths · Written /80, Internal /20 · 30 of 38 entered · due Fri" with **Enter Marks** / **Continue** / **Fix Returned Marks**. Tabs: To Do, Returned, Done. Today's exam duties sit on top with **Open Exam-Day Register**. Teacher home gets a "Marks due" card.
+2. **Marks Sheet** (`/exams/mark-sheets/:id`), desktop:
+   - Sticky header: exam, class, subject, max marks, due date; a progress strip "38 students · 30 done · 6 missing · 2 to check".
+   - Table with roll and name pinned, one column per part, compact cells. Tab / Enter / arrow keys move; typing AB, EX or LT sets the status (shown as words, never colour only); EX asks for a reason.
+   - Filters: Missing, To check, Returned. Search by name or roll.
+   - **Paste From Spreadsheet** opens a preview (rows matched, errors in red with words) before saving. **Download Template** / **Import CSV** use the shared CSV import piece.
+   - A side panel for one student: status, reason, history, exam-day presence.
+   - Saving line: "Saving… / Saved 14:01 / Not saved — check your internet / Someone else changed this cell". **Undo** for unsaved changes only.
+   - Sticky **Submit For Review** (disabled with a reason while cells are blank or unsaved). After submit: a receipt and the next sheet to do.
+3. **Marks Sheet on a phone.** One student at a time: name, big number box (number keyboard), status buttons, **Next Student** / **Previous**, saving line. No wide table squeezed in.
+4. **Rubric and comment entry.** Level buttons per criterion; comment box with a character count; grade picker from the scale.
+5. **Exam-Day Register** (`/exams/sittings/:id/register`). Like the attendance register: everyone shown, big **Present / Absent / Late / Left Early** buttons, booklet count, **Add Note** (incident), **Submit Register**.
+6. **Remarks** (`/exams/remarks/:sheetId`). Class teacher: one row per student, phrase picker plus free text, "Shown on the report card" vs "Private note".
+7. **Marks Review** (`/exams/review`). Inbox grouped by exam and class; a sheet opens read-only with what stands out highlighted in words; tick cells → **Return Selected** (reason), **Return All**, **Approve**; **Approve Selected** with a summary ("12 approved, 2 skipped: still has blanks").
+8. **Plain-language pass** on every new screen (help-copy, stars, `TabIntro`, InfoTips, dead ends that point to the fix).
+
+**Tests**
+
+- Frontend: 0 shows as a mark and blank as missing (EXM-UX-05); 81 on /80 shows an error and is not sent (EXM-UX-06); keyboard moves between cells and AB sets Absent (EXM-UX-07); paste preview shows errors before saving (EXM-UX-08); conflict message shows both values (EXM-UX-09); Submit disabled with a reason while blanks remain (EXM-UX-10); phone view shows one student at a time (EXM-UX-11); review returns chosen cells (EXM-UX-12).
+- Playwright (updates `e2e/exams.spec.ts`; run once at the end): invigilator submits the exam-day register with one absent → teacher enters marks (one 0, one AB, rest typed and pasted) → submits → admin returns one cell → teacher fixes → reviewer approves. Desktop and phone screenshots.
+
+**Part 4 is done when** a teacher can do a 40-student sheet quickly with the keyboard or paste, and the reviewer can return and approve, in the browser. New test files while building; full frontend suite and Playwright once at the end. Commit lines at the end.
+
+---
+
+# Part 5 — Backend: Results, Report Cards, Release, Corrections and Parents
+
+**What it gives:** the result engine, explanations, approval, grace marks, report cards, release, corrections, supplementary exams, the parent's results and queries, the promotion link and reports.
+
+**Build**
+
+1. **Result readiness.** `GET /exams/:id/results/readiness` per class and section: sheets expected vs approved, students with missing marks, "List changed", remarks missing, layout approved, attendance numbers available. Grouped **Needs Attention** rows (Missing marks, Sheet not approved, List changed, Rules problem, Result out of date, Release on hold) with who should fix it and a link.
+2. **Calculate.** `POST /exams/:id/results/calculate { sectionIds }`: uses only approved sheets, the pinned rules and the chosen supplementary attempts. Per student: parts → subject total → pass checks (part and subject) → grade → exam total → outcome; for the year, exams are added up with the rules' weights. Blank required part → **Incomplete** (never a made-up %); Absent follows the rules; Exempt shrinks the total and says so; all parts exempt → no percentage. Every number stores how it was made. Same inputs → same result (input hash, no duplicate run).
+3. **Explain.** `GET /exams/results/:resultId/explain?subjectId=`: each part's mark, max, share, total, pass checks, grade band used, rounding, rules version and the sheets it came from.
+4. **Approve results.** `POST /exams/result-runs/:id/approve` by someone with `result:approve` who did not calculate it. If a mark, the rules or the student list changes afterwards, the run becomes **out of date** and cannot be released.
+5. **Grace marks.** Only if the rules allow: propose students, subjects, amount and reason; refused over the cap; approved by someone else; the raw mark never changes; the result shows "64 + 2 grace".
+6. **Report cards.** `POST /exams/result-runs/:id/report-cards`: builds a frozen copy per student from the approved result, the approved layout, remarks, co-scholastic levels and attendance from Module 9 for the exam's dates (labelled "18 of 20 days", or left out with a note if incomplete — never invented). Stores a content hash and a version; HTML view and PDF from the same copy. A failure for one student is listed and can be retried; it does not create half a batch.
+7. **Release.** `POST /exams/:id/releases/preview` (classes, sections or students → counts, blockers, students on hold) then `POST /exams/:id/releases` with an `Idempotency-Key`: in one transaction, sets each student's current report card, audits and writes one outbox event. A retry is the same release. **Hold** a student (private reason) → the parent sees "Results not yet released". The exam is "Released" only when every student is released or held.
+8. **Corrections.** `POST /exams/corrections` (student, subject, part, new value, reason) on an approved or released mark → **impact preview** (which totals, grades, outcome, report card and promotion suggestion change) → approved by someone else → new mark revision (old kept) → those students recalculated → new report card version → released again. The old card stays current until the new one is released; the parent sees "Updated on 14 Dec".
+9. **Supplementary exam.** Create one from a released exam for chosen students and subjects (linked to the original, own date and marks sheet). The rules' choice (better / new / replace failed part, with cap) picks which attempt counts; both attempts stay and the result explains the choice.
+10. **Parents.** `GET /exams/parents/me/children/:studentId/exams` (published date sheets, released hall tickets, released report cards with "current" and "updated" markers), `…/report-cards/:id` (HTML data) and `…/pdf` (checks the guardian link on every request; `private, no-store`). Nothing unreleased, no private notes, no other student. **Result Query**: `POST …/queries { reportCardId, subject, category, message }` → office `GET /exams/queries`, decide **No Change** (reason) or **Raise Correction**; states Open → Under review → Decided → Closed.
+11. **Promotion link.** `examService.getAnnualOutcome(ctx, studentId, sessionId)`; Module 4's promotion plan adds review reasons `EXAM_NOT_MET` and `EXAM_INCOMPLETE`. A correction after promotion raises a review row in Module 4; it never undoes a move.
+12. **Reports.** `GET /exams/reports/:type?…&format=json|csv`: **Marks progress** (sheets by state and teacher), **Marks register** (approved or labelled "Draft"), **Tabulation sheet** (students × subjects with totals and outcome), **Result analysis** (pass / not met / incomplete counts with the number of students behind each, grade spread; "No results yet" instead of 0%). CSV needs `report:export`, is audited and protected against spreadsheet formulas.
+13. **Seed.** Clean seed adds a past "Unit Test 1" for 8-A, fully approved and released, so `parent@` sees a report card. Nothing waiting, no alerts.
+
+**Rules to keep**
+
+- Results come only from approved sheets; a preview is never a result.
+- No result is released while a blocking row remains; out-of-date approvals block release.
+- A released report card is never edited; only a newer version replaces it.
+
+**Tests** (`exams-calc.test.ts` for the golden sums, `exams-results.test.ts` for the rest)
+
+- Golden sums from the PRD (EXM-CALC-01 to 10): 64/80 + 18/20 = 82/100 = 82%; 18/25 weighted 20 + 68/80 weighted 80 = 82.4; Term 1 80% × 40 + Term 2 90% × 60 = 86%; 0/20 + 50/80 = 50/100; 50/80 + blank = Incomplete; 50/80 + Exempt 20 = 62.5% of 80; Absent counted as zero = 50/100 with the reason; theory 30/70 under a 35 pass mark = Not met despite 60/100; 79.995 shows 80.00 but the grade stays below 80; all exempt = no percentage.
+- Grade-only subject gives no percentage (EXM-CALC-11); same inputs give the same run (EXM-CALC-12).
+- Approving your own run refused (EXM-REL-01); a mark change after approval blocks release (EXM-REL-02); release retry makes no second release (EXM-REL-03); a held student shows "not yet released" (EXM-REL-04).
+- Grace over the cap refused, raw mark unchanged (EXM-COR-01); correction keeps the old card until the new one is released (EXM-COR-02); approving your own correction refused (EXM-COR-03); supplementary keeps both attempts and uses the rule (EXM-COR-04).
+- Parent: another child 404, unreleased card 404, PDF re-checks the guardian link (EXM-PAR-01 to 03); query raises a correction without changing marks (EXM-PAR-04); unpaid fees change nothing (EXM-SEC-05); another tenant 404 (EXM-SEC-06).
+- Module 4 promotion shows the exam review reason and moves nobody by itself (EXM-PRO-01).
+
+**Part 5 is done when** an exam can go from approved marks to released report cards, with a correction and a supplementary exam, through the API, and every golden sum passes. New files first; full backend suite, typecheck, lint, then Playwright once at the end. Commit lines at the end.
+
+---
+
+# Part 6 — Frontend: Results, Report Cards, Parents and Reports
+
+**What it gives:** the admin's results screen, report card release, corrections, the parent's Exams tab and the reports.
+
+**Build**
+
+1. **Results** (`/exams/:examId/results`). A step bar **Marks → Check → Approve → Release** with exact counts. The main button changes with the state: **Fix Problems** → **Calculate Results** → **Approve Results** → **Release Report Cards**. **Needs Attention** list with a side panel and the fix; the list keeps its filters in the URL.
+2. **Result table.** Students down, subjects across: total, grade, outcome in words ("Incomplete — Maths written missing", not just a colour). Click a cell → **How was this worked out?** panel (each step from Explain). Filters: Not met, Incomplete, Changed since last run.
+3. **Grace Marks.** From the result table: pick students and subjects, amount, reason, cap shown; **Send For Approval**; approver sees old → new.
+4. **Report cards.** Preview any student's card (HTML), **Print**, **Download PDF**; failed cards listed with **Try Again**.
+5. **Release.** Choose classes, sections or students → summary ("112 ready, 2 on hold, 0 blocked") → **Release Now**. **Hold** a student with a private reason.
+6. **Corrections** (`/exams/corrections`). **Request Correction** from a result cell (new value, reason) → impact preview in words ("Total 78 → 80, grade B1 → A2, report card will be updated") → approver **Approve** / **Reject** → **Recalculate And Release Update**. Supplementary exams: **Create Supplementary Exam** from Results for the chosen students.
+7. **Parent → Exams** (`/parent/exams?child=`). Child switcher; upcoming date sheet ("Changed on 3 Dec" when updated); **Hall Ticket** when released; **Results**: latest report card as a readable page (subjects, grades, attendance, remarks, outcome only if the layout shows it), **Download Report Card**, older cards marked "Replaced by a newer version"; "Results not yet released" when nothing is out; **Ask About This Result** (subject, what is wrong, short message) and my questions with their answers.
+8. **Query inbox** (`/exams/queries`). Office: open questions, the report card beside it, **No Change** (reason sent to the parent) or **Raise Correction**.
+9. **Reports** (`/exams/reports`). The four reports with filters, "Draft" and "No results yet" labels, **Download CSV** only with `report:export`.
+10. **Promotion.** Module 4's promotion screen shows the exam reason with a link to the student's result.
+11. **Plain-language pass** on every new screen; no colour-only status; parents never see codes like NOT_MET.
+
+**Tests**
+
+- Frontend: main button follows the state (EXM-UX-13); explain panel shows each step (EXM-UX-14); release summary counts and holds (EXM-UX-15); correction impact preview (EXM-UX-16); parent sees "not yet released", a sibling switch shows only that child, and an updated card says so (EXM-PAR-05 to 07); query form (EXM-PAR-08); CSV button hidden without permission (EXM-SEC-07).
+- Playwright (updates `e2e/exams.spec.ts`; run once at the end): approved marks → calculate → approver approves → release 8-A → parent sees the report card and downloads it → parent asks about Maths → office raises a correction → approver approves → update released → parent sees "Updated on …". Desktop and phone screenshots.
+
+**Part 6 is done when** the whole story above works for an admin, an approver, a teacher and a parent, with no confusing dead ends. New test files while building; full frontend suite and the full Playwright suite once at the end. Commit lines at the end.
+
+---
+
+## Assumptions still open
+
+1. One school per tenant; one set of Exam Rules per campus per session.
+2. Marks are entered by the section's subject teacher from Module 3; remarks and co-scholastic by the class teacher.
+3. `approver@` (from Module 7's seed) is the second person for approvals in the seed and tests.
+4. Messages are only queued as events; sending belongs to a later Communication module.
+5. Starter rules, pass marks and grade bands are examples only; the school checks them with its board.
+6. Report card PDFs use a standard English font for now; Hindi and other scripts come later.
+
+---
+
+## Routes and screens
+
+New parts add their routes and screens to this section.
+
+### Exam Rules, exams and the date sheet (Part 1, backend)
+
+Code: `backend/src/modules/exams/` (`models`, `context`, `calc` exact maths, `rules.check`, `starters`, `rules.service`, `layout.service`, `plan`, `exam.service`, `candidates.service`, `clash`, `datesheet.service`, `seating.service`, `hallticket.service`, `readiness.service`, `access.service`, `register`, `examService`, `exams.seed`, `exams.routes`), contracts in `shared/exams.ts` and `shared/schemas/exams.ts`. Tests: `tests/exams-setup.test.ts` (21). The school builder is `examSchool()` in `tests/helpers.ts`.
+
+Reads use `exam:view` (Teachers have it); rules and layouts need `exam:setup`; approving needs `exam:setup` or `exam:result:approve` and is never done by the person who edited (`SELF_APPROVAL_BLOCKED`); exams, lists, papers, seats, duties and hall tickets need `exam:plan`. Another campus or school is 404.
+
+| Area | Routes | What it does |
+|---|---|---|
+| Job bundles | `GET /exams/access`, `GET/PUT /exams/access/:userId { bundles, locationIds? }` (`user:view` / `user:manage`) | **Exam Office** (`exam:view`, `exam:plan`, `exam:report:view`) and **Exam Approver** (`exam:view`, `exam:marks:review`, `exam:result:approve`, `exam:report:view`) for Staff and Faculty logins. `locationIds` only narrows the campuses the person works at. |
+| Readiness | `GET /exams/readiness?locationId&academicSessionId`, `GET /exams/:id/readiness` | Items with `ok`, BLOCKER or WARNING, a plain message and a fix link: rules in use, rule problems, "Checked by" filled, every class subject in the rules, an approved layout, a second approver; for an exam: lists confirmed, list changes, papers with dates and rooms, clashes, date sheet published, subject teachers, seats, duties, hall tickets. |
+| Exam Rules | `GET /exams/rules?locationId&academicSessionId` (in use, working draft, versions, last session to copy), `POST /exams/rules { from: STARTER\|COPY\|BLANK, starter?, classOfferingIds?, copyFromRulesId? }`, `GET/PUT/DELETE /exams/rules/:id`, `POST …/:id/classes` (apply a starter to more classes), `/submit`, `/approve`, `/send-back { note }`, `/activate`, `/simulate` (Try It) | One working draft per campus and session. Starters: 80/20 (Written + Internal), Theory/Practical 70/30, Grades only, all labelled "Example: check with your board" until Checked by is filled. A draft saves with problems listed; Send For Approval and Approve refuse errors (`EXAM_RULES_INVALID`, with `details.problems`). Approve gives a version number; Activate puts it in use and retires the one before. Copy maps classes by their master class and never brings exams, lists or marks. |
+| Report card layouts | `GET /exams/layouts?…`, `POST /exams/layouts { starter }`, `PUT /exams/layouts/:id`, `POST …/:id/approve`, `POST …/:id/new-version`, `GET …/:id/preview` | Marks report, Grades only, Progress card. Show/hide blocks, title, signatures, footer. Only a draft changes; approving retires the older approved version of the same layout. |
+| Exams | `GET /exams?locationId&academicSessionId&includeCancelled`, `POST /exams`, `GET/PATCH /exams/:id`, `POST …/:id/papers` (generate again), `POST …/:id/cancel { reason }` | Needs rules in use (`NO_ACTIVE_EXAM_RULES`) and pins their version. Papers are made at once: one per class × subject × part that needs a sitting (60 minutes for unit tests and classwork, 180 otherwise). DRAFT → PLANNED on the first publish; later states come in Parts 3 and 5. |
+| Student Lists | `GET /exams/:id/students?sectionId`, `POST …/students/confirm { sectionId, rosterHash }`, `POST …/students/accept-changes { sectionId, rosterHash }`, `PATCH …/students/:studentId { notTaking, notTakingReason, extraTimeMinutes, extraTimeNote }` | Each student's subjects from their own choices (not taken = NA), who joined or left during the exam, the attendance flag (review only). Confirm freezes the list you saw (`EXAM_LIST_CHANGED` otherwise); a later change shows as LIST_CHANGED until accepted. The extra-time note needs `exam:sensitive:view` to write or see. |
+| Date sheet | `GET /exams/:id/date-sheet`, `PATCH …/papers/:sittingId { version, date, startTime, durationMinutes, roomIds }`, `DELETE …/papers/:sittingId` (papers no longer in the exam), `POST …/date-sheet/publish { note? }`, `GET …/date-sheet/versions` | Hard clashes (no date or room, outside the exam dates, a student in two papers at once, a room used twice, over its seats or not available, an invigilator in two places; extra time counted) stop Publish (`DATE_SHEET_CLASHES`). Warnings: more than two papers a day for a class, not a school day, a room without a seat count. Each publish is a version; nothing changed = no new version. |
+| Seats and duties | `GET /exams/:id/slots?date&startTime`, `POST …/seats/fill { date, startTime, mixClasses }`, `POST …/seats/pin`, `POST …/seats/:seatId/unpin`, `POST …/duties`, `POST …/duties/:dutyId/replace { employeeId, reason }`, `DELETE …/duties/:dutyId` | A slot is the papers that start together. Fill seats room by room by roll number (pinned seats stay); needs confirmed lists. A teacher works at the campus and is never in two places (`EXAM_DUTY_CLASH`). |
+| Hall tickets | `GET /exams/:id/hall-tickets?sectionId`, `POST …/hall-tickets/release` | Printable data from the published date sheet only (`DATE_SHEET_NOT_PUBLISHED`), with rooms and seats. Release sends an event; parents see them from Part 5. |
+| Demo data | `npm run seed` (clean) | approver@ is the Exam Approver. Rules for Classes VI–VIII (80/20, checked by the Principal, approved by approver@, in use), the Marks report layout approved, and Unit Test 2 (Class VIII Maths, a school day a week or more ahead, 09:00, the three Home Classrooms) with lists confirmed, the date sheet published, seats filled, Priya, Harpreet and Rajiv on duty and hall tickets released; both readiness lists are green. The test/e2e seed only gives approver@ the bundle. |
+
+Differences from the plan: Part 1 makes only the Part 1 collections (marks, results, report cards and releases come with Parts 3 and 5). Rules go Draft → Waiting for approval → Approved → In use (Activate is its own step, so approving and switching over can happen on different days).

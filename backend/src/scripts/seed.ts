@@ -31,6 +31,8 @@ import { seedSpacesDemo } from '../modules/spaces/spaces.seed';
 import { seedTimetableDemo } from '../modules/timetable/timetable.seed';
 import { seedAttendanceDemo } from '../modules/attendance/attendance.seed';
 import * as attendanceModels from '../modules/attendance/models';
+import { seedExamsDemo } from '../modules/exams/exams.seed';
+import { EXAM_MODELS } from '../modules/exams/models';
 import { Building, Floor, OutboxEvent, PhysicalSpace, SpaceAvailabilityBlock, SpaceChangeLog, SpaceImport, SpaceImportRow, SpaceType } from '../modules/spaces/space.models';
 import { seedStudentsDemo } from '../modules/students/students.seed';
 import { seedStudentLifecycleDemo } from '../modules/students/students.lifecycle.seed';
@@ -260,6 +262,8 @@ async function wipeTenant(tenantId: string) {
     attendanceModels.Reminder.deleteMany({ tenantId }),
     attendanceModels.AttendanceAlert.deleteMany({ tenantId }),
     attendanceModels.Dispute.deleteMany({ tenantId }),
+    // Exams (Module 10)
+    ...Object.values(EXAM_MODELS).map((m) => m.collection.deleteMany({ tenantId })),
     OutboxEvent.deleteMany({ tenantId }),
     AccountToken.deleteMany({ tenantId }),
     DevOutbox.deleteMany({ tenantId }),
@@ -330,10 +334,14 @@ export async function seedDemo({ quiet = false, clean = false }: { quiet?: boole
           log(`    📅 Timetable: Class VIII (${timetable.sections} sections, ${timetable.periodsPerSection} periods a week each) built by Smart Draft and published from today, with nothing left to fix; the rest of the school is not on the timetable yet`);
           const attendance = await seedAttendanceDemo(ctx, { mohaliId: byCode('MOH'), userIdsByEmail });
           log(`    ✅ Attendance: Daily rules at Mohali, ${attendance.registers} roll calls over ${attendance.days} school days (today included, ${attendance.absences} absences), one correction from Priya and one leave request from parent@ waiting for the admin`);
+          const exams = await seedExamsDemo(ctx, { mohaliId: byCode('MOH'), userIdsByEmail }, { clean });
+          log(`    📝 Exams: rules for Classes VI–VIII (80/20 starter, approved by approver@ and in use), the Marks report card layout, and Unit Test 2 (Class VIII Mathematics, ${exams!.date}) with ${exams!.students} students seated, invigilators on duty and hall tickets out`);
         } else {
           log(`    💰 Finance: standard chart, FY 2026-27, State Bank ••••1234, Class VIII plan for ${finance.students} students, a sibling concession, a late-fee rule; accounts@ is the Accountant, approver@ the Approver`);
           log(`    🏫 Mohali campus: Main Academic Block with ${campus.rooms} rooms and spaces (a small room, a large room, one with no seat count)`);
           log('    👪 Parent portal: parent@greenfield.demo has two children; one pending invitation; one removed access; one student leaving; one Transfer Certificate waiting for dues');
+          await seedExamsDemo(ctx, { mohaliId: byCode('MOH'), userIdsByEmail }, { clean });
+          log('    📝 Exams: approver@ is the Exam Approver; no Exam Rules yet');
         }
       }
     }

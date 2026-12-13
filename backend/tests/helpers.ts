@@ -958,3 +958,80 @@ export async function takeAttendance(t: AttendanceSchool, options: { agent?: Age
   expect(res.status, JSON.stringify(res.body)).toBe(200);
   return (res.body.data as import('@shared').SubmitResultDTO).register;
 }
+
+// ───────────────────────────────────────────────────────────── exams (Module 10)
+
+/** The content part of an Exam Rules answer, ready to send back with `PUT /exams/rules/:id`. */
+export function rulesContentOf(r: import('@shared').ExamRulesDTO): import('@shared').ExamRulesContent {
+  const { classes, gradeScales, levelScales, absentRule, roundingRule, displayDecimals, markDecimals, grace, supplementary, checkedBy, checkedOn } = r;
+  return structuredClone({ classes, gradeScales, levelScales, absentRule, roundingRule, displayDecimals, markDecimals, grace, supplementary, checkedBy, checkedOn });
+}
+
+/**
+ * `scheduleSchool()` open every day, ready for exams at Mohali (Rooms 101-103 are the Home Classrooms of 8-A to 8-C, 40 seats each):
+ *   - Hindi and English are electives of Class VIII next to Maths and Science; `subjectIds` gives each subject by code
+ *   - `studentsA` (three) and `studentsB` (two) are placed since the session began. The first student of 8-A takes Hindi and English,
+ *     the second takes Hindi only; the rest take no elective
+ *   - `approver` is a Staff login with the Exam Approver bundle; `ex` sends to `/exams…` and returns the raw response
+ *   - `activeRules()` makes Class VIII rules from a starter (School Admin), approves them as `approver` and puts them in use
+ *   - `newExam()` creates "Unit Test 1" for Class VIII over five days from a week today; `confirmLists()` confirms 8-A and 8-B
+ *   - `placePaper()` gives a paper its date, time and rooms
+ */
+export async function examSchool() {
+  const t = await scheduleSchool({ operatingDays: ALL_WEEKDAYS });
+  const start = '2026-04-01';
+  const { Subject } = await import('../src/modules/academic/subject.model');
+  const subjectIds = Object.fromEntries((await Subject.find({ tenantId: t.tenantId }).select('subjectCode').lean<{ _id: string; subjectCode: string }[]>()).map((s) => [s.subjectCode, s._id])) as Record<'ENG' | 'HIN' | 'MATH' | 'SCI', string>;
+  const electives = (await t.agent.post(`${API}/class-offerings/${t.classOfferingId}/subjects`).send({ subjectIds: [subjectIds.HIN, subjectIds.ENG], offeringType: 'ELECTIVE' }).expect(201)).body.data as SubjectOfferingDTO[];
+  const offeringOf = (code: string) => electives.find((o) => o.subjectCode === code)!.subjectOfferingId;
+  const add = async (section: 'A' | 'B') => addStudent(t, { sectionId: t.sections[section], admissionDate: start });
+  const madeA = [await add('A'), await add('A'), await add('A')];
+  const madeB = [await add('B'), await add('B')];
+  const choose = async (made: CreateStudentResultDTO, codes: string[]) => {
+    const res = await t.agent.post(`${API}/student-enrollments/${made.enrollment!.enrollmentId}/subjects`).send({ subjectOfferingIds: codes.map(offeringOf) });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+  };
+  await choose(madeA[0]!, ['HIN', 'ENG']);
+  await choose(madeA[1]!, ['HIN']);
+  const studentsA = madeA.map((m) => m.student.studentId as string);
+  const studentsB = madeB.map((m) => m.student.studentId as string);
+
+  const approverEmployee = await addActiveEmployee(t);
+  const approver = await loginAs(t, 'STAFF', approverEmployee);
+  t.unwrap(await t.agent.put(`${API}/exams/access/${approver.userId}`).send({ bundles: ['EXAM_APPROVER'] }));
+
+  const ex = (method: 'get' | 'post' | 'put' | 'patch' | 'delete', path: string, body: unknown = {}, agent: Agent = t.agent) => (method === 'get' ? agent.get(`${API}/exams${path}`) : agent[method](`${API}/exams${path}`).send(body as object));
+  const scope = { locationId: t.moh.locationId, academicSessionId: t.sessionId };
+  type Rules = import('@shared').ExamRulesDTO;
+  type Exam = import('@shared').ExamDTO;
+
+  /** A Class VIII draft from a starter. */
+  const draftRules = async (starter = 'MARKS_INTERNAL_80_20', classOfferingIds = [t.classOfferingId], over = scope) => t.unwrap<Rules>(await ex('post', '/rules', { ...over, from: 'STARTER', starter, classOfferingIds }), 201);
+  /** Sends a draft for approval, approves it as `approver` and puts it in use. */
+  const approveRules = async (rules: Rules) => {
+    const sent = t.unwrap<Rules>(await ex('post', `/rules/${rules.rulesId}/submit`, { revision: rules.revision }));
+    const approved = t.unwrap<Rules>(await ex('post', `/rules/${rules.rulesId}/approve`, { revision: sent.revision }, approver.agent));
+    return t.unwrap<Rules>(await ex('post', `/rules/${rules.rulesId}/activate`, { revision: approved.revision }));
+  };
+  const activeRules = async (starter = 'MARKS_INTERNAL_80_20') => approveRules(await draftRules(starter));
+
+  const examStart = plusDays(today(), 7);
+  const examBody = (over: Record<string, unknown> = {}) => ({ ...scope, name: 'Unit Test 1', type: 'UNIT_TEST', classOfferingIds: [t.classOfferingId], startDate: examStart, endDate: plusDays(examStart, 4), marksDueDate: plusDays(examStart, 10), ...over });
+  const newExam = async (over: Record<string, unknown> = {}) => t.unwrap<Exam>(await ex('post', '', examBody(over)), 201);
+  const studentList = async (examId: string, section: 'A' | 'B' | 'C') => t.unwrap<import('@shared').ExamStudentListDTO>(await ex('get', `/${examId}/students?sectionId=${t.sections[section]}`));
+  const confirmLists = async (examId: string, sections: ('A' | 'B' | 'C')[] = ['A', 'B', 'C']) => {
+    for (const section of sections) {
+      const list = await studentList(examId, section);
+      t.unwrap(await ex('post', `/${examId}/students/confirm`, { sectionId: t.sections[section], rosterHash: list.rosterHash }));
+    }
+  };
+  const dateSheet = async (examId: string) => t.unwrap<import('@shared').ExamDateSheetDTO>(await ex('get', `/${examId}/date-sheet`));
+  /** The paper of a subject (by code) in the date sheet. */
+  const paperOf = (sheet: import('@shared').ExamDateSheetDTO, code: 'ENG' | 'HIN' | 'MATH' | 'SCI', partKey = 'W') => sheet.sittings.find((s) => s.subjectId === subjectIds[code] && s.partKey === partKey)!;
+  const placePaper = async (examId: string, code: 'ENG' | 'HIN' | 'MATH' | 'SCI', date: string, startTime: string, roomIds: string[], over: Record<string, unknown> = {}) => {
+    const paper = paperOf(await dateSheet(examId), code);
+    return t.unwrap<import('@shared').ExamDateSheetDTO>(await ex('patch', `/${examId}/papers/${paper.sittingId}`, { version: paper.version, date, startTime, roomIds, ...over }));
+  };
+  return { ...t, start, subjectIds, offeringOf, studentsA, studentsB, approver, approverEmployee, ex, scope, draftRules, approveRules, activeRules, examStart, examBody, newExam, studentList, confirmLists, dateSheet, paperOf, placePaper };
+}
+export type ExamSchool = Awaited<ReturnType<typeof examSchool>>;

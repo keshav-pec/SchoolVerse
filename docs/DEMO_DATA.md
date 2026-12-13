@@ -55,6 +55,10 @@ Seed: `npm run seed` builds Class VIII at Mohali (Maths 6, Science 5, Social Stu
 
 Seed: `npm run seed` publishes Daily attendance rules at Mohali from three weeks back and submits the roll call of every Mohali section with students on every school day since, today included, so nothing is Missing. A few students were away now and then (one per section a day at most, nobody twice), so no one is near the 75% line and no day looks unusual. Past absences make no parent alert, and today everyone is present. Two things wait for the admin under **Needs Attention**: Priya's request to change one 8-A mark from Absent to Present, and Simran's (parent@) leave request for Arjun for the next two school days. The test and e2e seed (`seedDemo()` without `clean`) has no attendance, because the specs publish their own rules.
 
+## Exams (Module 10)
+
+Seed: `npm run seed` gives `approver@greenfield.demo` the **Exam Approver** bundle, puts Exam Rules for Classes VI–VIII at Mohali in use (the 80/20 starter, Checked by the Principal, approved by approver@) and approves the **Marks report** card layout. **Unit Test 2** (Class VIII, Mathematics) is on the first school day a week or more from today, 09:00 to 10:00 in the three VIII Home Classrooms: the student lists are confirmed, the date sheet is published (version 1), every student has a seat, Priya, Harpreet and Rajiv are on duty, and hall tickets are released. Both exam readiness lists are green. The test and e2e seed only gives approver@ the bundle; the specs make their own rules and exams.
+
 ## Finance (Module 7)
 
 **Seed data (demo).** Greenfield has the standard chart, FY 2026-27, a State Bank account (••••1234), fee types, the **Class VIII plan** (published, assigned to the Class 8 students), a sibling concession, October billed and November checked but not issued. Deliberate exceptions: one Class 8 student with no plan, one with two matching plans, and a Sports Fee with no tax code. `accounts@greenfield.demo` (Accountant + Fee Manager + Cashier) and `approver@greenfield.demo` (Approver) sign in with the demo password. `parent@greenfield.demo` (Simran) sees Riya and Arjun under Fees.

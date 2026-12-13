@@ -40,4 +40,14 @@ export const attendanceService = {
     const { studentStatsFor } = await import('./stats.service');
     return studentStatsFor(ctx, studentId, options);
   },
+
+  /** The same numbers for many students of one campus and session at once (Exams shows them on a student list). Evidence only. */
+  async getStatsForStudents(ctx: ServiceContext, input: { locationId: string; academicSessionId: string; studentIds: string[]; from?: string; to?: string }): Promise<Map<string, AttendanceStatsDTO>> {
+    if (input.studentIds.length === 0) return new Map();
+    const [{ campusCalendar }, { statsForStudents }, { clockOf }] = await Promise.all([import('./expected'), import('./stats.service'), import('./context')]);
+    const cal = await campusCalendar(ctx, input.locationId, input.academicSessionId);
+    const { today } = await clockOf(ctx);
+    const rows = await statsForStudents(ctx, cal, input.studentIds, input.from ?? cal.session.startDate, input.to ?? today, today);
+    return new Map([...rows].map(([id, row]) => [id, row.stats]));
+  },
 };

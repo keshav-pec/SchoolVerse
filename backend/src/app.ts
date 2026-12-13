@@ -12,6 +12,7 @@ import { PUBLIC_UPLOAD_PREFIX, legacyDiskStorage, storage } from './core/storage
 import { createDocsRouter } from './docs/swagger';
 import { registerAcademicLocationDependency } from './modules/academic/register';
 import { registerAttendanceDependencies } from './modules/attendance/register';
+import { registerExamDependencies } from './modules/exams/register';
 import { registerFinanceDependencies } from './modules/finance/register';
 import { registerSimulatedDependencies } from './modules/dependencies/simulated-references';
 import { registerStaffDependencies } from './modules/staff/register';
@@ -33,6 +34,7 @@ export function createApp() {
   registerFinanceDependencies();
   registerTimetableDependencies();
   registerAttendanceDependencies();
+  registerExamDependencies();
 
   app.disable('x-powered-by');
   if (isProd) app.set('trust proxy', 1);

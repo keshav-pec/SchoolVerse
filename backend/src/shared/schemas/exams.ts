@@ -1,0 +1,237 @@
+import { z } from 'zod';
+import {
+  EXAM_ABSENT_RULES,
+  EXAM_BUNDLES,
+  EXAM_LAYOUT_BLOCKS,
+  EXAM_LAYOUT_STARTERS,
+  EXAM_PART_KINDS,
+  EXAM_ROUNDING_RULES,
+  EXAM_STARTERS,
+  EXAM_SUPPLEMENTARY_RULES,
+  EXAM_TYPES,
+  EXAM_WEIGHTINGS,
+} from '../exams';
+import { clockToMinutes } from '../timetable';
+import { uuidSchema } from './common';
+import { requiredDateSchema, requiredText } from './fields';
+
+/** Module 10, Part 1 — request bodies and queries. Every body is `.strict()`. Shape only: the rule checks live on the server. */
+
+const twoDecimals = (v: number) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
+const amount = (label: string, min: number, max: number) =>
+  z
+    .number({ message: `${label} must be a number.` })
+    .min(min, { message: `${label} must be at least ${min}.` })
+    .max(max, { message: `${label} must be at most ${max}.` })
+    .refine(twoDecimals, { message: `${label} can have at most 2 decimals.` });
+const int = (min: number, max: number, label: string) => z.number({ message: `${label} must be a whole number.` }).int({ message: `${label} must be a whole number.` }).min(min, { message: `${label} must be at least ${min}.` }).max(max, { message: `${label} must be at most ${max}.` });
+const key = z.string({ message: 'Enter a short code.' }).trim().regex(/^[A-Za-z0-9_-]{1,16}$/, { message: 'Use up to 16 letters, numbers, - or _.' });
+const label = (name: string, max = 60) => requiredText(name, max);
+const revision = int(1, 1_000_000, 'Revision');
+const clock = z
+  .string({ message: 'Enter a time like 09:30.' })
+  .trim()
+  .refine((v) => clockToMinutes(v) !== null, { message: 'Enter a time like 09:30.' });
+
+export const examScopeQuerySchema = z.object({ locationId: uuidSchema, academicSessionId: uuidSchema });
+export type ExamScopeQuery = z.output<typeof examScopeQuerySchema>;
+
+export const examAccessSchema = z.object({ bundles: z.array(z.enum(EXAM_BUNDLES)).max(EXAM_BUNDLES.length), locationIds: z.array(uuidSchema).max(50).nullable().optional() }).strict();
+export type ExamAccessData = z.output<typeof examAccessSchema>;
+
+// ───────────────────────────────────────────────────────────── rules
+
+const partSchema = z
+  .object({
+    key,
+    name: label('Part name', 40),
+    kind: z.enum(EXAM_PART_KINDS, { message: 'Choose what this part holds.' }),
+    maxMarks: amount('Max marks', 0.01, 1000).nullable(),
+    weight: amount('Weight', 0, 100).nullable(),
+    countsInTotal: z.boolean(),
+    passMarks: amount('Pass mark', 0, 1000).nullable(),
+    needsSitting: z.boolean(),
+    levelScaleKey: key.nullable(),
+    criteria: z.array(label('Point', 60)).max(12),
+    maxLength: int(20, 2000, 'Comment length').nullable(),
+  })
+  .strict();
+
+const subjectSchema = z
+  .object({
+    subjectId: uuidSchema,
+    weighting: z.enum(EXAM_WEIGHTINGS),
+    passPercent: amount('Pass mark', 0, 100).nullable(),
+    inTotal: z.boolean(),
+    parts: z.array(partSchema).max(8),
+  })
+  .strict();
+
+const classRulesSchema = z
+  .object({
+    key,
+    classOfferingIds: z.array(uuidSchema).max(20),
+    gradeScaleKey: key.nullable(),
+    subjects: z.array(subjectSchema).max(40),
+    combine: z.array(z.object({ key, label: label('Name', 40), weight: amount('Weight', 0, 100) }).strict()).max(8),
+    coScholastic: z.object({ levelScaleKey: key.nullable(), areas: z.array(z.object({ key, name: label('Area', 60) }).strict()).max(20) }).strict(),
+  })
+  .strict();
+
+export const examRulesContentSchema = z
+  .object({
+    classes: z.array(classRulesSchema).max(20),
+    gradeScales: z.array(z.object({ key, name: label('Scale name'), bands: z.array(z.object({ code: z.string().trim().min(1, { message: 'Enter a grade.' }).max(6, { message: 'Keep the grade under 7 characters.' }), label: z.string().trim().max(40), from: amount('From', 0, 100), to: amount('Up to', 0, 100) }).strict()).min(1, { message: 'Add at least one grade.' }).max(20) }).strict()).max(6),
+    levelScales: z.array(z.object({ key, name: label('Scale name'), levels: z.array(z.object({ code: z.string().trim().min(1, { message: 'Enter a level.' }).max(6), label: label('Level name', 40) }).strict()).min(1, { message: 'Add at least one level.' }).max(10) }).strict()).max(6),
+    absentRule: z.enum(EXAM_ABSENT_RULES),
+    roundingRule: z.enum(EXAM_ROUNDING_RULES),
+    displayDecimals: int(0, 2, 'Decimals shown'),
+    markDecimals: int(0, 2, 'Decimals in marks'),
+    grace: z.object({ allowed: z.boolean(), capPerSubject: amount('Grace cap', 0, 100).nullable() }).strict(),
+    supplementary: z.object({ rule: z.enum(EXAM_SUPPLEMENTARY_RULES), capPercent: amount('Cap', 0, 100).nullable() }).strict(),
+    checkedBy: z.string().trim().max(80).nullable(),
+    checkedOn: requiredDateSchema.nullable(),
+  })
+  .strict();
+export type ExamRulesContentData = z.output<typeof examRulesContentSchema>;
+
+export const createExamRulesSchema = z
+  .object({
+    locationId: uuidSchema,
+    academicSessionId: uuidSchema,
+    /** STARTER builds one class group from a starter; COPY copies another version (this session's or the last one's); BLANK starts empty. */
+    from: z.enum(['STARTER', 'COPY', 'BLANK']),
+    starter: z.enum(EXAM_STARTERS).optional(),
+    classOfferingIds: z.array(uuidSchema).max(20).optional(),
+    copyFromRulesId: uuidSchema.optional(),
+  })
+  .strict()
+  .refine((b) => b.from !== 'STARTER' || (b.starter && b.classOfferingIds?.length), { message: 'Choose a starter and at least one class.', path: ['starter'] })
+  .refine((b) => b.from !== 'COPY' || b.copyFromRulesId, { message: 'Choose the rules to copy.', path: ['copyFromRulesId'] });
+export type CreateExamRulesData = z.output<typeof createExamRulesSchema>;
+
+export const saveExamRulesSchema = z.object({ revision, content: examRulesContentSchema }).strict();
+export type SaveExamRulesData = z.output<typeof saveExamRulesSchema>;
+
+export const addExamRulesClassesSchema = z.object({ revision, starter: z.enum(EXAM_STARTERS), classOfferingIds: z.array(uuidSchema).min(1, { message: 'Choose at least one class.' }).max(20) }).strict();
+export type AddExamRulesClassesData = z.output<typeof addExamRulesClassesSchema>;
+
+export const examRevisionSchema = z.object({ revision }).strict();
+export type ExamRevisionData = z.output<typeof examRevisionSchema>;
+
+export const sendBackExamRulesSchema = z.object({ revision, note: requiredText('What needs to change', 500) }).strict();
+export type SendBackExamRulesData = z.output<typeof sendBackExamRulesSchema>;
+
+/** A cell for Try It: a mark ("64.5"), AB, EX, LT, a level code, or "" for blank. */
+export const simulateExamRulesSchema = z
+  .object({
+    classOfferingId: uuidSchema,
+    subjectId: uuidSchema,
+    students: z.array(z.object({ label: label('Name', 40), cells: z.record(z.string(), z.string().max(20)) }).strict()).max(10).optional(),
+  })
+  .strict();
+export type SimulateExamRulesData = z.output<typeof simulateExamRulesSchema>;
+
+// ───────────────────────────────────────────────────────────── report card layouts
+
+const layoutContent = {
+  name: label('Layout name'),
+  blocks: z.object(Object.fromEntries(EXAM_LAYOUT_BLOCKS.map((b) => [b, z.boolean()])) as Record<(typeof EXAM_LAYOUT_BLOCKS)[number], z.ZodBoolean>).strict(),
+  title: z.string().trim().max(80),
+  signatures: z.array(z.object({ label: label('Signature title', 40), name: z.string().trim().max(60) }).strict()).max(4),
+  footerText: z.string().trim().max(300),
+};
+
+export const createExamLayoutSchema = z.object({ locationId: uuidSchema, academicSessionId: uuidSchema, starter: z.enum(EXAM_LAYOUT_STARTERS), name: z.string().trim().max(60).optional() }).strict();
+export type CreateExamLayoutData = z.output<typeof createExamLayoutSchema>;
+
+export const saveExamLayoutSchema = z.object({ revision, ...layoutContent }).strict();
+export type SaveExamLayoutData = z.output<typeof saveExamLayoutSchema>;
+
+// ───────────────────────────────────────────────────────────── exams
+
+const examFields = {
+  name: label('Exam name', 80),
+  type: z.enum(EXAM_TYPES, { message: 'Choose the kind of exam.' }),
+  termId: uuidSchema.nullable().optional(),
+  combineKey: key.nullable().optional(),
+  classOfferingIds: z.array(uuidSchema).min(1, { message: 'Choose at least one class.' }).max(20),
+  subjectIds: z.array(uuidSchema).min(1, { message: 'Choose at least one subject, or leave it for all.' }).max(40).nullable().optional(),
+  startDate: requiredDateSchema,
+  endDate: requiredDateSchema,
+  marksDueDate: requiredDateSchema,
+  layoutId: uuidSchema.nullable().optional(),
+  instructions: z.string().trim().max(1000).optional(),
+};
+
+const datesInOrder = (b: { startDate?: string; endDate?: string; marksDueDate?: string }) => !b.startDate || !b.endDate || b.endDate >= b.startDate;
+const dueAfterEnd = (b: { endDate?: string; marksDueDate?: string }) => !b.endDate || !b.marksDueDate || b.marksDueDate >= b.endDate;
+
+export const createExamSchema = z
+  .object({ locationId: uuidSchema, academicSessionId: uuidSchema, ...examFields })
+  .strict()
+  .refine(datesInOrder, { message: 'The last day is before the first day.', path: ['endDate'] })
+  .refine(dueAfterEnd, { message: 'Marks are due on or after the last exam day.', path: ['marksDueDate'] });
+export type CreateExamData = z.output<typeof createExamSchema>;
+
+export const updateExamSchema = z
+  .object({ revision, ...Object.fromEntries(Object.entries(examFields).map(([k, v]) => [k, v.optional()])) } as { revision: typeof revision } & { [K in keyof typeof examFields]: z.ZodOptional<(typeof examFields)[K]> })
+  .strict()
+  .refine(datesInOrder, { message: 'The last day is before the first day.', path: ['endDate'] })
+  .refine(dueAfterEnd, { message: 'Marks are due on or after the last exam day.', path: ['marksDueDate'] });
+export type UpdateExamData = z.output<typeof updateExamSchema>;
+
+export const cancelExamSchema = z.object({ reason: requiredText('Reason', 300) }).strict();
+export type CancelExamData = z.output<typeof cancelExamSchema>;
+
+export const listExamsQuerySchema = z.object({ locationId: uuidSchema, academicSessionId: uuidSchema, includeCancelled: z.enum(['true', 'false']).optional() });
+
+// ───────────────────────────────────────────────────────────── student lists
+
+export const examSectionQuerySchema = z.object({ sectionId: uuidSchema });
+
+export const confirmExamListSchema = z.object({ sectionId: uuidSchema, rosterHash: z.string().trim().min(1).max(64) }).strict();
+export type ConfirmExamListData = z.output<typeof confirmExamListSchema>;
+
+export const updateExamCandidateSchema = z
+  .object({
+    notTaking: z.boolean().optional(),
+    notTakingReason: z.string().trim().max(300).nullable().optional(),
+    extraTimeMinutes: int(0, 180, 'Extra time').optional(),
+    extraTimeNote: z.string().trim().max(300).nullable().optional(),
+  })
+  .strict()
+  .refine((b) => !b.notTaking || Boolean(b.notTakingReason?.trim()), { message: 'Say why the student is not taking this exam.', path: ['notTakingReason'] });
+export type UpdateExamCandidateData = z.output<typeof updateExamCandidateSchema>;
+
+// ───────────────────────────────────────────────────────────── date sheet
+
+export const updateExamSittingSchema = z
+  .object({
+    version: int(1, 1_000_000, 'Version'),
+    date: requiredDateSchema.nullable().optional(),
+    startTime: clock.nullable().optional(),
+    durationMinutes: int(10, 480, 'Duration').optional(),
+    roomIds: z.array(uuidSchema).max(10).refine((a) => new Set(a).size === a.length, { message: 'Each room can only be listed once.' }).optional(),
+  })
+  .strict();
+export type UpdateExamSittingData = z.output<typeof updateExamSittingSchema>;
+
+export const publishDateSheetSchema = z.object({ note: z.string().trim().max(300).optional() }).strict();
+export type PublishDateSheetData = z.output<typeof publishDateSheetSchema>;
+
+// ───────────────────────────────────────────────────────────── seats and duties
+
+export const examSlotQuerySchema = z.object({ date: requiredDateSchema, startTime: clock });
+
+export const fillSeatsSchema = z.object({ date: requiredDateSchema, startTime: clock, mixClasses: z.boolean().default(false) }).strict();
+export type FillSeatsData = z.output<typeof fillSeatsSchema>;
+
+export const pinSeatSchema = z.object({ date: requiredDateSchema, startTime: clock, studentId: uuidSchema, physicalSpaceId: uuidSchema, seatNumber: int(1, 500, 'Seat number') }).strict();
+export type PinSeatData = z.output<typeof pinSeatSchema>;
+
+export const createExamDutySchema = z.object({ date: requiredDateSchema, startTime: clock, physicalSpaceId: uuidSchema, employeeId: uuidSchema }).strict();
+export type CreateExamDutyData = z.output<typeof createExamDutySchema>;
+
+export const replaceExamDutySchema = z.object({ employeeId: uuidSchema, reason: requiredText('Reason', 300) }).strict();
+export type ReplaceExamDutyData = z.output<typeof replaceExamDutySchema>;

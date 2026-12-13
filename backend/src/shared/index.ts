@@ -33,4 +33,6 @@ export * from './timetable-ops';
 export * from './schemas/timetable-ops';
 export * from './attendance';
 export * from './schemas/attendance';
+export * from './exams';
+export * from './schemas/exams';
 export * from './data-classification';

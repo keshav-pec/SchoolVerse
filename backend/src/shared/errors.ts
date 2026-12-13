@@ -313,6 +313,20 @@ export const ERROR_CODES = {
   REQUEST_DECIDED: { status: 409, message: 'This request was already decided or withdrawn.' },
   LEAVE_OVERLAP: { status: 409, message: 'There is already a leave request for some of these days.' },
   NO_SCHOOL_DAYS_IN_RANGE: { status: 422, message: 'There are no school days in these dates.' },
+  // Exams (Module 10)
+  NO_ACTIVE_EXAM_RULES: { status: 409, message: 'There are no Exam Rules in use at this campus yet. Set them up and get them approved first.' },
+  EXAM_RULES_INVALID: { status: 422, message: 'The Exam Rules have problems. Fix them before sending them for approval.' },
+  EXAM_RULES_NOT_EDITABLE: { status: 409, message: 'These Exam Rules cannot be changed now. Make a new version to change them.' },
+  EXAM_RULES_DRAFT_EXISTS: { status: 409, message: 'There is already a version of the Exam Rules being worked on. Open it instead.' },
+  EXAM_LAYOUT_NOT_EDITABLE: { status: 409, message: 'This report card layout is approved. Make a new version to change it.' },
+  EXAM_LAYOUT_NOT_APPROVED: { status: 409, message: 'Choose an approved report card layout.' },
+  EXAM_NOT_EDITABLE: { status: 409, message: 'This exam cannot be changed any more.' },
+  EXAM_LIST_NOT_CONFIRMED: { status: 409, message: 'Confirm the student list for this section first.' },
+  EXAM_LIST_CHANGED: { status: 409, message: 'The student list changed while you were looking. We loaded the latest list.' },
+  DATE_SHEET_CLASHES: { status: 409, message: 'The date sheet still has clashes, so it cannot be published yet. Fix them first.' },
+  DATE_SHEET_NOT_PUBLISHED: { status: 409, message: 'Publish the date sheet first.' },
+  EXAM_DUTY_CLASH: { status: 409, message: 'This teacher is already on duty somewhere else at that time.' },
+  STALE_VERSION: { status: 409, message: 'Someone else changed this just now. We loaded the latest copy.' },
   COPY_NOT_AVAILABLE: { status: 409, message: "There is no published timetable from the last session at this campus to copy." },
 } as const;
 

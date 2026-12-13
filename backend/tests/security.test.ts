@@ -655,7 +655,7 @@ describe('server-side permissions (SCH-LOC-09, QA 27/29)', () => {
     const { reads, mutations } = routes({ schoolId: b.school.schoolId, locationId: b.chd.locationId, identifierId: b.identifierId, academic: b.academic, staff: b.staff, students: b.students, spaces: b.spaces, timetable: b.timetable });
     const anon = request.agent(app);
     for (const call of [...reads, ...mutations]) expectError(await call.send(anon), 401, 'UNAUTHENTICATED');
-    for (const url of ['/schools/current', '/audit', '/master/school-context', '/master/locations', '/employees', '/employees/code-availability', '/departments', '/designations']) {
+    for (const url of ['/schools/current', '/audit', '/master/school-context', '/master/locations', '/employees', '/employees/code-availability', '/departments', '/designations', '/exams', '/exams/rules', '/exams/layouts', '/exams/readiness', '/exams/access']) {
       expectError(await anon.get(`${API}${url}`), 401, 'UNAUTHENTICATED');
     }
   });
@@ -709,6 +709,10 @@ describe('server-side permissions (SCH-LOC-09, QA 27/29)', () => {
     const parent = await createUserAndLogin(b.tenantId, 'PARENT');
     const { reads } = routes({ schoolId: b.school.schoolId, locationId: b.moh.locationId, identifierId: b.identifierId, academic: b.academic, staff: b.staff, students: b.students, spaces: b.spaces, timetable: b.timetable });
     for (const call of reads) expect((await call.send(parent.agent)).status, call.name).toBe(403);
+    // Exams: plans, rules and draft date sheets are never shown to parents (their exam screens come in Module 10 Part 5).
+    const scope = `locationId=${b.moh.locationId}&academicSessionId=${b.academic.sessionId}`;
+    for (const path of [`/exams?${scope}`, `/exams/rules?${scope}`, `/exams/layouts?${scope}`, `/exams/readiness?${scope}`, '/exams/access']) expectError(await parent.agent.get(`${API}${path}`), 403, 'FORBIDDEN');
+    expectError(await parent.agent.post(`${API}/exams`).send({}), 403, 'FORBIDDEN');
   });
 
   it('Faculty/Staff get a limited view: ACTIVE locations only, without internal fields', async () => {
