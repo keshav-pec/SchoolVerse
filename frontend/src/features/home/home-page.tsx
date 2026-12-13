@@ -29,6 +29,7 @@ import { firstName, greetingFor } from '@/lib/utils';
 import { MyClassroomCard } from '@/features/spaces/my-classroom-card';
 import { TodayCard } from '@/features/timetable/ops/today-card';
 import { NextClassCard } from '@/features/attendance/next-class-card';
+import { UpcomingExamsCard } from '@/features/exams/upcoming-exams-card';
 
 interface QuickLink {
   to: string;
@@ -249,6 +250,7 @@ export function HomePage() {
       {session.user.role === 'FACULTY' && can('attendance:mark') && <NextClassCard />}
       {session.user.role === 'FACULTY' && can('timetable:view') && <TodayCard />}
       {session.user.role === 'FACULTY' && can('space:view') && <MyClassroomCard />}
+      {session.user.role !== 'FACULTY' && can('exam:plan') && <UpcomingExamsCard />}
 
       <section aria-labelledby="home-actions">
         <h2 id="home-actions" className="text-lg font-bold text-ink">

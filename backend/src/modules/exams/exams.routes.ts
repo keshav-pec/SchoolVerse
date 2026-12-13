@@ -243,6 +243,10 @@ examRouter.get('/exams/:id/date-sheet/versions', VIEW, validate({ params: idPara
 
 // ───────────────────────────────────────────────────────────── seats and duties
 
+examRouter.get('/exams/:id/options', PLAN, validate({ params: idParams }), async (req, res) => {
+  ok(res, await seating.planningOptions(contextOf(req), id(req)));
+});
+
 examRouter.get('/exams/:id/slots', PLAN, validate({ params: idParams, query: examSlotQuerySchema }), async (req, res) => {
   const q = res.locals.query as z.output<typeof examSlotQuerySchema>;
   ok(res, await seating.getSlot(contextOf(req), id(req), q.date, q.startTime));

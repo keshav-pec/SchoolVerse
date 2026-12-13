@@ -1,11 +1,14 @@
-import { clockToMinutes, type CreateExamDutyData, type ExamFillResultDTO, type ExamRoomDTO, type ExamSlotDTO, type FillSeatsData, type PinSeatData, type ReplaceExamDutyData } from '@shared';
+import { clockToMinutes, type CreateExamDutyData, type ExamFillResultDTO, type ExamPlanningOptionsDTO, type ExamRoomDTO, type ExamSlotDTO, type FillSeatsData, type PinSeatData, type ReplaceExamDutyData } from '@shared';
 import { AppError } from '../../core/errors';
 import { withTransaction } from '../../db/transaction';
 import type { ServiceContext } from '../../platform/rbac/tenant-context';
-import { currentLocationIds } from '../staff/access';
+import { currentLocationIds, employeeIdsAt } from '../staff/access';
+import { Employee } from '../staff/employee.model';
+import { ASSIGNABLE_STATUSES } from '../staff/lifecycle';
+import { spaceService } from '../spaces/spaceService';
 import { employeeService } from '../staff/employee-contract';
 import { roomFacts, sittingViews, slotKeyOf, type SittingView } from './clash';
-import { clockOf, employeeNames, recordExamAudit, shortDate } from './context';
+import { clockOf, employeeNames, recordExamAudit, shortDate, todayAtSchool } from './context';
 import { planningExam } from './exam.service';
 import { ExamDuty, ExamSeat, ExamSitting, type ExamDoc, type ExamDutyDoc, type ExamSeatDoc, type ExamSittingDoc } from './models';
 import { examPlan, loadExam, sittersOf, type Sitter } from './plan';
@@ -215,4 +218,23 @@ export async function removeDuty(ctx: ServiceContext, examId: string, dutyId: st
     await recordExamAudit(ctx, db, { entityType: 'exam_duty', entityId: duty._id, action: 'exam_duty.removed', locationId: exam.locationId, metadata: { examId, employeeId: duty.employeeId } });
   });
   return slotDTO(ctx, slot);
+}
+
+// ───────────────────────────────────────────────────────────── pick lists
+
+/**
+ * Rooms and staff for the planner's pickers, so the Exam Office does not need the room or staff screens: open, schedulable rooms at the
+ * exam's campus (through `spaceService`), and the staff working there today who can take a duty. The server checks each pick again.
+ */
+export async function planningOptions(ctx: ServiceContext, examId: string): Promise<ExamPlanningOptionsDTO> {
+  const exam = await loadExam(ctx, examId);
+  const today = await todayAtSchool(ctx);
+  const [rooms, ids] = await Promise.all([spaceService.listSchedulableRooms(ctx, exam.locationId), employeeIdsAt(ctx.tenantId, [exam.locationId], today, false)]);
+  const usable = await Employee.find({ tenantId: ctx.tenantId, _id: { $in: ids }, status: { $in: ASSIGNABLE_STATUSES } }).select('employeeCode').lean<{ _id: string; employeeCode: string }[]>();
+  const [names, facts] = await Promise.all([employeeNames(ctx, usable.map((e) => e._id)), roomFacts(ctx, rooms.map((r) => r.spaceId))]);
+  return {
+    // The same seat count the clash check uses (exam seats when set, else classroom seats).
+    rooms: rooms.map((r) => ({ physicalSpaceId: r.spaceId, name: r.spaceName, capacity: facts.get(r.spaceId)?.capacity ?? r.academicCapacity ?? null })).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })),
+    staff: usable.map((e) => ({ employeeId: e._id, fullName: names.get(e._id) ?? 'Unknown', employeeCode: e.employeeCode })).sort((a, b) => a.fullName.localeCompare(b.fullName, 'en', { sensitivity: 'base' })),
+  };
 }

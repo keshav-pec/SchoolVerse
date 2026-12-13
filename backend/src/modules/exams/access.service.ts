@@ -18,11 +18,14 @@ async function loadUser(ctx: ServiceContext, userId: string): Promise<UserRow> {
   return user;
 }
 
+/** Every Staff and Faculty login that is not disabled, with the exam jobs it holds (none = an empty list). */
 export async function listAccess(ctx: ServiceContext): Promise<ExamAccessGrantDTO[]> {
-  const grants = await ExamGrant.find({ tenantId: ctx.tenantId }).lean<ExamGrantDoc[]>();
-  const users = await User.find({ tenantId: ctx.tenantId, _id: { $in: grants.map((g) => g.userId) } }).select('fullName email role').lean<UserRow[]>();
-  const userOf = new Map(users.map((u) => [u._id, u]));
-  return grants.filter((g) => userOf.has(g.userId)).map((g) => dto(userOf.get(g.userId)!, g)).sort((a, b) => a.fullName.localeCompare(b.fullName, 'en', { sensitivity: 'base' }));
+  const [users, grants] = await Promise.all([
+    User.find({ tenantId: ctx.tenantId, role: { $in: ['STAFF', 'FACULTY'] }, status: { $ne: 'DISABLED' } }).select('fullName email role').lean<UserRow[]>(),
+    ExamGrant.find({ tenantId: ctx.tenantId }).lean<ExamGrantDoc[]>(),
+  ]);
+  const grantOf = new Map(grants.map((g) => [g.userId, g]));
+  return users.map((u) => dto(u, grantOf.get(u._id) ?? null)).sort((a, b) => a.fullName.localeCompare(b.fullName, 'en', { sensitivity: 'base' }));
 }
 
 export async function getAccess(ctx: ServiceContext, userId: string): Promise<ExamAccessGrantDTO> {

@@ -145,7 +145,7 @@ const DEMO_TENANTS: DemoTenant[] = [
       { email: 'parent@greenfield.demo', fullName: 'Simran Kaur', role: 'PARENT' },
       // Finance job bundles (Module 7): Staff logins, not new roles.
       { email: 'accounts@greenfield.demo', fullName: 'Gurpreet Kaur', role: 'STAFF' },
-      { email: 'approver@greenfield.demo', fullName: 'Neelam Approver', role: 'STAFF' },
+      { email: 'approver@greenfield.demo', fullName: 'Anita Kapoor', role: 'STAFF' },
     ],
   },
   {

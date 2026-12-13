@@ -45,6 +45,8 @@ import {
   CalendarRange,
   ClipboardCheck,
   SlidersHorizontal,
+  NotebookPen,
+  KeyRound,
 } from 'lucide-react';
 import { SchoolLogo } from '@/components/sv/school-logo';
 import { Avatar } from '@/components/ui/avatar';
@@ -193,6 +195,14 @@ const NAV: NavSection[] = [
     ],
   },
   {
+    label: 'Exams',
+    items: [
+      { to: '/exams', label: 'Overview', Icon: NotebookPen, permission: 'exam:view', end: true, when: (_u, can) => can('exam:plan') || can('exam:setup') || can('exam:result:approve') },
+      { to: '/exams/rules', label: 'Exam Rules', Icon: SlidersHorizontal, permission: 'exam:view', when: (_u, can) => can('exam:setup') || can('exam:result:approve') },
+      { to: '/exams/access', label: 'Exam Access', Icon: KeyRound, permission: 'user:manage' },
+    ],
+  },
+  {
     label: 'Finance',
     items: [
       { to: '/finance', label: 'Overview', Icon: IndianRupee, permission: 'finance:view', end: true },
@@ -287,6 +297,10 @@ const CRUMBS: [string, string[]][] = [
   ['/timetable/reports', ['Timetable', 'Reports']],
   ['/timetable/views', ['Timetable', 'Views']],
   ['/me/timetable', ['People', 'My Timetable']],
+  ['/exams/rules', ['Exams', 'Exam Rules']],
+  ['/exams/access', ['Exams', 'Exam Access']],
+  ['/exams/', ['Exams', 'Exam Planner']],
+  ['/exams', ['Exams', 'Overview']],
   ['/attendance/today', ['Attendance', 'Today']],
   ['/attendance/setup', ['Attendance', 'Setup']],
   ['/attendance/operations', ['Attendance', 'Operations']],

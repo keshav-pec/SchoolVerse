@@ -46,49 +46,42 @@ export function AccessTab() {
         {q.isError && <ErrorState error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />}
         {q.data?.length === 0 && <EmptyState title="No staff logins yet" description="Only staff logins can hold a finance job. Add a staff member in People, give them a login, then come back." />}
         <ul className="divide-y divide-line" aria-label="Staff and their finance jobs">
-          {q.data?.map((u) => {
-            const isAdmin = u.role === 'SCHOOL_ADMIN';
-            return (
-              <li key={u.userId} className="py-3">
-                <p className="flex flex-wrap items-center gap-2 text-sm">
-                  <b>{u.fullName}</b>
-                  <span className="text-muted">{u.email}</span>
-                  <Badge tone={isAdmin ? 'brand' : 'neutral'}>{ROLE_LABELS[u.role]}</Badge>
-                </p>
-                {isAdmin ? (
-                  <p className="mt-1 text-[13px] text-muted">The School Admin can already do everything in Finance.</p>
-                ) : (
-                  <fieldset className="mt-2 grid gap-2 sm:grid-cols-2" aria-label={`Finance jobs for ${u.fullName}`}>
-                    {FINANCE_BUNDLES.map((b) => {
-                      const on = u.bundles.includes(b);
-                      return (
-                        <label key={b} className="flex items-start gap-3 rounded-xl border border-line px-3 py-2 text-sm">
-                          <input
-                            type="checkbox"
-                            className="mt-0.5 size-5 accent-[var(--color-brand)]"
-                            checked={on}
-                            disabled={save.isPending}
-                            onChange={async (e) => {
-                              setError(null);
-                              try {
-                                await save.mutateAsync({ user: u, bundles: e.target.checked ? [...u.bundles, b] : u.bundles.filter((x) => x !== b) });
-                              } catch (err) {
-                                setError(messageFor(err));
-                              }
-                            }}
-                          />
-                          <span className="min-w-0 flex-1">
-                            <span className="block font-semibold">{JOB_LINE[b]}</span>
-                            <span className="block text-[13px] text-muted">{FINANCE_BUNDLE_LABELS[b].help}</span>
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </fieldset>
-                )}
-              </li>
-            );
-          })}
+          {q.data?.map((u) => (
+            <li key={u.userId} className="py-3">
+              <p className="flex flex-wrap items-center gap-2 text-sm">
+                <b>{u.fullName}</b>
+                <span className="text-muted">{u.email}</span>
+                <Badge tone="neutral">{ROLE_LABELS[u.role]}</Badge>
+              </p>
+              <fieldset className="mt-2 grid gap-2 sm:grid-cols-2" aria-label={`Finance jobs for ${u.fullName}`}>
+                {FINANCE_BUNDLES.map((b) => {
+                  const on = u.bundles.includes(b);
+                  return (
+                    <label key={b} className="flex items-start gap-3 rounded-xl border border-line px-3 py-2 text-sm">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 size-5 accent-[var(--color-brand)]"
+                        checked={on}
+                        disabled={save.isPending}
+                        onChange={async (e) => {
+                          setError(null);
+                          try {
+                            await save.mutateAsync({ user: u, bundles: e.target.checked ? [...u.bundles, b] : u.bundles.filter((x) => x !== b) });
+                          } catch (err) {
+                            setError(messageFor(err));
+                          }
+                        }}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-semibold">{JOB_LINE[b]}</span>
+                        <span className="block text-[13px] text-muted">{FINANCE_BUNDLE_LABELS[b].help}</span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </fieldset>
+            </li>
+          ))}
         </ul>
         <p className="mt-3 flex items-center gap-1 text-[13px] text-muted">
           A job never gives access to a campus the person does not work at. <InfoTip label="About campus access">

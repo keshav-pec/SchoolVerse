@@ -139,3 +139,25 @@
 .scrollbar-minimal:hover::-webkit-scrollbar-thumb {
   background: rgb(255 255 255 / 0.25);
 }
+
+/* Printing: when a page marks an area with .sv-print (hall tickets, room lists), only that area is printed. */
+@media print {
+  body:has(.sv-print) * {
+    visibility: hidden;
+  }
+  body:has(.sv-print) .sv-print,
+  body:has(.sv-print) .sv-print * {
+    visibility: visible;
+  }
+  body:has(.sv-print) .sv-print {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+  }
+  .sv-no-print {
+    display: none !important;
+  }
+  .sv-page-break {
+    break-after: page;
+  }
+}

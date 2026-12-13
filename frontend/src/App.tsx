@@ -45,6 +45,10 @@ import { AttendanceOperationsPage } from '@/features/attendance/operations-page'
 import { AttendanceLeavePage } from '@/features/attendance/leave-page';
 import { AttendanceReportsPage } from '@/features/attendance/reports-page';
 import { ParentAttendancePage } from '@/features/parent/parent-attendance-page';
+import { ExamAccessPage } from '@/features/exams/access-page';
+import { ExamsOverviewPage } from '@/features/exams/overview-page';
+import { ExamPlannerPage } from '@/features/exams/planner-page';
+import { ExamRulesPage } from '@/features/exams/rules-page';
 import { TimetableLayout } from '@/features/timetable/context';
 import { TimetableOverviewPage } from '@/features/timetable/overview-page';
 import { TimetableSetupPage } from '@/features/timetable/setup-page';
@@ -90,6 +94,7 @@ import { useAuth, useSession } from '@/lib/auth';
 import {
   GuestOnly,
   RequireAttendanceAny,
+  RequireExamAny,
   RequireAcademicAccess,
   RequireAcademicConfig,
   RequireAuth,
@@ -383,6 +388,27 @@ const router = createBrowserRouter([
                       {
                         element: <RequireAttendanceAny any={['attendance:report:view']} />,
                         children: [{ path: 'reports', element: <AttendanceReportsPage /> }],
+                      },
+                    ],
+                  },
+                  {
+                    path: '/exams',
+                    children: [
+                      {
+                        element: <RequireExamAny any={['exam:plan', 'exam:setup', 'exam:result:approve']} />,
+                        children: [{ index: true, element: <ExamsOverviewPage /> }],
+                      },
+                      {
+                        element: <RequireExamAny any={['exam:setup', 'exam:result:approve']} />,
+                        children: [{ path: 'rules', element: <ExamRulesPage /> }],
+                      },
+                      {
+                        element: <RequireExamAny any={['user:view']} />,
+                        children: [{ path: 'access', element: <ExamAccessPage /> }],
+                      },
+                      {
+                        element: <RequireExamAny any={['exam:plan']} />,
+                        children: [{ path: ':examId', element: <ExamPlannerPage /> }],
                       },
                     ],
                   },

@@ -219,6 +219,8 @@ describe('finance foundation: access bundles and approvals (FIN-06, 07)', () => 
     const parent = await createUserAndLogin(t.tenantId, 'PARENT');
     expectError(await put(t, `/access/users/${parent.userId}`, { bundles: ['COLLECTOR'] }), 409, 'CONFLICT');
     const staff = await staffWith(t, ['APPROVER']);
+    const listed = data(await t.agent.get(`${API}/finance/access/users`).expect(200)) as { role: string }[];
+    expect(new Set(listed.map((u) => u.role))).toEqual(new Set(['STAFF'])); // no admin, teacher or parent rows
     expect((await staff.agent.put(`${API}/finance/access/users/${staff.userId}`).send({ bundles: ['AUDITOR', 'APPROVER'] })).status).toBe(403); // no one grants themselves more
     expect((await faculty.agent.get(`${API}/finance/readiness`)).status).toBe(403);
     expect((await parent.agent.get(`${API}/finance/readiness`)).status).toBe(403);

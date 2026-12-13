@@ -19,7 +19,7 @@ Read this at the start of a module or part, with that module's `docs/ModuleN.md`
 | 6 Timetable | `timetable` | `timetable` | `Module6.md`, `timetable/CONTRACTS.md` |
 | 7 Finance | `finance` | `finance` | `Module7.md`, `FINANCE_RUNBOOK.md` |
 | 9 Attendance | `attendance` | `attendance` | `Module9.md` |
-| 10 Exams | `exams` | `exams` (Part 2 on) | `Module10.md` |
+| 10 Exams | `exams` | `exams` | `Module10.md` |
 
 Shared screens: `home` (dashboards and Today cards), `auth`, `errors`.
 

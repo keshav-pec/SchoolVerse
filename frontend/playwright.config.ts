@@ -33,10 +33,18 @@ export default defineConfig({
       testMatch: /(attendance|people|students|spaces|timetable)\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 860 } },
     },
+    // Exams plan on the same Mohali data, after the specs above and before the academics and school specs replace the session and
+    // deactivate Mohali (the exams spec cancels its exam at the end, so nothing is left blocking them).
+    {
+      name: 'exams',
+      testMatch: /exams\.spec\.ts/,
+      dependencies: ['people'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 860 } },
+    },
     {
       name: 'chromium',
-      testIgnore: /(attendance|people|students|spaces|timetable)\.spec\.ts/,
-      dependencies: ['people'],
+      testIgnore: /(attendance|people|students|spaces|timetable|exams)\.spec\.ts/,
+      dependencies: ['exams'],
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 860 } },
     },
   ],

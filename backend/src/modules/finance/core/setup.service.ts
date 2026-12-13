@@ -138,10 +138,11 @@ export async function getAccess(ctx: ServiceContext, userId: string): Promise<Fi
   return accessDTO(user, await AccessGrant.findOne({ tenantId: f.tenantId, userId }).lean<AccessGrantDoc>());
 }
 
+/** Staff logins only: they are the only ones who can be given a finance job. */
 export async function listAccess(ctx: ServiceContext): Promise<FinanceAccessDTO[]> {
   const f = await financeCtx(ctx);
   const [users, grants] = await Promise.all([
-    User.find({ tenantId: f.tenantId, role: { $in: ['STAFF', 'SCHOOL_ADMIN'] }, status: { $ne: 'DISABLED' } }).sort({ fullName: 1 }).select('fullName email role').lean<{ _id: string; fullName: string; email: string; role: FinanceAccessDTO['role'] }[]>(),
+    User.find({ tenantId: f.tenantId, role: 'STAFF', status: { $ne: 'DISABLED' } }).sort({ fullName: 1 }).select('fullName email role').lean<{ _id: string; fullName: string; email: string; role: FinanceAccessDTO['role'] }[]>(),
     AccessGrant.find({ tenantId: f.tenantId }).lean<AccessGrantDoc[]>(),
   ]);
   const byUser = new Map(grants.map((g) => [g.userId, g]));

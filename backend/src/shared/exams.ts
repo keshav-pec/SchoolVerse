@@ -539,6 +539,12 @@ export interface ExamSlotDTO {
   problems: string[];
 }
 
+/** What the Rooms & Duties and Date Sheet screens can pick from: open rooms at the exam's campus and the staff who work there. */
+export interface ExamPlanningOptionsDTO {
+  rooms: { physicalSpaceId: string; name: string; capacity: number | null }[];
+  staff: { employeeId: string; fullName: string; employeeCode: string }[];
+}
+
 export interface ExamFillResultDTO {
   slot: ExamSlotDTO;
   seated: number;

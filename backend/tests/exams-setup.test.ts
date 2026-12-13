@@ -1,4 +1,5 @@
-import { EXAM_DATA_CLASSIFICATION, type ExamDTO, type ExamDateSheetDTO, type ExamDateSheetVersionDTO, type ExamFillResultDTO, type ExamHallTicketsDTO, type ExamLayoutDTO, type ExamLayoutPreviewDTO, type ExamReadinessDTO, type ExamRulesDTO, type ExamRulesOverviewDTO, type ExamSimulationDTO, type ExamSlotDTO, type ExamStudentRowDTO } from '@shared';
+import { randomUUID } from 'node:crypto';
+import { EXAM_DATA_CLASSIFICATION, type ExamDTO, type ExamDateSheetDTO, type ExamDateSheetVersionDTO, type ExamFillResultDTO, type ExamHallTicketsDTO, type ExamLayoutDTO, type ExamLayoutPreviewDTO, type ExamPlanningOptionsDTO, type ExamReadinessDTO, type ExamAccessGrantDTO, type ExamRulesDTO, type ExamRulesOverviewDTO, type ExamSimulationDTO, type ExamSlotDTO, type ExamStudentRowDTO } from '@shared';
 import { describe, expect, it } from 'vitest';
 import { AuditEvent } from '../src/modules/audit/audit.model';
 import { EXAM_MODELS, ExamCandidate, ExamRules } from '../src/modules/exams/models';
@@ -388,6 +389,10 @@ describe('Date sheet, seats, duties and hall tickets', () => {
     expect(campus.items.find((i) => i.key === 'RULES')).toMatchObject({ ok: false, fix: { to: expect.stringContaining('/exams/rules') } });
     await t.activeRules();
     const exam = await t.newExam();
+    // The planner's pick lists: open rooms at the campus with their seats, and the staff working there.
+    const options = t.unwrap<ExamPlanningOptionsDTO>(await t.ex('get', `/${exam.examId}/options`));
+    expect(options.rooms.map((r) => r.physicalSpaceId)).toEqual(expect.arrayContaining([t.rooms.A, t.rooms.B]));
+    expect(options.staff.map((p) => p.employeeId)).toEqual(expect.arrayContaining([t.maths.employeeId, t.sci.employeeId]));
     await placeAll(t, exam.examId);
     expectError(await t.ex('post', `/${exam.examId}/seats/fill`, { date: day(t, 0), startTime: '09:00' }), 409, 'EXAM_LIST_NOT_CONFIRMED');
     await t.confirmLists(exam.examId);
@@ -451,6 +456,13 @@ describe('Exam access and data', () => {
 
     const office = await loginAs(t, 'STAFF', t.approverEmployee);
     t.unwrap(await t.agent.put(`${API}/exams/access/${office.userId}`).send({ bundles: ['EXAM_OFFICE'] }));
+    // The access list shows every Staff and Faculty login, with or without an exam job.
+    const people = t.unwrap<ExamAccessGrantDTO[]>(await t.agent.get(`${API}/exams/access`));
+    expect(people.find((p) => p.userId === teacher.userId)).toMatchObject({ role: 'FACULTY', bundles: [] });
+    expect(people.find((p) => p.userId === office.userId)).toMatchObject({ role: 'STAFF', bundles: ['EXAM_OFFICE'] });
+    expect(people.some((p) => p.userId === t.ctx.userId)).toBe(false);
+    // The planner's pick lists need exam planning: a teacher is refused before anything is looked up.
+    expectError(await t.ex('get', `/${randomUUID()}/options`, {}, teacher.agent), 403, 'FORBIDDEN');
     expectError(await t.ex('put', `/rules/${rules.rulesId}`, { revision: rules.revision, content: rulesContentOf(rules) }, office.agent), 403, 'FORBIDDEN');
     await t.approveRules(rules);
     const exam = t.unwrap<ExamDTO>(await t.ex('post', '', t.examBody(), office.agent), 201);
