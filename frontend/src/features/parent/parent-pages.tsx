@@ -1,7 +1,7 @@
-import type { ComponentType, ReactNode } from 'react';
-import { Link } from 'react-router';
+import type { ReactNode } from 'react';
+import { Link, Navigate, useParams } from 'react-router';
 import { ROLE_LABELS, STUDENT_DOCUMENT_TYPE_LABELS, type StudentDocumentDTO } from '@shared';
-import { ArrowRight, BookOpen, Download, FileText, GraduationCap, Hash, Inbox, SearchX, ShieldOff, Sparkles, UserRound, UsersRound } from 'lucide-react';
+import { BookOpen, Download, FileText, GraduationCap, Hash, SearchX, ShieldOff, Sparkles, UsersRound } from 'lucide-react';
 import { motion } from 'motion/react';
 import { CampusScene } from '@/components/illustrations/campus-scene';
 import { Badge } from '@/components/ui/badge';
@@ -57,13 +57,13 @@ function ChildUnavailable({ studentId }: { studentId: string }) {
   );
 }
 
-function DocumentList({ studentId, limit }: { studentId: string; limit?: number }) {
+function DocumentList({ studentId }: { studentId: string }) {
   const q = useParentDocuments(studentId);
   const { download, downloading } = useDocumentDownload();
   if (q.isLoading) return <Skeleton className="h-16" />;
   if (q.error instanceof ApiError && q.error.status === 404) return <ChildUnavailable studentId={studentId} />;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />;
-  const items = (q.data ?? []).slice(0, limit);
+  const items = q.data ?? [];
   if (items.length === 0) return <p className="text-sm text-muted">The school has not shared any documents yet.</p>;
   return (
     <ul className="divide-y divide-line" aria-label="Shared documents">
@@ -85,20 +85,22 @@ function DocumentList({ studentId, limit }: { studentId: string; limit?: number 
   );
 }
 
-/** The cards for one child: class and section, roll number, subjects, primary parent, shared documents. */
-function ChildView({ studentId, showAllDocuments }: { studentId: string; showAllDocuments?: boolean }) {
+/** One child: name, admission number, class and section, roll number and subjects. */
+function ChildView({ studentId }: { studentId: string }) {
   const q = useParentChild(studentId);
   if (q.isLoading) return <Skeleton className="h-64 rounded-card" role="status" aria-label="Loading" />;
   if (q.error instanceof ApiError && q.error.status === 404) return <ChildUnavailable studentId={studentId} />;
   if (q.isError || !q.data) return <ErrorState error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />;
   const c = q.data;
   return (
-    <div className="space-y-3">
-      <h1 className="text-[22px] font-extrabold">{c.displayName || c.fullName}</h1>
-      <p className="-mt-2 text-sm text-muted">
-        Admission number <span className="font-mono font-semibold text-ink">{c.admissionNumber ?? '—'}</span>
-        {c.campusName ? ` · ${c.campusName}` : ''}
-      </p>
+    <section className="space-y-3" aria-label="Selected child">
+      <div>
+        <h3 className="text-[22px] font-extrabold text-ink">{c.displayName || c.fullName}</h3>
+        <p className="text-sm text-muted">
+          Admission number <span className="font-mono font-semibold text-ink">{c.admissionNumber ?? '—'}</span>
+          {c.campusName ? ` · ${c.campusName}` : ''}
+        </p>
+      </div>
       <div className="grid grid-cols-2 gap-3">
         <Tile icon={<GraduationCap className="size-4" aria-hidden="true" />} label="Class and section">
           {c.classSection?.label ?? 'Not placed yet'}
@@ -120,92 +122,11 @@ function ChildView({ studentId, showAllDocuments }: { studentId: string; showAll
           </ul>
         )}
       </Tile>
-      <Tile icon={<UserRound className="size-4" aria-hidden="true" />} label="Primary parent">
-        {c.primaryGuardianName ?? '—'}
-      </Tile>
-      <section className="rounded-card border border-line bg-white p-4 shadow-card" aria-label="Documents from the school">
-        <div className="mb-1 flex items-center justify-between gap-2">
-          <p className="flex items-center gap-2 text-[13px] font-semibold text-muted">
-            <FileText className="size-4" aria-hidden="true" /> Documents from the school
-          </p>
-          {!showAllDocuments && (
-            <Link to={`/parent/documents?child=${studentId}`} className="text-sm font-semibold text-brand hover:underline">
-              See all
-            </Link>
-          )}
-        </div>
-        <DocumentList studentId={studentId} limit={showAllDocuments ? undefined : 3} />
-      </section>
-    </div>
-  );
-}
-
-/** A short card for the selected child on Home: name, class, roll number. The full details are on "My Child". */
-function ChildSnapshot({ studentId }: { studentId: string }) {
-  const q = useParentChild(studentId);
-  if (q.isLoading) return <Skeleton className="h-24 rounded-card" role="status" aria-label="Loading" />;
-  if (q.error instanceof ApiError && q.error.status === 404) return <ChildUnavailable studentId={studentId} />;
-  if (q.isError || !q.data) return <ErrorState error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />;
-  const c = q.data;
-  return (
-    <section className="rounded-card border border-line bg-white p-4 shadow-card" aria-label="Selected child">
-      <h3 className="text-lg font-bold text-ink">{c.displayName || c.fullName}</h3>
-      <p className="mt-0.5 text-[13px] text-muted">
-        Admission number <span className="font-mono font-semibold text-ink">{c.admissionNumber ?? '—'}</span>
-        {c.campusName ? ` · ${c.campusName}` : ''}
-      </p>
-      <dl className="mt-3 grid grid-cols-2 gap-3">
-        <div>
-          <dt className="flex items-center gap-1.5 text-[13px] font-semibold text-muted">
-            <GraduationCap className="size-4" aria-hidden="true" /> Class and section
-          </dt>
-          <dd className="font-bold text-ink">{c.classSection?.label ?? 'Not placed yet'}</dd>
-        </div>
-        <div>
-          <dt className="flex items-center gap-1.5 text-[13px] font-semibold text-muted">
-            <Hash className="size-4" aria-hidden="true" /> Roll number
-          </dt>
-          <dd className="font-bold text-ink">{c.rollNumber ?? '—'}</dd>
-        </div>
-      </dl>
     </section>
   );
 }
 
-interface ParentLink {
-  title: string;
-  text: string;
-  Icon: ComponentType<{ className?: string }>;
-  tint: string;
-  to: (child: string | undefined) => string;
-}
-
-/** Same card style as the staff Home page. */
-const PARENT_LINKS: ParentLink[] = [
-  {
-    title: 'My child',
-    text: 'See class, roll number, subjects and who the primary parent is.',
-    Icon: UserRound,
-    tint: 'bg-brand-soft text-brand',
-    to: (c) => (c ? `/parent/children/${c}` : '/parent'),
-  },
-  {
-    title: 'Documents',
-    text: 'Download papers the school has shared with you.',
-    Icon: FileText,
-    tint: 'bg-sun-soft text-warning',
-    to: (c) => (c ? `/parent/documents?child=${c}` : '/parent/documents'),
-  },
-  {
-    title: 'Ask for a change',
-    text: 'Tell the school if a detail is wrong. They will check it and reply.',
-    Icon: Inbox,
-    tint: 'bg-coral-soft text-coral',
-    to: () => '/parent/requests',
-  },
-];
-
-/** `/parent`: a hero and quick links like the other portals, plus the child switcher and a short card for the selected child. */
+/** `/parent`: the greeting, then the child switcher and the selected child. */
 export function ParentHomePage() {
   const session = useSession();
   const { query, children, selectedId, select } = useChildSelection();
@@ -250,49 +171,17 @@ export function ParentHomePage() {
             {children.length > 1 ? 'Your children' : 'Your child'}
           </h2>
           <ChildSwitcher kids={children} selectedId={selectedId} onSelect={select} />
-          {selectedId && <ChildSnapshot studentId={selectedId} />}
+          {selectedId && <ChildView studentId={selectedId} />}
         </section>
       )}
-
-      <section aria-labelledby="parent-actions">
-        <h2 id="parent-actions" className="text-lg font-bold text-ink">
-          What you can do
-        </h2>
-        <p className="mt-0.5 text-sm text-muted">Jump straight to the part you need.</p>
-        <ul className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {PARENT_LINKS.map(({ title, text, Icon, tint, to }) => (
-            <li key={title}>
-              <Link
-                to={to(selectedId)}
-                className="group flex h-full min-h-16 items-start gap-3.5 rounded-card border border-line bg-white px-5 py-4 shadow-card outline-none transition hover:-translate-y-0.5 hover:border-brand/40 focus-visible:ring-4 focus-visible:ring-brand/20"
-              >
-                <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${tint}`}>
-                  <Icon className="size-5" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-semibold text-ink">{title}</span>
-                  <span className="mt-0.5 block text-[13px] text-muted">{text}</span>
-                </span>
-                <ArrowRight className="mt-1 size-4 shrink-0 text-muted transition group-hover:translate-x-0.5 group-hover:text-brand" aria-hidden="true" />
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
     </div>
   );
 }
 
-/** `/parent/children/:studentId`: one child, with every shared document. Another family's child is "Not found". */
-export function ParentChildPage() {
-  const { query, children, selectedId, select } = useChildSelection();
-  if (query.isLoading) return <Skeleton className="h-64 rounded-card" role="status" aria-label="Loading" />;
-  return (
-    <div className="max-w-3xl">
-      <ChildSwitcher kids={children} selectedId={selectedId} onSelect={select} />
-      {selectedId ? <ChildView studentId={selectedId} showAllDocuments /> : <NoChildren />}
-    </div>
-  );
+/** `/parent/children/:studentId`: the old "My Child" address. Its details are now on Home, so saved links go there. */
+export function ParentChildRedirect() {
+  const { studentId } = useParams();
+  return <Navigate to={`/parent?child=${studentId}`} replace />;
 }
 
 /** `/parent/documents`: documents the school has shared for the selected child. */

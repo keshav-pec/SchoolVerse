@@ -8,7 +8,7 @@ import { classSection } from '@/test/fixtures';
 import { API, Ready, mockApi, pickOption, renderWithApp, type Handler, type MockResponse } from '@/test/utils';
 import { ParentLayout } from '../parent-layout';
 import { ParentAttendancePage } from '../parent-attendance-page';
-import { ParentChildPage, ParentDocumentsPage, ParentHomePage } from '../parent-pages';
+import { ParentChildRedirect, ParentDocumentsPage, ParentHomePage } from '../parent-pages';
 import { ParentRequestsPage } from '../parent-requests-page';
 import { ParentSubjectChoicePage } from '../subject-choice';
 
@@ -39,7 +39,7 @@ function portal(route: string, extra: Record<string, MockResponse | Handler> = {
         <Route path="/parent" element={<RequireParent />}>
           <Route element={<ParentLayout />}>
             <Route index element={<ParentHomePage />} />
-            <Route path="children/:studentId" element={<ParentChildPage />} />
+            <Route path="children/:studentId" element={<ParentChildRedirect />} />
             <Route path="documents" element={<ParentDocumentsPage />} />
             <Route path="requests" element={<ParentRequestsPage />} />
             <Route path="subjects" element={<ParentSubjectChoicePage />} />
@@ -109,7 +109,7 @@ describe('Parent subject choice', () => {
 });
 
 describe('Parent portal (Module 4, Part 4)', () => {
-  it('Home has a hero greeting and quick links like the other portals; the switcher shows both children and switching changes the card', async () => {
+  it('Home has a hero greeting and no quick links; the switcher shows both children and switching changes the card', async () => {
     portal('/parent');
     expect(await screen.findByRole('heading', { level: 1, name: /good (morning|afternoon|evening)/i })).toBeInTheDocument();
     const card = await screen.findByLabelText('Selected child');
@@ -119,27 +119,33 @@ describe('Parent portal (Module 4, Part 4)', () => {
     expect(within(switcher).getAllByRole('tab')).toHaveLength(2);
     expect(within(switcher).getByRole('tab', { name: /riya sharma/i })).toHaveAttribute('aria-selected', 'true');
 
-    const actions = screen.getByRole('region', { name: /what you can do/i });
-    expect(within(actions).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual([`/parent/children/${RIYA}`, `/parent/documents?child=${RIYA}`, '/parent/requests']);
+    expect(screen.queryByRole('region', { name: /what you can do/i })).not.toBeInTheDocument();
 
     await userEvent.setup().click(within(switcher).getByRole('tab', { name: /arjun sharma/i }));
     expect(await within(await screen.findByLabelText('Selected child')).findByRole('heading', { name: 'Arjun Sharma' })).toBeInTheDocument();
     expect(within(switcher).getByRole('tab', { name: /arjun sharma/i })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('My Child shows the full cards: class, subjects, primary parent', async () => {
-    portal(`/parent/children/${RIYA}`);
-    expect(await screen.findByRole('heading', { level: 1, name: 'Riya Sharma' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Class and section')).toHaveTextContent('VIII-A');
-    expect(screen.getByLabelText('Subjects')).toHaveTextContent('Maths');
-    expect(screen.getByLabelText('Primary parent')).toHaveTextContent('Simran Kaur');
+  it('Home shows the child’s class, roll number and subjects, without primary parent or documents', async () => {
+    portal('/parent');
+    const card = await screen.findByLabelText('Selected child');
+    expect(within(card).getByLabelText('Class and section')).toHaveTextContent('VIII-A');
+    expect(within(card).getByLabelText('Roll number')).toHaveTextContent('17');
+    expect(within(card).getByLabelText('Subjects')).toHaveTextContent('Maths');
+    expect(within(card).queryByLabelText('Primary parent')).not.toBeInTheDocument();
+    expect(within(card).queryByLabelText('Documents from the school')).not.toBeInTheDocument();
   });
 
-  it('shows no admin controls: only the six portal links, no sidebar, no edit buttons', async () => {
+  it('the old My Child address opens Home on that child', async () => {
+    portal(`/parent/children/${ARJUN}`);
+    expect(await within(await screen.findByLabelText('Selected child')).findByRole('heading', { name: 'Arjun Sharma' })).toBeInTheDocument();
+  });
+
+  it('shows no admin controls: only the five portal links, no sidebar, no edit buttons', async () => {
     portal('/parent');
     await screen.findByLabelText('Selected child');
     const nav = screen.getByRole('navigation', { name: 'Parent portal' });
-    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Home', 'My Child', 'Attendance', 'Timetable', 'Documents', 'Requests']);
+    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Home', 'Attendance', 'Timetable', 'Documents', 'Requests']);
     expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
     for (const name of [/add student/i, /edit/i, /remove access/i, /change section/i, /delete/i]) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
   });

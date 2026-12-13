@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
+import { NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { ROLE_LABELS, type ParentChildDTO } from '@shared';
-import { CalendarCheck, CalendarDays, FileText, House, Inbox, PanelLeftClose, PanelLeftOpen, ReceiptText, UserRound } from 'lucide-react';
+import { CalendarCheck, CalendarDays, FileText, House, Inbox, PanelLeftClose, PanelLeftOpen, ReceiptText } from 'lucide-react';
 import { CollapsedTip, UserMenu } from '@/layouts/app-shell';
 import { SchoolLogo } from '@/components/sv/school-logo';
 import { useSession } from '@/lib/auth';
@@ -9,27 +9,23 @@ import { cn } from '@/lib/utils';
 import { rememberChildren, useParentChildren } from './api';
 
 /**
- * Which child the parent is looking at. It lives in the URL (`/parent?child=…`, `/parent/children/:studentId`), so a reload or a
+ * Which child the parent is looking at. It lives in the URL (`/parent?child=…`), so a reload or a
  * shared link keeps it. With nothing in the URL, the first child is selected.
  */
 export function useChildSelection() {
-  const { studentId } = useParams();
   const [params] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
   const q = useParentChildren();
   const children = useMemo(() => q.data?.children ?? [], [q.data]);
-  const urlId = studentId ?? params.get('child') ?? undefined;
+  const urlId = params.get('child') ?? undefined;
   const selectedId = urlId ?? children[0]?.studentId;
 
   useEffect(() => {
     if (children.length) rememberChildren(children.map((c) => c.studentId));
   }, [children]);
 
-  const select = (id: string) => {
-    if (location.pathname.startsWith('/parent/children/')) navigate(`/parent/children/${id}`);
-    else navigate(`${location.pathname}?child=${id}`);
-  };
+  const select = (id: string) => navigate(`${location.pathname}?child=${id}`);
   return { query: q, children, selectedId, select };
 }
 
@@ -67,7 +63,6 @@ interface Tab {
 
 const TABS: Tab[] = [
   { label: 'Home', Icon: House, to: (c) => (c ? `/parent?child=${c}` : '/parent'), match: (p) => p === '/parent' },
-  { label: 'My Child', Icon: UserRound, to: (c) => (c ? `/parent/children/${c}` : '/parent'), match: (p) => p.startsWith('/parent/children') },
   { label: 'Attendance', Icon: CalendarCheck, to: (c) => (c ? `/parent/attendance?child=${c}` : '/parent/attendance'), match: (p) => p.startsWith('/parent/attendance') },
   { label: 'Timetable', Icon: CalendarDays, to: (c) => (c ? `/parent/timetable?child=${c}` : '/parent/timetable'), match: (p) => p.startsWith('/parent/timetable') },
   { label: 'Documents', Icon: FileText, to: (c) => (c ? `/parent/documents?child=${c}` : '/parent/documents'), match: (p) => p.startsWith('/parent/documents') },
@@ -130,7 +125,7 @@ export function ParentLayout() {
         </NavLink>
         </CollapsedTip>
         <nav aria-label="Parent portal" className="md:mt-3 md:flex-1">
-          <ul className={cn('mx-auto grid max-w-3xl md:block md:max-w-none md:space-y-0.5', tabs.length >= 7 ? 'grid-cols-7' : tabs.length === 6 ? 'grid-cols-6' : tabs.length === 5 ? 'grid-cols-5' : 'grid-cols-4')}>
+          <ul className={cn('mx-auto grid max-w-3xl md:block md:max-w-none md:space-y-0.5', tabs.length === 6 ? 'grid-cols-6' : 'grid-cols-5')}>
             {tabs.map((t) => {
               const active = t.match(location.pathname);
               return (
@@ -141,7 +136,7 @@ export function ParentLayout() {
                     aria-current={active ? 'page' : undefined}
                     className={cn(
                       'relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-semibold transition-colors',
-                      tabs.length >= 7 ? 'px-0.5 text-[11px]' : 'px-3',
+                      tabs.length === 6 ? 'px-0.5 text-[11px]' : 'px-3',
                       'md:min-h-11 md:flex-row md:justify-start md:gap-3 md:rounded-lg md:px-3.5 md:text-sm md:font-medium',
                       collapsed && 'md:justify-center md:px-0',
                       active
