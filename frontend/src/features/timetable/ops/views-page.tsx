@@ -47,7 +47,7 @@ export function ViewsPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Timetable" title="Views" description="See the timetable of a section, a teacher, a room or a Teaching Group, as it really is." />
+      <PageHeader title="Views" />
       <div className="space-y-4">
         <TabIntro title="How this works">{VIEWS_INTRO}</TabIntro>
         {loading && <Skeleton className="h-40 rounded-card" role="status" aria-label="Loading" />}

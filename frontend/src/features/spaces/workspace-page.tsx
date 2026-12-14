@@ -15,7 +15,7 @@ import { Pager } from '@/components/sv/pager';
 import { useDebouncedValue } from '@/hooks/use-debounce';
 import { useAuth } from '@/lib/auth';
 import { cn } from '@/lib/utils';
-import { InfoTip } from '@/components/ui/tooltip';
+import { StatTile } from '@/components/sv/stat-tile';
 import { useSpaceAttention } from './allocation-api';
 import { useStudentContext } from '../students/context';
 import { exportUrl, useSpaces, useSpaceTree, useSpaceTypes, type SpaceListParams } from './api';
@@ -48,17 +48,11 @@ function Kpis({ tree, sessionId }: { tree: SpaceTreeDTO; sessionId: string | und
     items.push(['Setup completeness', pct(attention.data.kpis.setupCompletenessPercent), 'Rooms that have everything they need, such as seats for classes.']);
   }
   return (
-    <dl className={cn('mb-4 grid grid-cols-2 gap-3', items.length > 4 ? 'sm:grid-cols-3 xl:grid-cols-6' : 'sm:grid-cols-4')} aria-label="Campus totals">
+    <div className={cn('mb-4 grid grid-cols-2 gap-3', items.length > 4 ? 'sm:grid-cols-3 xl:grid-cols-6' : 'sm:grid-cols-4')} aria-label="Campus totals">
       {items.map(([label, n, help]) => (
-        <div key={label} className="rounded-xl border border-line bg-white px-4 py-2.5">
-          <dt className="flex items-center gap-1 text-xs font-semibold text-muted">
-            {label}
-            {help && <InfoTip label={`About ${label.toLowerCase()}`}>{help}</InfoTip>}
-          </dt>
-          <dd className="text-xl font-extrabold tabular-nums">{n}</dd>
-        </div>
+        <StatTile key={label} label={label} value={n} help={help} />
       ))}
-    </dl>
+    </div>
   );
 }
 
@@ -176,9 +170,7 @@ export function WorkspacePage() {
   return (
     <>
       <PageHeader
-        eyebrow="Campus"
         title={canEdit ? 'Space Setup' : 'Rooms'}
-        description={canEdit ? 'Your campus: buildings, floors and rooms.' : 'The rooms you can use at your campus.'}
         actions={
           canCreate ? (
             <>

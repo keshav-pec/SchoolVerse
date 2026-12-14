@@ -60,9 +60,8 @@ export function TimetableOverviewPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Timetable"
         title="Timetable Overview"
-        description="See what is left before the timetable can be built."
+       
         actions={
           plan && (
             <Button asChild variant="outline">

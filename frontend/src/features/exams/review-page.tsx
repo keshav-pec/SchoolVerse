@@ -191,9 +191,9 @@ export function MarksReviewPage() {
   return (
     <StudentContextProvider>
       <div className="space-y-4">
-        <PageHeader eyebrow="Exams" title="Marks Review" />
         <ContextBar />
-        <TabIntro title="Marks Review">
+        <PageHeader title="Marks Review" />
+        <TabIntro title="How this works">
           <p>{COPY.reviewIntro}</p>
         </TabIntro>
         <ReviewBody />

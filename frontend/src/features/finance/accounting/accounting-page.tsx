@@ -320,7 +320,7 @@ export function AccountingPage() {
   const tab = tabs.find((t) => t.id === params.get('tab'))?.id ?? tabs[0]?.id ?? 'reports';
   return (
     <>
-      <PageHeader eyebrow="Finance" title="Accounting & Reports" description="The books, closing a month, and the reports." />
+      <PageHeader title="Accounting & Reports" />
       <Tabs value={tab} onValueChange={(v) => setParams({ tab: v })}>
         <TabsList aria-label="Accounting sections">
           {tabs.map((t) => (

@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
-import { ArrowLeft, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { SUBJECT_CATEGORIES, SUBJECT_CATEGORY_LABELS, type SubjectCategory, type SubjectDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -16,6 +15,7 @@ import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
 import { PageHeader } from '@/components/sv/page-header';
 import { Pager } from '@/components/sv/pager';
+import { BackLink } from '@/components/sv/back-link';
 import { useDebouncedValue } from '@/hooks/use-debounce';
 import { ApiError, api } from '@/lib/api';
 import { messageFor } from '@/lib/errors';
@@ -183,12 +183,9 @@ export function SubjectsPage() {
 
   return (
     <>
-      <Link to="/academics" className="mb-2 inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-brand">
-        <ArrowLeft className="size-4" /> Academic Setup
-      </Link>
+      <BackLink to="/academics">Academic Setup</BackLink>
       <PageHeader
-        eyebrow="Academics"
-        title="Subject master"
+        title="Subject Master"
         description="One list of subjects for the whole school. Sessions offer them class by class."
         actions={
           <Can permission="academic:manage">

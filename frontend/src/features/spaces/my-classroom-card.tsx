@@ -14,7 +14,7 @@ export function MyClassroomCard() {
   const { items, withoutRoom } = q.data;
   return (
     <Card className="p-4 sm:p-5" aria-label="My Classroom">
-      <h2 className="flex items-center gap-2 text-lg font-bold text-ink">
+      <h2 className="flex items-center gap-2 text-base font-bold text-ink">
         <DoorOpen className="size-5 text-brand" aria-hidden="true" /> My Classroom
       </h2>
       <p className="mt-0.5 text-sm text-muted">Where your sections sit today. Only the school office can change a room.</p>

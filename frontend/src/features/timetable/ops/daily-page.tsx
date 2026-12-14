@@ -37,7 +37,7 @@ export function DailyPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Timetable" title="Daily Operations" description="A teacher is away, a room is closed, a lesson is cancelled? Handle it here for the day." />
+      <PageHeader title="Daily Operations" />
       <div className="space-y-4">
         <TabIntro title="How this works">{DAILY_INTRO}</TabIntro>
         {loading && <Skeleton className="h-40 rounded-card" role="status" aria-label="Loading" />}

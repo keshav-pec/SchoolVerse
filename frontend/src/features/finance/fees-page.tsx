@@ -22,7 +22,7 @@ export function FeesPage() {
   const tab = TABS.some((t) => t.id === requested) ? (requested as string) : 'accounts';
   return (
     <>
-      <PageHeader eyebrow="Finance" title="Student Fees" description="Fee plans, bills, discounts and each student’s account." />
+      <PageHeader title="Student Fees" />
       <Tabs
         value={tab}
         onValueChange={(v) =>

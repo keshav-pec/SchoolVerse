@@ -422,13 +422,22 @@ describe('the effective schedule, views and what each person may see (TT-44 to 5
     expect((await parent.agent.post(`${API}/timetable-overrides`).send({ type: 'CLASS_CANCELLED', entryId: t.lessons.monAMath, date: t.monday, reason: 'x' })).status).toBe(403);
     expect(await SecurityEvent.countDocuments({ tenantId: t.tenantId, type: 'PARENT_ACCESS_DENIED' })).toBe(1);
 
-    // Faculty see the published timetable (their own week, a section, a room) and never a draft.
+    // Faculty see only their own published timetable: never a class, room or colleague's, and never a draft.
     const rev = ok<TimetableVersionDTO>(await t.send('post', `/timetable-versions/${t.versionId}/clone`, {}), 201);
     const faculty = await loginAs(t, 'FACULTY', t.maths);
     const week = ok<EffectiveScheduleDTO>(await t.send('get', `/schedule/effective?employeeId=me&from=${t.monday}&to=${t.tuesday}`, {}, faculty.agent));
     expect(week.target).toMatchObject({ kind: 'employee', id: t.maths.employeeId });
     expect(week.days.map((d) => d.items.length)).toEqual([3, 1]);
-    expect(ok<EffectiveScheduleDTO>(await t.send('get', `/timetable/section/${t.sections.A}?date=${t.monday}`, {}, faculty.agent)).days).toHaveLength(6);
+    expect(ok<EffectiveScheduleDTO>(await t.send('get', `/timetable/teacher/${t.maths.employeeId}?date=${t.monday}`, {}, faculty.agent)).target.id).toBe(t.maths.employeeId);
+    for (const path of [
+      `/timetable/section/${t.sections.A}?date=${t.monday}`,
+      `/timetable/teacher/${t.sci.employeeId}?date=${t.monday}`,
+      `/timetable/space/${t.rooms.A}?date=${t.monday}`,
+      `/schedule/effective?sectionId=${t.sections.A}&date=${t.monday}`,
+      `/schedule/effective?employeeId=${t.sci.employeeId}&date=${t.monday}`,
+      `/schedule/effective?physicalSpaceId=${t.rooms.A}&date=${t.monday}`,
+    ])
+      expect((await t.send('get', path, {}, faculty.agent)).status, path).toBe(403);
     expect((await t.send('get', `/timetable/section/${t.sections.A}?versionId=${rev.versionId}`, {}, faculty.agent)).status).toBe(404);
     expect((await t.send('get', `/timetable-versions/${rev.versionId}`, {}, faculty.agent)).status).toBe(404);
     // An admin can view the draft's weekly lessons in the same shape.

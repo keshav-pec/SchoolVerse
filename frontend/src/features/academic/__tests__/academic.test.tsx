@@ -254,7 +254,6 @@ describe('read-only roles', () => {
     renderWithApp(<AcademicStructurePage />);
     expect(await screen.findByRole('heading', { name: 'Academic Structure' })).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: /class viii/i })).toBeInTheDocument();
-    expect(screen.getByText(/limited, read-only view/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add|create|publish|delete|edit|activate|close/i })).toBeNull();
   });
 

@@ -312,7 +312,7 @@ export function NeedsTab({ plan, canEdit }: { plan: TimetablePlanDTO; canEdit: b
               </Button>
             )}
           </div>
-          <HelpHeading title={section ? `Subject Needs for Section ${section.sectionCode}` : 'Subject Needs for the whole class'} className="text-lg font-bold" help={<p>Every section of the class uses these values until someone changes them for one section.</p>} />
+          <HelpHeading title={section ? `Subject Needs for Section ${section.sectionCode}` : 'Subject Needs for the whole class'} help={<p>Every section of the class uses these values until someone changes them for one section.</p>} />
           {copyingClass && needs.data && <CopyClassNeedsDialog plan={plan} data={needs.data} onClose={() => setCopyingClass(false)} />}
           {needs.isLoading && <Skeleton className="h-40" role="status" aria-label="Loading Subject Needs" />}
           {needs.isError && <ErrorState error={needs.error} onRetry={() => void needs.refetch()} />}

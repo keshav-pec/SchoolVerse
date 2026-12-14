@@ -29,7 +29,7 @@ export function TimetableSetupPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Timetable" title="Timetable Setup" description="Set up the week once. The timetable is built from this." />
+      <PageHeader title="Timetable Setup" />
       {loading && <Skeleton className="h-48 rounded-card" role="status" aria-label="Loading" />}
       {!loading && !plan && <CreatePlanCard />}
       {plan && (

@@ -336,9 +336,8 @@ export function MyProfilePage() {
   return (
     <>
       <PageHeader
-        eyebrow="Me"
-        title="My profile"
-        description="Your own record at the school."
+        title="My Profile"
+       
       />
       <TabIntro title="What you can change" className="mb-4">
         <p>

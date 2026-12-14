@@ -16,7 +16,7 @@ export function TodayCard() {
   return (
     <Card className="p-4 sm:p-5" aria-label="Today">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-lg font-bold text-ink">
+        <h2 className="flex items-center gap-2 text-base font-bold text-ink">
           <CalendarClock className="size-5 text-brand" aria-hidden="true" /> Today
         </h2>
         <Link to="/me/timetable" className="text-sm font-semibold text-brand hover:underline">

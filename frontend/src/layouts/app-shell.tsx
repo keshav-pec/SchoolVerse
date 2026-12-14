@@ -64,6 +64,7 @@ import { usePendingRequestCount } from '@/features/people/api';
 import { useFinanceAttentionCount } from '@/features/finance/attention-page';
 import { useSpaceAttentionCount } from '@/features/spaces/attention';
 import { useScheduleAttentionCount } from '@/features/timetable/schedule/attention-count';
+import { hasTimetableJob } from '@/routes/guards';
 import { useAttentionCount } from '@/features/students/api';
 import { usePendingStudentRequests } from '@/features/students/lifecycle-api';
 import { useAuth, useSession } from '@/lib/auth';
@@ -102,13 +103,13 @@ const NAV: NavSection[] = [
         to: '/school-setup/profile',
         label: 'School Profile',
         Icon: School,
-        permission: 'school:view',
+        permission: 'school:view_config',
       },
       {
         to: '/school-setup/locations',
         label: 'Locations',
         Icon: MapPinned,
-        permission: 'location:view',
+        permission: 'location:view_config',
       },
     ],
   },
@@ -124,7 +125,7 @@ const NAV: NavSection[] = [
       },
       {
         to: '/academics/subjects',
-        label: 'Subject master',
+        label: 'Subject Master',
         Icon: Library,
         permission: 'academic:view_config',
       },
@@ -144,7 +145,7 @@ const NAV: NavSection[] = [
       { to: '/students', label: 'Students', Icon: Users, permission: 'student:view', end: true },
       { to: '/students/attention', label: 'Needs Attention', Icon: ListChecks, permission: 'student:view', badge: 'attention' },
       { to: '/families', label: 'Families', Icon: UsersRound, permission: 'student:view' },
-      { to: '/students/requests', label: 'Parent requests', Icon: Inbox, permission: 'student:approve_changes', badge: 'student-requests' },
+      { to: '/students/requests', label: 'Parent Requests', Icon: Inbox, permission: 'student:approve_changes', badge: 'student-requests' },
       { to: '/students/promotion', label: 'Promotion', Icon: Rocket, permission: 'student:lifecycle' },
       { to: '/students/exits', label: 'Transfers & Exits', Icon: DoorOpen, permission: 'student:lifecycle' },
       { to: '/students/imports', label: 'Imports', Icon: FileUp, permission: 'student:import' },
@@ -174,7 +175,7 @@ const NAV: NavSection[] = [
       { to: '/timetable/daily', label: 'Daily Operations', Icon: CalendarClock, permission: 'timetable:view', when: (_u, can) => can('timetable:override:manage') || can('timetable:substitution:manage') || can('timetable:report:view') },
       { to: '/timetable/versions', label: 'Versions', Icon: GitBranch, permission: 'timetable:view', when: (_u, can) => can('timetable:draft:create') || can('timetable:review') || can('timetable:publish') },
       { to: '/timetable/reports', label: 'Reports', Icon: FileBarChart, permission: 'timetable:report:view' },
-      { to: '/timetable/views', label: 'Views', Icon: CalendarDays, permission: 'timetable:view' },
+      { to: '/timetable/views', label: 'Views', Icon: CalendarDays, permission: 'timetable:view', when: (_u, can) => hasTimetableJob(can) },
     ],
   },
   {
@@ -186,7 +187,7 @@ const NAV: NavSection[] = [
       { to: '/attendance/leave', label: 'Leave Requests', Icon: CalendarX2, permission: 'attendance:leave:review' },
       { to: '/attendance/reports', label: 'Reports', Icon: FileBarChart, permission: 'attendance:report:view' },
       { to: '/attendance/holidays', label: 'Holidays', Icon: CalendarOff, permission: 'attendance:setup' },
-      { to: '/attendance/setup', label: 'Setup', Icon: SlidersHorizontal, permission: 'attendance:setup' },
+      { to: '/attendance/setup', label: 'Setup', Icon: Settings2, permission: 'attendance:setup' },
     ],
   },
   {
@@ -226,7 +227,7 @@ const NAV: NavSection[] = [
       },
       {
         to: '/people/requests',
-        label: 'Change requests',
+        label: 'Change Requests',
         Icon: Inbox,
         permission: 'employee:approve_changes',
         badge: 'requests',
@@ -271,7 +272,7 @@ const NAV: NavSection[] = [
 /** Breadcrumb labels, longest match first. */
 const CRUMBS: [string, string[]][] = [
   ['/academics/sessions/', ['Academics', 'Academic Setup', 'Session']],
-  ['/academics/subjects', ['Academics', 'Subject master']],
+  ['/academics/subjects', ['Academics', 'Subject Master']],
   ['/school-setup/locations/', ['School Setup', 'Locations', 'Details']],
   ['/school-setup/locations', ['School Setup', 'Locations']],
   ['/school-setup/profile', ['School Setup', 'School Profile']],
@@ -325,7 +326,7 @@ const CRUMBS: [string, string[]][] = [
   ['/spaces/imports', ['Campus', 'Imports']],
   ['/spaces', ['Campus', 'Space Setup']],
   ['/students/attention', ['Students', 'Needs Attention']],
-  ['/students/requests', ['Students', 'Parent requests']],
+  ['/students/requests', ['Students', 'Parent Requests']],
   ['/students/promotion', ['Students', 'Promotion']],
   ['/students/exits', ['Students', 'Transfers & Exits']],
   ['/students/imports/', ['Students', 'Imports', 'Import']],
@@ -336,7 +337,7 @@ const CRUMBS: [string, string[]][] = [
   ['/families/', ['Students', 'Families', 'Family']],
   ['/families', ['Students', 'Families']],
   ['/my-students', ['Students', 'My Students']],
-  ['/people/requests', ['People', 'Change requests']],
+  ['/people/requests', ['People', 'Change Requests']],
   ['/people/settings', ['People', 'Departments & Designations']],
   ['/people/', ['People', 'Faculty & Staff', 'Profile']],
   ['/people', ['People', 'Faculty & Staff']],

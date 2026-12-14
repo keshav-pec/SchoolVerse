@@ -131,7 +131,7 @@ export function SpaceImportPage() {
   return (
     <>
       <ImportsBackLink to="/spaces/imports" />
-      <PageHeader eyebrow="Import" title={imp.fileName} description={SPACE_IMPORT_STATUS_TEXT[imp.status]} />
+      <PageHeader title={imp.fileName} description={SPACE_IMPORT_STATUS_TEXT[imp.status]} />
       {mapping ? <MappingStep imp={imp} onDone={() => setRemap(false)} /> : <ReviewStep imp={imp} onRemap={() => setRemap(true)} />}
     </>
   );

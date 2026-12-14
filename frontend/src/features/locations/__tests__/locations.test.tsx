@@ -120,7 +120,6 @@ describe('role-aware controls', () => {
     renderWithApp(<LocationsPage />, { route: '/school-setup/locations' });
 
     expect((await screen.findAllByText('Chandigarh Campus')).length).toBeGreaterThan(0);
-    expect(screen.getByText(/limited, read-only view/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add location/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /actions for/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: /filter by status/i })).not.toBeInTheDocument();

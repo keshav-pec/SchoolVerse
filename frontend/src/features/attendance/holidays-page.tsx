@@ -23,8 +23,8 @@ export function AttendanceHolidaysPage() {
   return (
     <StudentContextProvider>
       <div className="space-y-4">
-        <PageHeader eyebrow="Attendance" title="Holidays" />
         <ContextBar />
+        <PageHeader title="Holidays" />
         <TabIntro title="School holidays" need="optional">
           <p>{COPY.holidaysIntro}</p>
         </TabIntro>
@@ -81,7 +81,7 @@ function HolidaysCard({ locationId, sessionId }: { locationId: string; sessionId
 
   return (
     <Card aria-label="Holidays">
-      <h2 className="text-lg font-bold text-ink">Holiday list</h2>
+      <h2 className="text-base font-bold text-ink">Holiday list</h2>
       <p className="mt-0.5 text-sm text-muted">Saved as soon as you add or remove one.</p>
       {q.isLoading ? (
         <Skeleton className="mt-3 h-16" />

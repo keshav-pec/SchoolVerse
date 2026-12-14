@@ -15,7 +15,7 @@ function SchoolDays({ plan, canEdit }: { plan: TimetablePlanDTO; canEdit: boolea
   const dirty = WEEKDAYS.filter((d) => days.includes(d)).join() !== plan.operatingDays.join();
   return (
     <Card className="space-y-3 p-4 sm:p-5">
-      <h2 className="text-lg font-bold">School days</h2>
+      <h2 className="text-base font-bold">School days</h2>
       <div className="flex flex-wrap gap-2" role="group" aria-label="School days">
         {WEEKDAYS.map((d) => {
           const on = days.includes(d);

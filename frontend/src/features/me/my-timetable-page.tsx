@@ -22,7 +22,7 @@ export function MyTimetablePage() {
   const q = useEffective({ employeeId: 'me' }, tab === 'today' ? { from: today, to: today } : { from: monday, to: addDays(monday, 5) });
   return (
     <>
-      <PageHeader eyebrow="People" title="My Timetable" description={MY_TIMETABLE_INTRO} />
+      <PageHeader title="My Timetable" description={MY_TIMETABLE_INTRO} />
       <div role="tablist" aria-label="Today or week" className="mb-4 flex w-fit rounded-control border border-line bg-white p-0.5">
         {(['today', 'week'] as const).map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={cn('min-h-10 rounded-lg px-4 py-1.5 text-sm font-semibold', tab === t ? 'bg-brand text-white' : 'text-muted hover:text-ink')}>

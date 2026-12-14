@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { ArrowRight, BookOpen, CalendarRange, Check, CircleDashed, GraduationCap, Layers, Library, MapPinned, Plus, Users } from 'lucide-react';
+import { ArrowRight, CalendarRange, Check, CircleDashed, Library, Plus } from 'lucide-react';
 import type { AcademicOverviewDTO, AcademicSessionDTO } from '@shared';
 import { LostPlanet } from '@/components/illustrations/lost-planet';
 import { Button } from '@/components/ui/button';
@@ -11,26 +11,13 @@ import { Can } from '@/components/sv/can';
 import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
 import { PageHeader } from '@/components/sv/page-header';
+import { StatTile } from '@/components/sv/stat-tile';
 import { formatDateOnly } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useOverview, useSessions } from './api';
 import { CreateSessionDrawer } from './create-session-drawer';
 import { SessionPill } from './session-pill';
 
-function Stat({ icon: Icon, label, value, hint }: { icon: typeof Users; label: string; value: React.ReactNode; hint?: string }) {
-  return (
-    <Card className="flex items-center gap-3 px-4 py-3 sm:px-4 sm:py-3">
-      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand">
-        <Icon className="size-[18px]" aria-hidden="true" />
-      </span>
-      <div className="min-w-0">
-        <p className="text-[13px] font-medium text-muted">{label}</p>
-        <p className="text-lg leading-tight font-extrabold">{value}</p>
-        {hint && <p className="truncate text-xs text-muted">{hint}</p>}
-      </div>
-    </Card>
-  );
-}
 
 function ChecklistItem({ item }: { item: AcademicOverviewDTO['checklist'][number] }) {
   return (
@@ -106,7 +93,6 @@ export function AcademicsPage() {
 
   const header = (
     <PageHeader
-      eyebrow="Academics"
       title="Academic Setup"
       description="Plan the year once: sessions, classes, sections, subjects and the rules students choose within."
       actions={
@@ -194,10 +180,10 @@ export function AcademicsPage() {
           </Card>
 
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <Stat icon={GraduationCap} label="Classes" value={counts?.classes ?? '…'} hint={counts ? `${counts.sections} sections` : undefined} />
-            <Stat icon={BookOpen} label="Subjects offered" value={counts?.subjects ?? '…'} />
-            <Stat icon={Layers} label="Programmes" value={counts?.programmes ?? '…'} hint={counts ? `${counts.choiceGroups} choice group${counts.choiceGroups === 1 ? '' : 's'}` : undefined} />
-            <Stat icon={MapPinned} label="Board per location" value={overview.data ? overview.data.boards.length : '…'} hint={overview.data?.boards.map((b) => `${b.locationCode ?? ''}: ${b.boardCode ?? ''}`).join(' · ')} />
+            <StatTile label="Classes" value={counts?.classes ?? '…'} hint={counts ? `${counts.sections} sections` : undefined} />
+            <StatTile label="Subjects offered" value={counts?.subjects ?? '…'} />
+            <StatTile label="Programmes" value={counts?.programmes ?? '…'} hint={counts ? `${counts.choiceGroups} choice group${counts.choiceGroups === 1 ? '' : 's'}` : undefined} />
+            <StatTile label="Board per location" value={overview.data ? overview.data.boards.length : '…'} hint={overview.data?.boards.map((b) => `${b.locationCode ?? ''}: ${b.boardCode ?? ''}`).join(' · ')} />
           </div>
 
           {overview.isError ? <ErrorState error={overview.error} onRetry={() => void overview.refetch()} retrying={overview.isFetching} /> : overview.data ? <Checklist overview={overview.data} /> : <Skeleton className="h-48 rounded-card" />}

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useMatch, useNavigate } from 'react-router';
 import { ENROLLMENT_STATUSES, ENROLLMENT_STATUS_LABELS, STUDENT_STATUSES, STUDENT_STATUS_LABELS, type StudentDirectoryDTO } from '@shared';
-import { ListChecks, ListFilter, Plus, Search, SearchX, UserPlus, UsersRound, X } from 'lucide-react';
+import { ListFilter, Plus, Search, SearchX, UserPlus, UsersRound, X } from 'lucide-react';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -15,6 +15,7 @@ import { PageHeader } from '@/components/sv/page-header';
 import { TabIntro } from '@/components/sv/help';
 import { Pager } from '@/components/sv/pager';
 import { PeopleGrid, PeopleGridSkeleton, PersonTile, useViewMode, ViewToggle } from '@/components/sv/people-grid';
+import { StatTile } from '@/components/sv/stat-tile';
 import { useListParams } from '@/hooks/use-list-params';
 import { cn } from '@/lib/utils';
 import { useClassOfferings, useSections } from '../academic/api';
@@ -134,36 +135,20 @@ function SummaryStrip({ academicSessionId, locationId }: { academicSessionId?: s
   if (!q.data) return null;
   const { needsAttention, activeStudents, newThisYear, portalActivationPercent, withdrawalsThisYear } = q.data.counts;
   return (
-    <div className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-5" aria-label="Student summary">
-      <Link
+    <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5" aria-label="Student summary">
+      <StatTile
         to="/students/attention"
-        className={cn(
-          'col-span-2 flex items-center gap-2.5 rounded-xl border px-3 py-2 transition-colors lg:col-span-1',
-          needsAttention > 0 ? 'border-warning/40 bg-warning-soft hover:bg-warning-soft/70' : 'border-line bg-white hover:bg-canvas',
-        )}
-      >
-        <ListChecks className={cn('size-5 shrink-0', needsAttention > 0 ? 'text-warning' : 'text-success')} aria-hidden="true" />
-        <span>
-          <span className="block text-xl leading-tight font-extrabold">{needsAttention}</span>
-          <span className="block text-xs leading-snug text-muted">{needsAttention === 0 ? 'Nothing needs attention' : 'Need attention. See what to fix'}</span>
-        </span>
-      </Link>
-      <div className="rounded-xl border border-line bg-white px-3 py-2">
-        <span className="block text-xl leading-tight font-extrabold">{activeStudents}</span>
-        <span className="block text-xs text-muted">Active students</span>
-      </div>
-      <div className="rounded-xl border border-line bg-white px-3 py-2">
-        <span className="block text-xl leading-tight font-extrabold">{newThisYear}</span>
-        <span className="block text-xs text-muted">New this year</span>
-      </div>
-      <div className="rounded-xl border border-line bg-white px-3 py-2">
-        <span className="block text-xl leading-tight font-extrabold">{portalActivationPercent === null ? '—' : `${portalActivationPercent}%`}</span>
-        <span className="block text-xs text-muted">Have a parent login</span>
-      </div>
-      <Link to="/students/exits" className="rounded-xl border border-line bg-white px-3 py-2 hover:bg-canvas">
-        <span className="block text-xl leading-tight font-extrabold">{withdrawalsThisYear}</span>
-        <span className="block text-xs text-muted">Leaving or left this year</span>
-      </Link>
+        label="Need attention"
+        value={needsAttention}
+        hint={needsAttention === 0 ? 'Nothing to fix' : 'See what to fix'}
+        tone={needsAttention > 0 ? 'warning' : undefined}
+        highlight={needsAttention > 0}
+        className="col-span-2 lg:col-span-1"
+      />
+      <StatTile label="Active students" value={activeStudents} />
+      <StatTile label="New this year" value={newThisYear} />
+      <StatTile label="Have a parent login" value={portalActivationPercent === null ? '—' : `${portalActivationPercent}%`} />
+      <StatTile to="/students/exits" label="Leaving or left this year" value={withdrawalsThisYear} />
     </div>
   );
 }
@@ -207,9 +192,8 @@ export function StudentsPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Students"
         title="Students"
-        description="Everyone studying at your school, with their class, section and parents."
+       
         actions={
           <Can permission="student:manage">
             <Button onClick={() => navigate('/students/new')}>
@@ -218,7 +202,7 @@ export function StudentsPage() {
           </Can>
         }
       />
-      <TabIntro title="About students" className="mb-3">
+      <TabIntro title="About students" className="mb-4">
         {STUDENTS_INTRO}
       </TabIntro>
       <SummaryStrip academicSessionId={ctx.sessionId} locationId={effectiveLocation} />

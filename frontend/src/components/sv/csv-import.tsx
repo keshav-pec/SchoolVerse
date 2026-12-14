@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ArrowLeft, CircleCheck, FileCheck2, FileSpreadsheet, FileUp } from 'lucide-react';
+import { CircleCheck, FileCheck2, FileSpreadsheet, FileUp } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
 import { Pager } from '@/components/sv/pager';
+import { BackLink } from '@/components/sv/back-link';
 import { messageFor } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 
@@ -92,9 +93,7 @@ export function EarlierImportsCard({ query, items }: { query: QueryState; items:
 /** The “← Imports” link above one import. */
 export function ImportsBackLink({ to }: { to: string }) {
   return (
-    <Link to={to} className="mb-2 inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-brand">
-      <ArrowLeft className="size-4" /> Imports
-    </Link>
+    <BackLink to={to}>Imports</BackLink>
   );
 }
 

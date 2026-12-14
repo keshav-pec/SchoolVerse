@@ -602,9 +602,9 @@ describe('overview (FUX-02)', () => {
       [`GET ${F}/readiness`]: { data: readiness([{ key: 'bank_account', title: 'Bank account', status: 'NEEDS_ATTENTION', sentence: 'Add the school bank account.', fix: { label: 'Add Bank Account', path: '/finance/settings?tab=bank' } }]) },
     });
     const tiles = await screen.findByLabelText('Finance pulse');
-    await waitFor(() => expect(within(within(tiles).getByRole('region', { name: 'Billed this month' })).getByText('₹12,500')).toBeInTheDocument());
-    expect(within(within(tiles).getByRole('region', { name: 'Outstanding' })).getByText('₹8,000')).toBeInTheDocument();
-    expect(within(within(tiles).getByRole('region', { name: 'Overdue' })).getByText('₹5,000')).toBeInTheDocument();
+    await waitFor(() => expect(within(within(tiles).getByRole('group', { name: 'Billed this month' })).getByText('₹12,500')).toBeInTheDocument());
+    expect(within(within(tiles).getByRole('group', { name: 'Outstanding' })).getByText('₹8,000')).toBeInTheDocument();
+    expect(within(within(tiles).getByRole('group', { name: 'Overdue' })).getByText('₹5,000')).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: 'Add Bank Account' })).toHaveAttribute('href', '/finance/settings?tab=bank');
   });
 });

@@ -51,7 +51,7 @@ export function ReportsPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Timetable" title="Reports" description="How complete the timetable is, who is busy, which rooms are used, and who covered for whom." />
+      <PageHeader title="Reports" />
       <div className="space-y-4">
         <TabIntro title="How this works">{REPORTS_INTRO}</TabIntro>
         {loading && <Skeleton className="h-40 rounded-card" role="status" aria-label="Loading" />}
@@ -78,7 +78,7 @@ export function ReportsPage() {
             {r && (
               <Card className="space-y-3 p-4 sm:p-5" aria-label={r.title}>
                 <div>
-                  <h2 className="text-lg font-bold">{r.title}</h2>
+                  <h2 className="text-base font-bold">{r.title}</h2>
                   <p className="flex items-center gap-1.5 text-[13px] text-muted" data-testid="report-basis">
                     <Info className="size-3.5 shrink-0" aria-hidden="true" /> {r.basis}
                   </p>

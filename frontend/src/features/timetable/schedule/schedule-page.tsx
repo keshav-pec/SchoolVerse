@@ -51,7 +51,7 @@ export function SchedulePage() {
 
   return (
     <>
-      <PageHeader eyebrow="Timetable" title="Schedule" description="Build the weekly timetable. Every change is checked for clashes before it is saved." />
+      <PageHeader title="Schedule" description="Build the weekly timetable. Every change is checked for clashes before it is saved." />
       {(loading || versions.isLoading) && <Skeleton className="h-64 rounded-card" role="status" aria-label="Loading" />}
       {versions.isError && <ErrorState error={versions.error} onRetry={() => void versions.refetch()} />}
       {!loading && !plan && <CreatePlanCard />}
@@ -98,7 +98,7 @@ export function StartRoute() {
   if (versions.data?.some(isOpen)) return <Navigate to="/timetable/schedule" replace />;
   return (
     <>
-      <PageHeader eyebrow="Timetable" title="Start" description="Choose how to fill the timetable." />
+      <PageHeader title="Start" />
       {(loading || versions.isLoading) && <Skeleton className="h-64 rounded-card" role="status" aria-label="Loading" />}
       {!loading && !plan && <CreatePlanCard />}
       {plan && versions.data && <StartPage plan={plan} onResult={setResult} />}

@@ -4,7 +4,7 @@ import { NotFoundPage } from '@/features/errors/not-found-page';
 import { GettingSetUpPage } from '@/features/setup/getting-set-up-page';
 import { useCurrentSchool } from '@/features/school-profile/api';
 import { ErrorState } from '@/components/sv/error-state';
-import type { Permission } from '@shared';
+import { PERMISSIONS, type Permission } from '@shared';
 import { useAuth, useSession } from '@/lib/auth';
 
 export function FullScreenLoader({ label = 'Loading your workspace…' }: { label?: string }) {
@@ -37,12 +37,12 @@ export function GuestOnly() {
 }
 
 /**
- * School Setup is for administrators, plus a limited read-only view for Faculty and Staff.
- * Anyone without `school:view` (Parents) lands on the friendly restricted page.
+ * School Setup is for administrators only (`school:view_config`).
+ * Everyone else (Faculty, Staff, Parents) lands on the friendly restricted page.
  */
 export function RequireSetupAccess() {
   const { can } = useAuth();
-  if (!can('school:view')) return <Navigate to="/restricted" replace />;
+  if (!can('school:view_config')) return <Navigate to="/restricted" replace />;
   return <Outlet />;
 }
 
@@ -199,6 +199,20 @@ export function RequireTimetableSchedule() {
 export function RequireTimetableAny({ any }: { any: Permission[] }) {
   const { can } = useAuth();
   if (!any.some((p) => can(p))) return <Navigate to="/restricted" replace />;
+  return <Outlet />;
+}
+
+/** Every timetable permission except plain `timetable:view`. Holding one is a timetable job (scheduling, cover, front office, reports). */
+const TIMETABLE_JOBS = PERMISSIONS.filter((p) => p.startsWith('timetable:') && p !== 'timetable:view');
+
+/** A teacher with no timetable job sees only their own timetable (My Timetable), never a class, room or colleague's. The server agrees. */
+export const hasTimetableJob = (can: (p: Permission) => boolean) => TIMETABLE_JOBS.some((p) => can(p));
+
+/** Views (any class, teacher or room): timetable job holders only. A teacher is sent to their own timetable. */
+export function RequireTimetableViews() {
+  const { can } = useAuth();
+  if (!can('timetable:view')) return <Navigate to="/restricted" replace />;
+  if (!hasTimetableJob(can)) return <Navigate to="/me/timetable" replace />;
   return <Outlet />;
 }
 

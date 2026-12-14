@@ -99,7 +99,7 @@ export function AdmissionTab({ student, readOnly }: { student: StudentAdminProfi
 
       <Card>
         <CardHeader>
-          <HelpHeading title="Outside IDs" help={EXTERNAL_ID_HELP} helpLabel="About outside IDs" className="text-lg font-bold" />
+          <HelpHeading title="Outside IDs" help={EXTERNAL_ID_HELP} helpLabel="About outside IDs" />
           {!readOnly && (
             <Can permission="student:manage">
               <Button size="sm" variant="outline" onClick={() => setAdding(true)}>

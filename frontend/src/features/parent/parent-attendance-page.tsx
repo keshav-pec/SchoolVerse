@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ComboboxField, TextareaField, TextField } from '@/components/ui/field';
 import { Skeleton } from '@/components/ui/skeleton';
+import { PageHeader } from '@/components/sv/page-header';
 import { ApiError } from '@/lib/api';
 import { messageFor } from '@/lib/errors';
 import { formatDateOnly } from '@/lib/format';
@@ -29,7 +30,7 @@ export function ParentAttendancePage() {
   if (query.isSuccess && kids.length === 0) return <Navigate to="/parent" replace />;
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-extrabold">Attendance</h1>
+      <PageHeader title="Attendance" />
       <ChildSwitcher kids={kids} selectedId={selectedId} onSelect={select} />
       {/* Keyed by child, so nothing from one child (a month, a form) is shown for another. */}
       {selectedId && <ChildAttendance key={selectedId} studentId={selectedId} />}
@@ -81,7 +82,7 @@ function ChildAttendance({ studentId }: { studentId: string }) {
       <p className="text-sm font-semibold text-muted">
         {s.studentName} · {s.classLabel ?? 'No class yet'}
       </p>
-      <TabIntro title="Attendance">
+      <TabIntro title="How this works">
         <p>{PARENT_COPY.intro}</p>
       </TabIntro>
       <div className="grid gap-4 lg:grid-cols-2">

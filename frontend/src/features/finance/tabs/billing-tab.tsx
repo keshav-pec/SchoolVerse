@@ -162,7 +162,7 @@ export function BillingTab() {
       {r && checked && (
         <Card aria-label="Check result">
           <CardHeader>
-            <h2 className="text-lg font-bold">
+            <h2 className="text-base font-bold">
               {monthLabel(r.periodKey)} <FinanceStatusPill status={r.state} />
             </h2>
             <Button variant="outline" size="sm" onClick={() => void checkAgain()} loading={check.isPending} loadingText="Checking…" disabled={r.state === 'ISSUED' || r.state === 'CANCELLED'}>

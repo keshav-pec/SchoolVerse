@@ -131,7 +131,6 @@ export function ColleaguesPage() {
   return (
     <>
       <PageHeader
-        eyebrow="People"
         title="Colleagues"
         description="People who work at the same location as you. You see their work details only."
       />

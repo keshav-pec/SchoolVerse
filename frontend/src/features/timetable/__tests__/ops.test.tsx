@@ -19,7 +19,7 @@ import {
   type VersionPhase,
   type VersionValidationDTO,
 } from '@shared';
-import { RequireParent, RequireTimetableAny } from '@/routes/guards';
+import { RequireParent, RequireTimetableAny, RequireTimetableViews } from '@/routes/guards';
 import { CLASS_OFFERING_ID, LOCATION_ID, TIMETABLE_PLAN_ID as PLAN_ID, academicSession, classSection, masterLocation, sessionFor, timetablePlan } from '@/test/fixtures';
 import { API, Ready, mockApi, renderWithApp, type Handlers } from '@/test/utils';
 import { MyTimetablePage } from '../../me/my-timetable-page';
@@ -207,7 +207,9 @@ function renderAt(route: string) {
           </Route>
           <Route path="/timetable/daily" element={<DailyPage />} />
           <Route path="/timetable/reports" element={<ReportsPage />} />
-          <Route path="/timetable/views" element={<ViewsPage />} />
+          <Route element={<RequireTimetableViews />}>
+            <Route path="/timetable/views" element={<ViewsPage />} />
+          </Route>
         </Route>
         <Route path="/me/timetable" element={<MyTimetablePage />} />
         <Route path="/schedule-stub" element={<p>Schedule</p>} />
@@ -299,6 +301,12 @@ describe('who can open what (TT-49)', () => {
     mockApi('FACULTY', base());
     renderAt('/timetable/versions');
     expect(await screen.findByText('Restricted page')).toBeInTheDocument();
+  });
+
+  it('a teacher opening Views (any class, teacher or room) lands on their own timetable instead', async () => {
+    mockApi('FACULTY', base({ [`GET ${API}/schedule/effective`]: { data: schedule([item(E1)]) } }));
+    renderAt('/timetable/views');
+    expect(await screen.findByRole('heading', { name: 'My Timetable' })).toBeInTheDocument();
   });
 
   it('a Staff login with only the Substitution Manager job reaches Daily Operations but not Versions', async () => {

@@ -190,7 +190,7 @@ function TeacherToday() {
 
   return (
     <div className="space-y-4">
-      <PageHeader eyebrow="Attendance" title="Today" description={data ? formatDateOnly(data.date) : undefined} />
+      <PageHeader title="Today" description={data ? formatDateOnly(data.date) : undefined} />
       <TabIntro title="Take attendance">
         <p>{COPY.todayIntro}</p>
       </TabIntro>

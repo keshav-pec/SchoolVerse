@@ -78,7 +78,7 @@ export function YearsTab() {
       {years.data?.map((y) => (
         <Card key={y.financialYearId} aria-label={`Financial year ${y.code}`}>
           <CardHeader>
-            <h2 className="text-lg font-bold">FY {y.code}</h2>
+            <h2 className="text-base font-bold">FY {y.code}</h2>
             <p className="text-sm text-muted">
               {formatDateOnly(y.startDate)} to {formatDateOnly(y.endDate)}
             </p>

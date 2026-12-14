@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { useForm, useWatch, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { createSchoolSchema, SCHOOL_PROFILE_FIELDS, updateSchoolSchema, type SchoolDTO, type UpdateSchoolInput } from '@shared';
@@ -11,10 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/sv/error-state';
 import { PageHeader } from '@/components/sv/page-header';
 import { SaveBar } from '@/components/sv/save-bar';
-import { useAuth } from '@/lib/auth';
 import { applyServerErrors } from '@/lib/errors';
-import { formatPhone } from '@/lib/format';
-import { localeLabel } from '@/lib/options';
 import { useCreateSchool, useCurrentSchool, useUpdateSchool } from './api';
 import { IdentifiersCard } from './identifiers-card';
 import { LogoUploader } from './logo-uploader';
@@ -26,45 +23,6 @@ function ProfileSkeleton() {
       <Skeleton className="h-64 rounded-card" />
       <Skeleton className="h-56 rounded-card" />
       <Skeleton className="h-56 rounded-card" />
-    </div>
-  );
-}
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="grid gap-1 sm:grid-cols-[190px_1fr]">
-      <dt className="text-sm text-muted">{label}</dt>
-      <dd className="text-sm font-medium break-words">{children || <span className="text-muted">—</span>}</dd>
-    </div>
-  );
-}
-
-/** Faculty / Staff: the limited, read-only view (operational fields only). */
-function ReadOnlyProfile({ school }: { school: SchoolDTO }) {
-  return (
-    <div className="space-y-6">
-      <Alert tone="info" title="Limited, read-only view">
-        Only School Admins can edit the school profile.
-      </Alert>
-      <Card>
-        <CardHeader>
-          <CardTitle>{school.displayName}</CardTitle>
-        </CardHeader>
-        <div className="mb-5">
-          <LogoUploader school={school} previewName={school.displayName} canEdit={false} />
-        </div>
-        <dl className="space-y-3.5">
-          <Row label="Legal name">{school.legalName}</Row>
-          <Row label="Short name">{school.shortName}</Row>
-          <Row label="Primary email">{school.primaryEmail}</Row>
-          <Row label="Primary phone">{formatPhone(school.primaryPhone)}</Row>
-          <Row label="Alternate phone">{school.alternatePhone ? formatPhone(school.alternatePhone) : ''}</Row>
-          <Row label="Website">{school.websiteUrl}</Row>
-          <Row label="Time zone">{school.defaultTimezone.replace(/_/g, ' ')}</Row>
-          <Row label="Currency">{school.defaultCurrency}</Row>
-          <Row label="Language & region">{localeLabel(school.defaultLocale)}</Row>
-        </dl>
-      </Card>
     </div>
   );
 }
@@ -166,27 +124,18 @@ function ProfileForm({ school }: { school: SchoolDTO | null }) {
 }
 
 export function SchoolProfilePage() {
-  const { can } = useAuth();
   const q = useCurrentSchool();
-  const canEdit = can('school:edit');
   const school = q.data ?? null;
 
   return (
     <>
       <PageHeader
-        eyebrow="School Setup"
         title="School Profile"
         description={school ? 'Your school’s identity, contact details and operational defaults.' : 'Tell us about your school. This becomes the single source of truth for the whole ERP.'}
       />
       {q.isLoading && <ProfileSkeleton />}
       {q.isError && <ErrorState error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />}
-      {q.isSuccess && !school && !canEdit && (
-        <Alert tone="info" title="Your school is getting set up">
-          Your School Admin hasn’t created the school profile yet. Check back soon.
-        </Alert>
-      )}
-      {q.isSuccess && canEdit && <ProfileForm key={school?.schoolId ?? 'new'} school={school} />}
-      {q.isSuccess && school && !canEdit && <ReadOnlyProfile school={school} />}
+      {q.isSuccess && <ProfileForm key={school?.schoolId ?? 'new'} school={school} />}
       {q.isSuccess && school && <div className="mt-6"><IdentifiersCard schoolId={school.schoolId} /></div>}
     </>
   );

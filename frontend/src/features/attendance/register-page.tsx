@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowLeft, Check, ChevronDown, Clock, Lock, NotebookPen, PencilLine, RefreshCw, Search, UserCheck, UserX, WifiOff } from 'lucide-react';
+import { Check, ChevronDown, Clock, Lock, NotebookPen, PencilLine, RefreshCw, Search, UserCheck, UserX, WifiOff } from 'lucide-react';
 import {
   ATTENDANCE_REASON_LABELS,
   ATTENDANCE_REASONS,
@@ -25,6 +25,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { ComboboxField, TextareaField, TextField } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import { BackLink } from '@/components/sv/back-link';
+import { PageHeader } from '@/components/sv/page-header';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { messageFor } from '@/lib/errors';
@@ -394,23 +396,10 @@ function RegisterScreen({ registerId }: { registerId: string }) {
 
   return (
     <div className="space-y-4 pb-24 lg:pb-4">
-      <Link to={session?.user.role === 'FACULTY' ? '/attendance/today' : `/attendance/log?date=${reg.date}`} className="inline-flex items-center gap-1 text-sm font-semibold text-brand hover:underline">
-        <ArrowLeft className="size-4" aria-hidden="true" /> {session?.user.role === 'FACULTY' ? 'Back To Today' : 'Back To Attendance Log'}
-      </Link>
-
-      <header className="space-y-1">
-        <p className="text-[11px] font-bold tracking-[0.14em] text-brand uppercase">Attendance register</p>
-        <h1 className="text-[22px] leading-tight font-extrabold text-ink">{classLine(reg)}</h1>
-        <p className="flex flex-wrap gap-x-3 text-sm text-muted">
-          <span>{formatDateOnly(reg.date)}</span>
-          {reg.start && reg.end && (
-            <span>
-              {reg.start}–{reg.end}
-            </span>
-          )}
-          {teachers && <span>Teacher: {teachers}</span>}
-        </p>
-      </header>
+      <div>
+        <BackLink to={session?.user.role === 'FACULTY' ? '/attendance/today' : `/attendance/log?date=${reg.date}`}>{session?.user.role === 'FACULTY' ? 'Today' : 'Attendance Log'}</BackLink>
+        <PageHeader title={classLine(reg)} description={[formatDateOnly(reg.date), reg.start && reg.end ? `${reg.start}–${reg.end}` : null, teachers ? `Teacher: ${teachers}` : null].filter(Boolean).join(' · ')} />
+      </div>
 
       {/* What the server says about this register. */}
       {reg.status !== 'DRAFT' && (

@@ -1,6 +1,6 @@
-import { minutesToClock, MAX_RANGE_DAYS, type EffectiveDayDTO, type EffectiveItemDTO, type EffectiveQuery, type EffectiveScheduleDTO, type FreeSlotDTO, type ScheduleTarget } from '@shared';
+import { minutesToClock, MAX_RANGE_DAYS, PERMISSIONS, type EffectiveDayDTO, type EffectiveItemDTO, type EffectiveQuery, type EffectiveScheduleDTO, type FreeSlotDTO, type ScheduleTarget } from '@shared';
 import { AppError } from '../../../core/errors';
-import type { ServiceContext } from '../../../platform/rbac/tenant-context';
+import { can, type ServiceContext } from '../../../platform/rbac/tenant-context';
 import { SectionOffering } from '../../academic/offering.model';
 import { PhysicalSpace } from '../../spaces/space.models';
 import { findCallerEmployee } from '../../staff/access';
@@ -200,6 +200,15 @@ export interface ReadOptions {
   hideRooms?: boolean;
 }
 
+/** Every timetable permission except plain `timetable:view`: holding any of them is a timetable job (scheduling, cover, front office, reports). */
+const TIMETABLE_JOBS = PERMISSIONS.filter((p) => p.startsWith('timetable:') && p !== 'timetable:view');
+
+/**
+ * A teacher with only `timetable:view` (no timetable job) sees their own timetable and nobody else's:
+ * no class, room, group, student or colleague timetables.
+ */
+export const ownTimetableOnly = (ctx: ServiceContext) => !TIMETABLE_JOBS.some((p) => can(ctx, p));
+
 /** The effective schedule of a section, teacher, room, student or group for one date or a run of dates. */
 export async function readEffective(ctx: ServiceContext, q: EffectiveQuery, options: ReadOptions = {}): Promise<EffectiveScheduleDTO> {
   const today = await todayFor(ctx);
@@ -210,6 +219,10 @@ export async function readEffective(ctx: ServiceContext, q: EffectiveQuery, opti
     const me = await findCallerEmployee(ctx);
     if (!me) throw AppError.notFound('Your login is not linked to a teacher record.');
     employeeId = me._id;
+  }
+  if (!options.trusted && ownTimetableOnly(ctx)) {
+    const me = q.employeeId === 'me' ? null : await findCallerEmployee(ctx);
+    if (!q.employeeId || (q.employeeId !== 'me' && (!me || me._id !== employeeId))) throw new AppError('FORBIDDEN', 'You can only see your own timetable.');
   }
   const target = await resolveTarget(ctx, q, from, to, { employeeId });
   const plans: TimetablePlanDoc[] = [];

@@ -458,9 +458,9 @@ export function ExamRulesPage() {
   return (
     <StudentContextProvider>
       <div className="space-y-4">
-        <PageHeader eyebrow="Exams" title="Exam Rules" />
         <ContextBar />
-        <TabIntro title="Exam Rules" need="required">
+        <PageHeader title="Exam Rules" />
+        <TabIntro title="How this works" need="required">
           <p>{COPY.rulesIntro}</p>
         </TabIntro>
         <RulesBody />

@@ -157,7 +157,7 @@ export function PromotionPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Students" title="Promotion" description="Move students to next year’s class." />
+      <PageHeader title="Promotion" />
       <TabIntro title="About promotion" className="mb-4">
         {PROMOTION_INTRO}
       </TabIntro>

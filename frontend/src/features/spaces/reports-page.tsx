@@ -51,9 +51,8 @@ export function SpaceReportsPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Campus"
         title="Reports"
-        description="Lists about rooms and classrooms."
+       
         actions={
           <Can permission="space:export">
             <Button asChild variant="outline">

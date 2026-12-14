@@ -75,7 +75,7 @@ export function AttentionPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Students" title="Needs Attention" description="Things to finish, so every student is fully set up." />
+      <PageHeader title="Needs Attention" />
       <TabIntro title="About this list" className="mb-4">
         {ATTENTION_INTRO}
       </TabIntro>

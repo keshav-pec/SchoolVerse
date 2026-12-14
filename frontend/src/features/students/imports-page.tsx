@@ -53,14 +53,14 @@ export function ImportsPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Students" title="Imports" description="Add many students at once from a CSV file." />
+      <PageHeader title="Imports" />
       <TabIntro title="About imports" className="mb-4">
         {IMPORTS_INTRO}
       </TabIntro>
 
       <Card className="mb-4">
         <CardHeader>
-          <CardTitle className="text-lg">Upload a file</CardTitle>
+          <CardTitle>Upload a file</CardTitle>
           <Button asChild variant="outline" size="sm">
             <a href={IMPORT_TEMPLATE_URL} download>
               <Download /> Download Sample Template

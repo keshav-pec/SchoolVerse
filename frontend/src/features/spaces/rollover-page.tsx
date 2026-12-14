@@ -138,7 +138,7 @@ export function RolloverPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Campus" title="Rollover" description="Carry Home Classrooms into the next school year." />
+      <PageHeader title="Rollover" />
       <TabIntro title="How this works" className="mb-4">
         {ROLLOVER_INTRO}
       </TabIntro>

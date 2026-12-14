@@ -19,6 +19,7 @@ import { Pager } from '@/components/sv/pager';
 import { ImpactPreview } from '@/components/finance/impact-preview';
 import { Money } from '@/components/finance/money';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
+import { StatTile } from '@/components/sv/stat-tile';
 import { useAuth } from '@/lib/auth';
 import { messageFor } from '@/lib/errors';
 import { formatMoney } from '@/lib/money';
@@ -77,14 +78,7 @@ export function SalaryDrawer({ runId, row, onClose }: { runId: string; row: RunE
 }
 
 function Tile({ label, paise, tip }: { label: string; paise: number; tip?: ReactNode }) {
-  return (
-    <div className="rounded-xl border border-line bg-white px-4 py-3" role="group" aria-label={label}>
-      <p className="flex items-center gap-1 text-[13px] font-semibold text-muted">
-        {label} {tip}
-      </p>
-      <p className="text-xl font-extrabold tabular-nums">{formatMoney(paise)}</p>
-    </div>
-  );
+  return <StatTile label={label} value={formatMoney(paise)} help={tip} />;
 }
 
 /** Where each payroll problem is fixed. */

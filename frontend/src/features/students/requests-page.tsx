@@ -42,7 +42,7 @@ export function StudentRequestsPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Students" title="Parent requests" description="Parents ask here to correct details they can’t edit themselves." />
+      <PageHeader title="Parent Requests" />
       <TabIntro title="About parent requests" className="mb-4">
         {REQUESTS_INTRO}
       </TabIntro>

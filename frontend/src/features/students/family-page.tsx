@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { RELATIONSHIP_TYPES, type GuardianChildDTO, type GuardianFamilyDTO, type StudentDirectoryDTO } from '@shared';
-import { ArrowLeft, Mail, Pencil, Phone, Plus, Search, UserPlus } from 'lucide-react';
+import { Mail, Pencil, Phone, Plus, Search, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert } from '@/components/ui/alert';
 import { Avatar } from '@/components/ui/avatar';
@@ -15,6 +15,7 @@ import { Can } from '@/components/sv/can';
 import { ConfirmDialog } from '@/components/sv/confirm-dialog';
 import { ErrorState } from '@/components/sv/error-state';
 import { InfoGrid, InfoItem } from '@/components/sv/info-grid';
+import { BackLink } from '@/components/sv/back-link';
 import { useDebouncedValue } from '@/hooks/use-debounce';
 import { api, ApiError } from '@/lib/api';
 import { FormProblem } from '@/lib/errors';
@@ -158,9 +159,7 @@ function FamilyView({ personId }: { personId: string }) {
 
   return (
     <>
-      <Link to="/families" className="mb-2 inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-brand">
-        <ArrowLeft className="size-4" /> Families
-      </Link>
+      <BackLink to="/families">Families</BackLink>
       <header className="mb-4 flex flex-col gap-3 rounded-card border border-line bg-white p-4 shadow-card sm:flex-row sm:items-center sm:px-5">
         <Avatar name={f.fullName} className="size-14 text-xl" />
         <div className="min-w-0 flex-1">

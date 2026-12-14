@@ -41,8 +41,8 @@ export function RequestsPage() {
 
   return (
     <>
-      <PageHeader eyebrow="People" title="Change requests" description="Staff ask here to change details they can’t edit themselves." />
-      <TabIntro title="Change requests" className="mb-4">
+      <PageHeader title="Change Requests" />
+      <TabIntro title="How this works" className="mb-4">
         <p>Staff can’t change their legal name, date of birth, IDs or bank details on their own. They send a request, and it waits here for you.</p>
         <p>
           <b>Approve</b> updates their record straight away. <b>Reject</b> changes nothing; write a short note so they know what to fix. IDs and bank numbers show only the last few digits.

@@ -111,7 +111,7 @@ export function SubstitutionsTab({ planId, locationId, date }: { planId: string;
   return (
     <div className="space-y-4">
       <Card className="space-y-3 p-4 sm:p-5">
-        <h2 className="flex items-center gap-1.5 text-lg font-bold">
+        <h2 className="flex items-center gap-1.5 text-base font-bold">
           Teacher Absent <InfoTip label="About substitutes">{DAILY_TIPS.substitute}</InfoTip>
         </h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

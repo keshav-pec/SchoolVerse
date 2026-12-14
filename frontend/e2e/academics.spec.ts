@@ -202,7 +202,6 @@ test('faculty gets a read-only Academic Structure and the API refuses their writ
   await login(page, 'faculty@greenfield.demo');
   await page.goto('/academics');
   await expect(page.getByRole('heading', { name: 'Academic Structure' })).toBeVisible();
-  await expect(page.getByText(/limited, read-only view/i)).toBeVisible();
   await expect(page.getByRole('button', { name: /create academic session|add subject|publish|activate|clone/i })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Academic Setup' })).toHaveCount(0);
   await page.goto('/academics/subjects');

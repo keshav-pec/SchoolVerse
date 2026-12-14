@@ -196,9 +196,9 @@ export function ExamsOverviewPage() {
   return (
     <StudentContextProvider>
       <div className="space-y-4">
-        <PageHeader eyebrow="Exams" title="Exams" />
         <ContextBar />
-        <TabIntro title="Exams overview">
+        <PageHeader title="Exams Overview" />
+        <TabIntro title="How this works">
           <p>{COPY.overviewIntro}</p>
         </TabIntro>
         <OverviewBody />

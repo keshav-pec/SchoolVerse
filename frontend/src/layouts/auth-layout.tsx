@@ -4,11 +4,11 @@ import { MapPin, ShieldCheck, Sparkles } from 'lucide-react';
 import { CampusScene } from '@/components/illustrations/campus-scene';
 import { Logo } from '@/components/sv/logo';
 
-const CHIPS = [
-  { Icon: MapPin, text: 'Every campus, one source of truth', cls: 'left-6 top-[18%] bg-white text-ink', delay: 0.3 },
-  { Icon: ShieldCheck, text: 'Your data stays in your school', cls: 'right-6 top-[38%] bg-sun text-navy', delay: 0.5 },
-  { Icon: Sparkles, text: 'Set up in minutes, not months', cls: 'left-10 bottom-[30%] bg-lavender text-white', delay: 0.7 },
-];
+// const CHIPS = [
+//   { Icon: MapPin, text: 'Every campus, one source of truth', cls: 'left-6 top-[18%] bg-white text-ink', delay: 0.3 },
+//   { Icon: ShieldCheck, text: 'Your data stays in your school', cls: 'right-6 top-[38%] bg-sun text-navy', delay: 0.5 },
+//   { Icon: Sparkles, text: 'Set up in minutes, not months', cls: 'left-10 bottom-[30%] bg-lavender text-white', delay: 0.7 },
+// ];
 
 export function AuthLayout() {
   return (
@@ -20,7 +20,7 @@ export function AuthLayout() {
             <Outlet />
           </div>
         </main>
-        <p className="text-center text-xs text-muted lg:text-left">© {new Date().getFullYear()} SchoolVerse · The friendly School ERP</p>
+        <p className="text-center text-xs text-muted lg:text-left">© {new Date().getFullYear()} SchoolVerse</p>
       </div>
 
       <aside className="relative hidden overflow-hidden bg-navy lg:flex lg:flex-col lg:justify-between lg:p-12" aria-hidden="true">
@@ -39,7 +39,7 @@ export function AuthLayout() {
 
         <div className="relative mx-auto w-full max-w-[560px]">
           <CampusScene />
-          {CHIPS.map(({ Icon, text, cls, delay }) => (
+          {/* {CHIPS.map(({ Icon, text, cls, delay }) => (
             <motion.div
               key={text}
               initial={{ opacity: 0, y: 12, scale: 0.95 }}
@@ -50,7 +50,7 @@ export function AuthLayout() {
               <Icon className="size-4" />
               {text}
             </motion.div>
-          ))}
+          ))} */}
         </div>
       </aside>
     </div>

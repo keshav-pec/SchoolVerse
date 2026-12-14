@@ -56,15 +56,15 @@ function OperationsScreen() {
 
   return (
     <div className="space-y-4">
-      <PageHeader eyebrow="Attendance" title="Needs Attention" description={formatDateOnly(date)} />
-      <TabIntro title="What needs you">
-        <p>{OPS_COPY.intro}</p>
-      </TabIntro>
       <ContextBar
         extra={
           <Input aria-label="Day" type="date" className="h-8 w-40" value={date} max={todayIso()} onChange={(e) => e.target.value && setParam({ date: e.target.value === todayIso() ? null : e.target.value, row: null })} />
         }
       />
+      <PageHeader title="Needs Attention" description={formatDateOnly(date)} />
+      <TabIntro title="What needs you">
+        <p>{OPS_COPY.intro}</p>
+      </TabIntro>
 
       {q.isLoading || ctx.loading ? (
         <Skeleton className="h-60 rounded-card" />

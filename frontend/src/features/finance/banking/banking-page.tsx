@@ -148,7 +148,7 @@ export function BankingPage() {
   if (active.length === 0)
     return (
       <>
-        <PageHeader eyebrow="Finance" title="Banking" />
+        <PageHeader title="Banking" />
         <EmptyState
           title="No bank account yet"
           description="Add the school’s bank account first. Then you can import its statements here."
@@ -165,9 +165,8 @@ export function BankingPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Finance"
         title="Banking"
-        description="Match the bank statement with the school’s records."
+       
         actions={
           <>
             <Button variant="outline" onClick={() => setImporting(true)}>
@@ -180,7 +179,7 @@ export function BankingPage() {
         }
       />
       <div className="space-y-4">
-        <TabIntro title="Banking">{BANKING_INTRO}</TabIntro>
+        <TabIntro title="How this works">{BANKING_INTRO}</TabIntro>
         <div className="flex flex-wrap items-center gap-3">
           <Combobox
             aria-label="Bank account"

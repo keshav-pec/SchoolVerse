@@ -41,7 +41,7 @@ export function FamiliesPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Students" title="Families" description="Each parent once, with every child linked to them." />
+      <PageHeader title="Families" />
       <TabIntro title="About families" className="mb-4">
         {FAMILIES_INTRO}
       </TabIntro>

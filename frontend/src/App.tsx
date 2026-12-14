@@ -120,6 +120,7 @@ import {
   RequireTimetableAny,
   RequireTimetableSchedule,
   RequireTimetableSetup,
+  RequireTimetableViews,
 } from '@/routes/guards';
 
 /** Admins get the Academic Setup dashboard; Faculty and Staff get the read-only Academic Structure page. */
@@ -356,7 +357,7 @@ const router = createBrowserRouter([
                         children: [{ path: 'reports', element: <ReportsPage /> }],
                       },
                       {
-                        element: <RequireTimetableAny any={['timetable:view']} />,
+                        element: <RequireTimetableViews />,
                         children: [{ path: 'views', element: <ViewsPage /> }],
                       },
                     ],

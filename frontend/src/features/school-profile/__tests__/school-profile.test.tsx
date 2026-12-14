@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { school, SCHOOL_ID } from '@/test/fixtures';
 import { API, mockApi, renderWithApp } from '@/test/utils';
 import { AppShell } from '@/layouts/app-shell';
-import { RequireAuth } from '@/routes/guards';
+import { RequireAuth, RequireSetupAccess } from '@/routes/guards';
 import { SchoolProfilePage } from '../school-profile-page';
 
 const base = {
@@ -52,15 +52,22 @@ describe('School Profile page', () => {
     expect(code).toHaveAttribute('aria-invalid', 'true');
   });
 
-  it('gives Faculty a read-only profile with no form and no identifiers', async () => {
-    mockApi('FACULTY', base);
-    renderWithApp(<SchoolProfilePage />, { route: '/school-setup/profile' });
-
-    expect(await screen.findByText(/limited, read-only view/i)).toBeInTheDocument();
-    expect(screen.getByText('Greenfield Public School Society')).toBeInTheDocument();
-    expect(screen.queryByLabelText(/^school name/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /upload logo|replace logo/i })).not.toBeInTheDocument();
-    expect(screen.queryByText(/official identifiers/i)).not.toBeInTheDocument();
+  it('keeps School Setup for admins: Faculty and Staff are sent to the restricted page', async () => {
+    for (const role of ['FACULTY', 'STAFF'] as const) {
+      mockApi(role, base);
+      const { unmount } = renderWithApp(
+        <Routes>
+          <Route path="/school-setup" element={<RequireSetupAccess />}>
+            <Route path="profile" element={<SchoolProfilePage />} />
+          </Route>
+          <Route path="/restricted" element={<p>Restricted page</p>} />
+        </Routes>,
+        { route: '/school-setup/profile' },
+      );
+      expect(await screen.findByText('Restricted page')).toBeInTheDocument();
+      expect(screen.queryByLabelText(/^school name/i)).not.toBeInTheDocument();
+      unmount();
+    }
   });
 
   it('offers to create the profile when the workspace has none yet', async () => {

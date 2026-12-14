@@ -37,9 +37,8 @@ export function CollectPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Finance"
         title="Collect Payments"
-        description="Take fees, check payments in the bank, and give receipts."
+       
         actions={
           <Can permission="finance:billing:create">
             <Button variant="outline" onClick={() => setReminders(true)}>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { ArrowLeft, History, Info, Layers, ListChecks, Lock, Network } from 'lucide-react';
+import { History, Info, Layers, ListChecks, Lock, Network, MapPin } from 'lucide-react';
 import { BookOpen, CalendarRange, GraduationCap } from 'lucide-react';
 import type { SessionStatus, ValidationResultDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
@@ -9,6 +9,7 @@ import { Combobox } from '@/components/ui/combobox';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ErrorState } from '@/components/sv/error-state';
 import { PageHeader } from '@/components/sv/page-header';
+import { BackLink } from '@/components/sv/back-link';
 import { useAuth } from '@/lib/auth';
 import { formatDateOnly } from '@/lib/format';
 import { useSession, useSessions } from './api';
@@ -61,16 +62,30 @@ export function SessionPage() {
 
   return (
     <>
-      <Link to="/academics" className="mb-2 inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-brand">
-        <ArrowLeft className="size-4" /> Academic Setup
-      </Link>
+      <BackLink to="/academics">Academic Setup</BackLink>
+      {/* Same bar, same place as the year and campus bar on other screens: above the title. */}
+      {session.locations.length > 1 && (
+        <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-line bg-white px-3 py-1" role="group" aria-label="Which location">
+          <MapPin className="size-4 text-brand" aria-hidden="true" />
+          <Combobox
+            aria-label="Location"
+            describedBy="session-location-hint"
+            className="h-8 w-52"
+            value={locationId}
+            onChange={setChosenLocation}
+            options={session.locations.map((l) => ({ value: l.locationId, label: l.locationName ?? '', hint: l.boardCode ?? undefined }))}
+            searchPlaceholder="Search locations…"
+          />
+          <span id="session-location-hint" className="text-[13px] text-muted">Classes and subjects differ per location.</span>
+        </div>
+      )}
       <PageHeader
-        eyebrow={`${session.code} · ${formatDateOnly(session.startDate)} to ${formatDateOnly(session.endDate)}`}
         title={
           <span className="flex flex-wrap items-center gap-3">
             {session.name} <SessionPill status={session.status} />
           </span>
         }
+        description={`${session.code} · ${formatDateOnly(session.startDate)} to ${formatDateOnly(session.endDate)}`}
         actions={<LifecycleButtons session={session} validationErrors={errors} />}
       />
 
@@ -100,24 +115,6 @@ export function SessionPage() {
           </Alert>
         ))}
       </div>
-
-      {session.locations.length > 1 && (
-        <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <span className="text-sm font-semibold text-ink" aria-hidden="true">
-            Location
-          </span>
-          <Combobox
-            aria-label="Location"
-            describedBy="session-location-hint"
-            className="h-10 w-64"
-            value={locationId}
-            onChange={setChosenLocation}
-            options={session.locations.map((l) => ({ value: l.locationId, label: l.locationName ?? '', hint: l.boardCode ?? undefined }))}
-            searchPlaceholder="Search locations…"
-          />
-          <span id="session-location-hint" className="text-[13px] text-muted">Classes and subjects differ per location.</span>
-        </div>
-      )}
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList aria-label="Session setup">

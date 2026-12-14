@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Navigate } from 'react-router';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/sv/error-state';
+import { PageHeader } from '@/components/sv/page-header';
 import { cn } from '@/lib/utils';
 import { useEffective } from '../timetable/ops/api';
 import { DaySection, WeekView } from '../timetable/ops/effective-view';
@@ -25,7 +26,7 @@ export function ParentTimetablePage() {
   const kid = kids.find((c) => c.studentId === selectedId);
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-extrabold">Timetable</h1>
+      <PageHeader title="Timetable" />
       <ChildSwitcher kids={kids} selectedId={selectedId} onSelect={select} />
       {kid && <p className="text-sm font-semibold text-muted">{kid.displayName || kid.fullName} · {kid.classSection?.label ?? 'No class yet'}</p>}
       <div role="tablist" aria-label="Today or week" className="flex w-fit rounded-control border border-line bg-white p-0.5">

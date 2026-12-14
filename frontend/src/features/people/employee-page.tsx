@@ -1,18 +1,7 @@
 import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { useParams, useSearchParams } from 'react-router';
 import { EMPLOYEE_CATEGORY_LABELS } from '@shared';
-import {
-  ArrowLeft,
-  BookOpenCheck,
-  Contact,
-  FileText,
-  History,
-  KeyRound,
-  LayoutGrid,
-  Lock,
-  ShieldCheck,
-  Wrench,
-} from 'lucide-react';
+import { BookOpenCheck, Contact, FileText, History, KeyRound, LayoutGrid, Lock, ShieldCheck, Wrench } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Avatar } from '@/components/ui/avatar';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -20,6 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { InfoTip } from '@/components/ui/tooltip';
 import { EmployeeStatusPill } from '@/components/sv/employee-status';
 import { ErrorState } from '@/components/sv/error-state';
+import { BackLink } from '@/components/sv/back-link';
 import { formatDateOnly } from '@/lib/format';
 import { useAuth } from '@/lib/auth';
 import { useEmployee } from './api';
@@ -69,12 +59,7 @@ export function EmployeePage() {
 
   return (
     <>
-      <Link
-        to="/people"
-        className="mb-2 inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-brand"
-      >
-        <ArrowLeft className="size-4" /> Faculty &amp; Staff
-      </Link>
+      <BackLink to="/people">Faculty &amp; Staff</BackLink>
 
       <header className="mb-4 flex flex-col gap-3 rounded-card border border-line bg-white p-4 shadow-card sm:flex-row sm:items-center sm:gap-4 sm:px-5">
         <Avatar name={employee.fullName} className="size-12 text-lg" />

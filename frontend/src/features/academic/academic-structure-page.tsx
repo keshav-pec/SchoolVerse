@@ -1,8 +1,6 @@
 import { useState } from 'react';
-import { Info } from 'lucide-react';
 import { SESSION_STATUS_LABELS, type AcademicContextDTO } from '@shared';
 import { LostPlanet } from '@/components/illustrations/lost-planet';
-import { Alert } from '@/components/ui/alert';
 import { Card } from '@/components/ui/card';
 import { ComboboxField } from '@/components/ui/field';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -65,7 +63,7 @@ export function AcademicStructurePage() {
   const context = useAcademicContext({ academicSessionId: current?.academicSessionId, locationId: location?.locationId });
   const classes = context.data?.classes ?? [];
 
-  const header = <PageHeader eyebrow="Academics" title="Academic Structure" description="A read-only view of your school’s sessions, classes, sections and subjects." />;
+  const header = <PageHeader title="Academic Structure" description="Your school’s sessions, classes, sections and subjects." />;
   if (sessions.isLoading) return <>{header}<Skeleton className="h-64 rounded-card" role="status" aria-label="Loading academic structure" /></>;
   if (sessions.isError) return <ErrorState error={sessions.error} onRetry={() => void sessions.refetch()} retrying={sessions.isFetching} />;
   if (!current) return <>{header}<Card><EmptyState illustration={<LostPlanet className="w-44" />} title="No published academic session yet" description="Your School Admin is still planning the year. It will show up here once it is published." /></Card></>;
@@ -73,9 +71,6 @@ export function AcademicStructurePage() {
   return (
     <>
       {header}
-      <Alert tone="info" className="mb-4">
-        <span className="inline-flex items-center gap-1.5"><Info className="size-4" aria-hidden="true" /> This is a limited, read-only view. Ask your School Admin for changes.</span>
-      </Alert>
       <div className="mb-4 grid gap-4 sm:grid-cols-3">
         <ComboboxField
           label="Session"

@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowLeft, Clock, DoorOpen, NotebookPen, Save, Send, UserCheck, UserX } from 'lucide-react';
+import { Clock, DoorOpen, NotebookPen, Save, Send, UserCheck, UserX } from 'lucide-react';
 import { EXAM_INCIDENT_KINDS, EXAM_INCIDENT_LABELS, EXAM_PRESENCE_LABELS, EXAM_PRESENCE_STATUSES, type ExamIncidentKind, type ExamPresenceStatus, type ExamRegisterDTO, type ExamSittingRegistersDTO } from '@shared';
 import { ConfirmDialog } from '@/components/sv/confirm-dialog';
 import { ErrorState } from '@/components/sv/error-state';
@@ -15,6 +15,7 @@ import { Card } from '@/components/ui/card';
 import { ComboboxField, TextareaField, TextField } from '@/components/ui/field';
 import { Skeleton } from '@/components/ui/skeleton';
 import { InfoTip } from '@/components/ui/tooltip';
+import { BackLink } from '@/components/sv/back-link';
 import { FormProblem, messageFor } from '@/lib/errors';
 import { formatDateOnly, formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -221,18 +222,10 @@ export function ExamRegisterPage() {
   const d = q.data;
   return (
     <div className="space-y-4">
-      <PageHeader
-        eyebrow={d.examName}
-        title={`Exam-day register: ${d.paper}`}
-        description={`${formatDateOnly(d.date)} · ${d.startTime}–${d.endTime}`}
-        actions={
-          <Button asChild variant="outline" size="sm">
-            <Link to="/exams/my-marks">
-              <ArrowLeft aria-hidden="true" /> My Marks
-            </Link>
-          </Button>
-        }
-      />
+      <div>
+        <BackLink to="/exams/my-marks">My Marks</BackLink>
+        <PageHeader title={`Exam-day register: ${d.paper}`} description={`${d.examName} · ${formatDateOnly(d.date)} · ${d.startTime}–${d.endTime}`} />
+      </div>
       <TabIntro title="Exam-day register">
         <p>
           {COPY.registerIntro}{' '}

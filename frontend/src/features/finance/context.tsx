@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Outlet } from 'react-router';
-import { Landmark } from 'lucide-react';
+import { CalendarRange } from 'lucide-react';
 import type { FinancialYearDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Combobox } from '@/components/ui/combobox';
@@ -46,11 +46,11 @@ function YearPicker() {
   const { year, years, setYearId } = useFinanceYear();
   return (
     <span className="flex items-center gap-2 text-sm font-semibold text-ink">
-      <Landmark className="size-4 text-brand" aria-hidden="true" />
+      <CalendarRange className="size-4 text-brand" aria-hidden="true" />
       <span className="sr-only">Financial year</span>
       <Combobox
         aria-label="Financial year"
-        className="h-9 w-40"
+        className="h-8 w-40"
         value={year?.financialYearId ?? ''}
         onChange={setYearId}
         options={years.map((y) => ({ value: y.financialYearId, label: `FY ${y.code}` }))}

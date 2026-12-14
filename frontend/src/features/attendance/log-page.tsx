@@ -45,15 +45,15 @@ function LogScreen() {
 
   return (
     <div className="space-y-4">
-      <PageHeader eyebrow="Attendance" title="Attendance Log" description={formatDateOnly(date)} />
-      <TabIntro title="Every class for the day">
-        <p>{OPS_COPY.logIntro}</p>
-      </TabIntro>
       <ContextBar
         extra={
           <Input aria-label="Day" type="date" className="h-8 w-40" value={date} max={todayIso()} onChange={(e) => e.target.value && setParam({ date: e.target.value === todayIso() ? null : e.target.value })} />
         }
       />
+      <PageHeader title="Attendance Log" description={formatDateOnly(date)} />
+      <TabIntro title="Every class for the day">
+        <p>{OPS_COPY.logIntro}</p>
+      </TabIntro>
       <AllRegisters scope={{ locationId: ctx.locationId, academicSessionId: ctx.sessionId, date }} />
     </div>
   );

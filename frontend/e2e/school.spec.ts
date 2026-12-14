@@ -1,24 +1,18 @@
 import { expect, test } from '@playwright/test';
 import { expectToast, login } from './helpers';
 
-test.describe('faculty read-only', () => {
-  test('faculty sees a read-only school setup, and the server agrees', async ({ page }) => {
+test.describe('school setup is admin-only', () => {
+  test('faculty has no School Setup section or pages, and the server refuses their writes', async ({ page }) => {
     await login(page, 'faculty@greenfield.demo');
     await expect(page).toHaveURL('/');
 
-    // There is no School Setup overview, and /school-setup lands on the profile.
-    await expect(page.getByRole('link', { name: 'Overview' })).toHaveCount(0);
-    await page.goto('/school-setup');
-    await expect(page).toHaveURL(/\/school-setup\/profile$/);
-    await expect(page.getByText(/limited, read-only view/i)).toBeVisible();
-    await expect(page.getByRole('button', { name: /save changes|upload logo|replace logo/i })).toHaveCount(0);
-
-    // Locations: active ones only, with no way to change anything.
-    await page.goto('/school-setup/locations');
-    await expect(page.getByRole('link', { name: 'Chandigarh Campus' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Panchkula Campus' })).toHaveCount(0); // drafts are admin-only
-    await expect(page.getByRole('button', { name: /add location/i })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /actions for/i })).toHaveCount(0);
+    // No School Setup links in the sidebar, and its pages send them to the restricted page.
+    await expect(page.getByRole('link', { name: 'School Profile' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Locations' })).toHaveCount(0);
+    for (const path of ['/school-setup', '/school-setup/profile', '/school-setup/locations']) {
+      await page.goto(path);
+      await expect(page).toHaveURL(/\/restricted$/);
+    }
 
     // Bypassing the UI does not help: the API refuses.
     const res = await page.request.patch('/api/v1/schools/current-does-not-matter', { data: { displayName: 'Hacked' } });

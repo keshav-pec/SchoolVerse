@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
+import { PageHeader } from '@/components/sv/page-header';
 import { formatDateOnly } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useParentChild, useParentMutation, useParentSubjectChoice } from './api';
@@ -85,14 +86,11 @@ export function ParentSubjectChoicePage() {
 
   return (
     <div className="max-w-3xl space-y-4">
+      <PageHeader
+        title={`Choose subjects for ${name}`}
+        description={`${d.className ? `${d.className}. ` : ''}${d.startsOn ? `Classes start on ${formatDateOnly(d.startsOn)}. ` : ''}Pick one option in each box, then tap Save Subjects.`}
+      />
       <ChildSwitcher kids={children} selectedId={selectedId} onSelect={select} />
-      <div>
-        <h1 className="text-[22px] font-extrabold">Choose subjects for {name}</h1>
-        <p className="text-sm text-muted">
-          {d.className ? `${d.className}. ` : ''}
-          {d.startsOn ? `Classes start on ${formatDateOnly(d.startsOn)}. ` : ''}Pick one option in each box, then tap Save Subjects.
-        </p>
-      </div>
       {d.groups.length === 0 ? (
         <EmptyState illustration={<CheckCircle2 className="size-14 text-muted" aria-hidden="true" />} title="Nothing to choose" description="This class has no subject choices. The school sets the subjects." />
       ) : (

@@ -384,6 +384,10 @@ test.describe('timetable setup', () => {
     await expect(page.getByText(/Mathematics/).first()).toBeVisible();
     await expect(page.getByRole('button', { name: /cancel|substitute|save|edit/i })).toHaveCount(0);
     await page.screenshot({ path: 'e2e/screenshots/timetable-desktop-my-timetable.png', fullPage: true });
+    // Only their own timetable: no Views link, and Views sends them back here.
+    await expect(page.getByRole('link', { name: 'Views' })).toHaveCount(0);
+    await page.goto('/timetable/views');
+    await expect(page).toHaveURL(/\/me\/timetable$/);
     // A draft is never theirs to read.
     const plan = (await (await page.request.get('/api/v1/timetable-plans')).json()).data[0] as { planId: string };
     const versions = (await (await page.request.get(`/api/v1/timetable-plans/${plan.planId}/versions`)).json()).data as { status: string }[];

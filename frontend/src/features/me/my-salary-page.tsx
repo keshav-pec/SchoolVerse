@@ -51,7 +51,7 @@ function SlipCard({ p, first }: { p: PayslipDTO; first: boolean }) {
   return (
     <section aria-label={`Payslip for ${monthName(p.month)}`} className="rounded-card border border-line bg-white p-4 shadow-card">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-extrabold">{monthName(p.month)}</h2>
+        <h2 className="text-base font-bold">{monthName(p.month)}</h2>
         <FinanceStatusPill status={pay.status} label={pay.label} />
       </div>
       {first ? (

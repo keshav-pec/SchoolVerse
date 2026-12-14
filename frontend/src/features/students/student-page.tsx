@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { useParams, useSearchParams } from 'react-router';
 import { EXITED_STUDENT_STATUSES, type AttentionFix, type CompletenessEntryDTO } from '@shared';
-import { ArrowLeft, BookOpen, DoorOpen, Bus, Files, History, LayoutGrid, Lock, MoveRight, UserPlus, UsersRound } from 'lucide-react';
+import { BookOpen, DoorOpen, Bus, Files, History, LayoutGrid, Lock, MoveRight, UserPlus, UsersRound } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Can } from '@/components/sv/can';
 import { ErrorState } from '@/components/sv/error-state';
+import { BackLink } from '@/components/sv/back-link';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatDateOnly } from '@/lib/format';
@@ -95,9 +96,7 @@ function AdminStudentPage({ studentId }: { studentId: string }) {
 
   return (
     <>
-      <Link to="/students" className="mb-2 inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-brand">
-        <ArrowLeft className="size-4" /> Students
-      </Link>
+      <BackLink to="/students">Students</BackLink>
 
       <header className="mb-4 flex flex-col gap-3 rounded-card border border-line bg-white p-4 shadow-card sm:flex-row sm:items-center sm:gap-4 sm:px-5">
         <Avatar name={student.fullName} className="size-14 text-xl" />
@@ -225,9 +224,7 @@ function FacultyStudentPage({ studentId }: { studentId: string }) {
   const s = q.data;
   return (
     <>
-      <Link to="/my-students" className="mb-2 inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-brand">
-        <ArrowLeft className="size-4" /> My Students
-      </Link>
+      <BackLink to="/my-students">My Students</BackLink>
       <header className="mb-4 flex items-center gap-4 rounded-card border border-line bg-white p-4 shadow-card sm:px-5">
         <Avatar name={s.fullName} className="size-14 text-xl" />
         <div className="min-w-0">
@@ -238,7 +235,7 @@ function FacultyStudentPage({ studentId }: { studentId: string }) {
         </div>
       </header>
       <section className="rounded-card border border-line bg-white p-4 shadow-card sm:p-5" aria-label="Subjects you teach">
-        <h2 className="text-lg font-bold">Subjects you teach this student</h2>
+        <h2 className="text-base font-bold">Subjects you teach this student</h2>
         {s.subjects.length === 0 ? (
           <p className="mt-2 text-sm text-muted">None of your subjects. You see this student because of your class or section role.</p>
         ) : (

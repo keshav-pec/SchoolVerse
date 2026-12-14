@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { ArrowLeft, Search, UsersRound } from 'lucide-react';
+import { Search, UsersRound } from 'lucide-react';
 import { AGING_BUCKETS } from '@shared';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -13,6 +13,7 @@ import { ErrorState } from '@/components/sv/error-state';
 import { TabIntro } from '@/components/sv/help';
 import { Pager } from '@/components/sv/pager';
 import { Money } from '@/components/finance/money';
+import { BackLink } from '@/components/sv/back-link';
 import { useDebouncedValue } from '@/hooks/use-debounce';
 import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/utils';
@@ -60,7 +61,7 @@ function AccountList() {
       </Can>
 
       <Card aria-label="Who owes what">
-        <h2 className="mb-2 text-lg font-bold">Who owes what</h2>
+        <h2 className="mb-2 text-base font-bold">Who owes what</h2>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" role="group" aria-label="Late bills by age">
           {AGING_BUCKETS.map((b) => {
             const row = aging.data?.buckets.find((x) => x.bucket === b);
@@ -206,14 +207,12 @@ function FamilyView({ guardianId, onBack }: { guardianId: string; onBack: () => 
   const q = useFamily(guardianId);
   return (
     <div className="space-y-4">
-      <Button variant="ghost" size="sm" className="-ml-2" onClick={onBack}>
-        <ArrowLeft /> Back To Accounts
-      </Button>
+      <BackLink onClick={onBack}>Accounts</BackLink>
       {q.isLoading && <Skeleton className="h-40" role="status" aria-label="Loading" />}
       {q.isError && <ErrorState error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />}
       {q.data && (
         <Card aria-label="Family">
-          <h2 className="flex items-center gap-2 text-lg font-bold">
+          <h2 className="flex items-center gap-2 text-base font-bold">
             <UsersRound className="size-5 text-brand" aria-hidden="true" /> {q.data.guardianName}’s family
           </h2>
           <p className="mb-3 text-sm text-muted">Each child has a separate account. The total below only adds them up on screen.</p>

@@ -43,14 +43,14 @@ export function SpaceImportsPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Campus" title="Imports" description="Add many rooms at once from a CSV file." />
+      <PageHeader title="Imports" />
       <TabIntro title="About imports" need="optional" className="mb-4">
         {IMPORTS_INTRO}
       </TabIntro>
 
       <Card className="mb-4">
         <CardHeader>
-          <CardTitle className="text-lg">Upload a file</CardTitle>
+          <CardTitle>Upload a file</CardTitle>
           <Button asChild variant="outline" size="sm">
             <a href={SPACE_IMPORT_TEMPLATE_URL} download>
               <Download /> Download Sample Template

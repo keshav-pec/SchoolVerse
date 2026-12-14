@@ -87,7 +87,7 @@ export function SpaceAttentionPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Campus" title="Needs Attention" description="Things to finish, so every room and class is ready." />
+      <PageHeader title="Needs Attention" />
       <TabIntro title="About this list" className="mb-4">
         {ATTENTION_INTRO}
       </TabIntro>

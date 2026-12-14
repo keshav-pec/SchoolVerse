@@ -75,7 +75,7 @@ export function ExitsPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Students" title="Transfers & Exits" description="Who is leaving, who has left, and what is still to finish." />
+      <PageHeader title="Transfers & Exits" />
       <TabIntro title="About this page" className="mb-4">
         {EXITS_INTRO}
       </TabIntro>

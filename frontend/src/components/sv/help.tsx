@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
  */
 export function TabIntro({ title, need, children, className }: { title: string; need?: 'required' | 'optional'; children: ReactNode; className?: string }) {
   return (
-    <aside aria-label={`About ${title}`} className={cn('flex gap-2.5 rounded-xl border border-brand/15 bg-brand-soft/60 px-3.5 py-2 text-sm', className)}>
+    <aside aria-label={/^(about|how) /i.test(title) ? title : `About ${title}`} className={cn('flex gap-2.5 rounded-xl border border-brand/15 bg-brand-soft/60 px-3.5 py-2 text-sm', className)}>
       <Lightbulb className="mt-0.5 size-[18px] shrink-0 text-brand" aria-hidden="true" />
       <div className="min-w-0 space-y-0.5">
         <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
@@ -24,8 +24,8 @@ export function TabIntro({ title, need, children, className }: { title: string; 
   );
 }
 
-/** A section heading with an "i" help card beside it. */
-export function HelpHeading({ title, help, helpLabel, className = 'text-lg font-bold' }: { title: ReactNode; help: ReactNode; helpLabel?: string; className?: string }) {
+/** A section heading with an "i" help card beside it. Same size as every card title (`CardTitle`): 16px bold. */
+export function HelpHeading({ title, help, helpLabel, className = 'text-base font-bold' }: { title: ReactNode; help: ReactNode; helpLabel?: string; className?: string }) {
   return (
     <h2 className={`flex items-center gap-1.5 ${className}`}>
       {title}

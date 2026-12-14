@@ -32,7 +32,7 @@ export function AttentionPage() {
   const open = versions.data?.find((v) => v.status === 'DRAFT' || v.status === 'READY');
   return (
     <>
-      <PageHeader eyebrow="Timetable" title="Needs Attention" description="What is still to fix before the timetable is complete." />
+      <PageHeader title="Needs Attention" />
       <div className="space-y-4">
         <TabIntro title="How this works">{ATTENTION_INTRO}</TabIntro>
         {(loading || versions.isLoading) && <Skeleton className="h-48 rounded-card" role="status" aria-label="Loading" />}

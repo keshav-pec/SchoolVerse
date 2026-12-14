@@ -173,7 +173,6 @@ export function ExamPlannerPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        eyebrow="Exams"
         title={
           <span className="flex flex-wrap items-center gap-2">
             {e.name} <ExamStatusBadge status={e.status} />

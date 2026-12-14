@@ -1,6 +1,6 @@
-import { Link, useParams, useSearchParams } from 'react-router';
+import { useParams, useSearchParams } from 'react-router';
 import { useQueries } from '@tanstack/react-query';
-import { ArrowLeft, Sparkles } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import type { StatementImportDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,7 @@ import { EmptyState } from '@/components/sv/empty-state';
 import { PageHeader } from '@/components/sv/page-header';
 import { Money } from '@/components/finance/money';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
+import { BackLink } from '@/components/sv/back-link';
 import { api } from '@/lib/api';
 import { formatDateOnly } from '@/lib/format';
 import { formatMoney } from '@/lib/money';
@@ -27,20 +28,13 @@ export function StatementImportPage() {
   const lines = useStatementLines({ bankAccountId: imp?.bankAccountId }, !!imp);
   const auto = useFinanceMutation(() => bankApi.autoMatch(imp!.bankAccountId), { success: (r) => `${r.confirmed} matched by the system · ${r.suggested} suggested · ${r.unmatched} not matched.` });
   const inFile = (lines.data?.items ?? []).filter((l) => l.importId === importId);
-  const back = (
-    <Button asChild variant="ghost" size="sm" className="-ml-2">
-      <Link to={`/finance/banking${imp ? `?account=${imp.bankAccountId}` : ''}`}>
-        <ArrowLeft /> Back To Banking
-      </Link>
-    </Button>
-  );
+  const back = <BackLink to={`/finance/banking${imp ? `?account=${imp.bankAccountId}` : ''}`}>Banking</BackLink>;
   if (banks.isLoading || lists.some((l) => l.isLoading)) return <Skeleton className="h-64 rounded-card" role="status" aria-label="Loading" />;
   if (!imp) return <>{back}<EmptyState title="Statement not found" description="It may belong to another bank account." /></>;
   return (
     <div className="space-y-4">
       {back}
       <PageHeader
-        eyebrow="Bank statement"
         title={imp.fileName}
         description={`${formatDateOnly(imp.fromDate)} to ${formatDateOnly(imp.toDate)}`}
         actions={

@@ -104,7 +104,7 @@ export function ExpensesPage() {
   const tab = params.get('tab') === 'vendors' ? 'vendors' : 'expenses';
   return (
     <>
-      <PageHeader eyebrow="Finance" title="Expenses" description="Money the school spends, and what it owes to suppliers." />
+      <PageHeader title="Expenses" />
       <Tabs value={tab} onValueChange={(v) => setParams({ tab: v })}>
         <TabsList aria-label="Expenses sections">
           <TabsTrigger value="expenses">Expenses</TabsTrigger>

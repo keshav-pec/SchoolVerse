@@ -574,7 +574,7 @@ export function AllocationPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Campus" title="Classroom Allocation" description="Give every section its Home Classroom." />
+      <PageHeader title="Classroom Allocation" />
       <TabIntro title="How this works" className="mb-4">
         {ALLOCATION_INTRO}
       </TabIntro>

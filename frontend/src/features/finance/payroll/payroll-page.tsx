@@ -29,7 +29,7 @@ export function PayrollPage() {
   const tab = tabs.find((t) => t.id === params.get('tab'))?.id ?? tabs[0]?.id ?? 'runs';
   return (
     <>
-      <PageHeader eyebrow="Finance" title="Payroll" description="Salaries, payslips and salary payments." />
+      <PageHeader title="Payroll" />
       <Tabs
         value={tab}
         onValueChange={(v) =>

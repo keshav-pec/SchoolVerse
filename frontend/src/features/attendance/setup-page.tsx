@@ -546,8 +546,8 @@ export function AttendanceSetupPage() {
   return (
     <StudentContextProvider>
       <div className="space-y-4">
-        <PageHeader eyebrow="Attendance" title="Attendance Setup" />
         <ContextBar />
+        <PageHeader title="Attendance Setup" />
         <TabIntro title="Attendance Rules" need="required">
           <p>{COPY.setupIntro}</p>
         </TabIntro>

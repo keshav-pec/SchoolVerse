@@ -27,7 +27,7 @@ export function FinanceSettingsPage() {
   const tab = tabs.some((t) => t.id === requested) ? (requested as string) : 'checklist';
   return (
     <>
-      <PageHeader eyebrow="Finance" title="Finance Settings" description="Set up the school’s money once. Everything else uses it." />
+      <PageHeader title="Finance Settings" />
       <Tabs
         value={tab}
         onValueChange={(v) =>

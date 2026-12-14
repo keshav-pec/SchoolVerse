@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { ArrowLeft, BellRing, BookOpenCheck, Download, FilePlus2, IndianRupee, SlidersHorizontal } from 'lucide-react';
+import { BellRing, BookOpenCheck, Download, FilePlus2, IndianRupee, SlidersHorizontal } from 'lucide-react';
 import { toast } from 'sonner';
 import type { FeePlanItemDTO, StudentAccountDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
@@ -9,7 +9,6 @@ import { Card, CardHeader, CardTitle } from '@/components/ui/card';
 import { Drawer, DrawerBody, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
 import { TextareaField } from '@/components/ui/field';
 import { Skeleton } from '@/components/ui/skeleton';
-import { InfoTip } from '@/components/ui/tooltip';
 import { Can } from '@/components/sv/can';
 import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
@@ -18,6 +17,8 @@ import { PageHeader } from '@/components/sv/page-header';
 import { ExplainDrawer } from '@/components/finance/explain-drawer';
 import { Money } from '@/components/finance/money';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
+import { BackLink } from '@/components/sv/back-link';
+import { StatTile } from '@/components/sv/stat-tile';
 import { messageFor } from '@/lib/errors';
 import { formatDateOnly } from '@/lib/format';
 import { formatMoney } from '@/lib/money';
@@ -29,16 +30,7 @@ import { financeApi, openPdf, useFeePlans, useFinanceMutation, useLedger, useStu
 import { FREQUENCY_LABELS, LEDGER_KIND_LABELS, TIP_ADVANCE, TIP_EXPECTED_LATER, TIP_OUTSTANDING } from './help-copy';
 
 function Amount({ label, paise, note, tip, tone }: { label: string; paise: number; note: string; tip?: ReactNode; tone?: 'danger' | 'success' }) {
-  return (
-    <div className="rounded-xl border border-line bg-white px-4 py-3" role="group" aria-label={label}>
-      <p className="flex items-center gap-1 text-[13px] font-semibold text-muted">
-        {label}
-        {tip && <InfoTip label={`About ${label.toLowerCase()}`}>{tip}</InfoTip>}
-      </p>
-      <p className={`text-xl font-extrabold tabular-nums ${tone === 'danger' && paise > 0 ? 'text-danger' : tone === 'success' && paise > 0 ? 'text-success' : 'text-ink'}`}>{formatMoney(paise)}</p>
-      <p className="text-xs text-muted">{note}</p>
-    </div>
-  );
+  return <StatTile label={label} value={formatMoney(paise)} hint={note} help={tip} tone={paise > 0 ? tone : undefined} />;
 }
 
 /** Money actions for one student. Each button shows only for people allowed to use it; the server checks again. */
@@ -157,13 +149,8 @@ export function StudentAccountPage() {
 
   return (
     <div className="space-y-4">
-      <Button asChild variant="ghost" size="sm" className="-ml-2">
-        <Link to="/finance/fees?tab=accounts">
-          <ArrowLeft /> Back To Accounts
-        </Link>
-      </Button>
+      <BackLink to="/finance/fees?tab=accounts">Student Fees</BackLink>
       <PageHeader
-        eyebrow="Student account"
         title={a.studentName}
         description={`${a.admissionNumber ?? 'No admission number'} · ${a.className ?? 'No class'}${a.assignment ? ` · Plan: ${a.assignment.planName}` : ' · No fee plan yet'}`}
         actions={

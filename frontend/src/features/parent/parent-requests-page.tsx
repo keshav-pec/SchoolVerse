@@ -12,6 +12,7 @@ import { messageFor } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { RequestStatusBadge } from '@/components/sv/change-requests';
+import { PageHeader } from '@/components/sv/page-header';
 import { useOwnRequests, useParentMutation } from './api';
 import { useChildSelection } from './parent-layout';
 
@@ -72,7 +73,7 @@ function AskForAChange() {
       }}
     >
       <div>
-        <h2 className="text-lg font-bold">Ask for a change</h2>
+        <h2 className="text-base font-bold">Ask for a change</h2>
         <p className="text-sm text-muted">The school checks every request before anything changes.</p>
       </div>
       {children.length > 1 && (
@@ -122,7 +123,7 @@ export function ParentRequestsPage() {
   const items = q.data ?? [];
   return (
     <div className="max-w-3xl space-y-4">
-      <h1 className="text-[22px] font-extrabold">Requests</h1>
+      <PageHeader title="Requests" />
       <AskForAChange />
       <section aria-label="Earlier requests" className="rounded-card border border-line bg-white shadow-card">
         <h2 className="border-b border-line px-4 py-3 text-base font-bold">Earlier requests</h2>

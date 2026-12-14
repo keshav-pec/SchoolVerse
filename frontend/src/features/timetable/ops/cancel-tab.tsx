@@ -60,7 +60,7 @@ export function CancelTab({ planId, locationId, day, date }: { planId: string; l
       <p className="text-[13px] text-muted">The weekly timetable is not changed. Cancelling a change puts the lesson back.</p>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="space-y-3 p-4 sm:p-5" aria-label="Cancel a lesson">
-          <h2 className="text-lg font-bold">Cancel A Lesson</h2>
+          <h2 className="text-base font-bold">Cancel a lesson</h2>
           <ComboboxField label="Lesson" required value={lessonId} onChange={setLessonId} options={live.map((l) => ({ value: l.entryId, label: l.label, hint: l.when }))} placeholder="Choose…" searchPlaceholder="Search lessons…" />
           <TextareaField label="Reason" required value={reason} onChange={(e) => setReason(e.target.value)} rows={2} />
           <Button disabled={!lessonId || !reason.trim()} loading={busy} loadingText="Saving…" onClick={() => void run(() => ops.createOverride({ type: 'CLASS_CANCELLED', entryId: lessonId, date, reason: reason.trim() }).then(() => { setLessonId(''); setReason(''); }), 'Lesson cancelled.')}>
@@ -69,7 +69,7 @@ export function CancelTab({ planId, locationId, day, date }: { planId: string; l
         </Card>
 
         <Card className="space-y-3 p-4 sm:p-5" aria-label="Cancel a class or the day">
-          <h2 className="text-lg font-bold">Cancel A Class Or The Whole Day</h2>
+          <h2 className="text-base font-bold">Cancel a class or the whole day</h2>
           <fieldset className="space-y-1">
             <legend className="text-sm font-semibold">Which classes? (leave empty for the whole campus)</legend>
             <div className="flex max-h-32 flex-wrap gap-x-4 gap-y-1 overflow-y-auto">
@@ -89,7 +89,7 @@ export function CancelTab({ planId, locationId, day, date }: { planId: string; l
       </div>
 
       <Card className="space-y-3 p-4 sm:p-5" aria-label="Swap two periods">
-        <h2 className="flex items-center gap-1.5 text-lg font-bold">
+        <h2 className="flex items-center gap-1.5 text-base font-bold">
           Swap Two Periods <InfoTip label="About swapping">{DAILY_TIPS.swap}</InfoTip>
         </h2>
         <div className="grid gap-3 sm:grid-cols-3">

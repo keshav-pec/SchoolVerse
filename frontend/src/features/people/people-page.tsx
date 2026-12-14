@@ -217,7 +217,6 @@ export function PeoplePage() {
 
   const header = (
     <PageHeader
-      eyebrow="People"
       title="Faculty & Staff"
       description="Everyone who works at your school: where they are placed, what they teach or look after, and whether they have a login."
       actions={

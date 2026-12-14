@@ -14,6 +14,7 @@ import { useSession } from '@/lib/auth';
 import { formatDateOnly } from '@/lib/format';
 import { firstName, greetingFor } from '@/lib/utils';
 import { formatSize } from '@/components/sv/documents';
+import { PageHeader } from '@/components/sv/page-header';
 import { useDocumentDownload } from '../students/tabs/documents-tab';
 import { useParentChild, useParentDocuments, wasSeen } from './api';
 import { ChildSwitcher, useChildSelection } from './parent-layout';
@@ -167,7 +168,7 @@ export function ParentHomePage() {
         <NoChildren />
       ) : (
         <section aria-labelledby="parent-children">
-          <h2 id="parent-children" className="mb-3 text-lg font-bold text-ink">
+          <h2 id="parent-children" className="mb-3 text-base font-bold text-ink">
             {children.length > 1 ? 'Your children' : 'Your child'}
           </h2>
           <ChildSwitcher kids={children} selectedId={selectedId} onSelect={select} />
@@ -192,9 +193,8 @@ export function ParentDocumentsPage() {
   if (!selectedId) return <NoChildren />;
   return (
     <div className="max-w-3xl">
+      <PageHeader title="Documents" description={`${child ? `Papers the school has shared for ${child.displayName || child.fullName}.` : 'Papers the school has shared.'} Each link works for one minute.`} />
       <ChildSwitcher kids={children} selectedId={selectedId} onSelect={select} />
-      <h1 className="mb-1 text-[22px] font-extrabold">Documents</h1>
-      <p className="mb-3 text-sm text-muted">{child ? `Papers the school has shared for ${child.displayName || child.fullName}.` : 'Papers the school has shared.'} Each link works for one minute.</p>
       <div className="rounded-card border border-line bg-white px-4 py-1 shadow-card">
         <DocumentList studentId={selectedId} />
       </div>

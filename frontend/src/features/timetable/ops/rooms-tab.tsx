@@ -60,7 +60,7 @@ export function RoomsTab({ planId, locationId, date }: { planId: string; locatio
   return (
     <div className="space-y-4">
       <Card className="space-y-3 p-4 sm:p-5">
-        <h2 className="text-lg font-bold">Room Cannot Be Used</h2>
+        <h2 className="text-base font-bold">Room cannot be used</h2>
         <div className="grid gap-3 sm:grid-cols-3">
           <ComboboxField label="Room" required value={roomId} onChange={setRoomId} options={(rooms.data?.items ?? []).map((r) => ({ value: r.spaceId, label: r.spaceName }))} placeholder="Choose…" searchPlaceholder="Search rooms…" />
           <TextField label="From" required type="date" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} />

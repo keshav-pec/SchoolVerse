@@ -111,9 +111,8 @@ export function SpaceTypesPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Campus"
         title="Room Types"
-        description="Ready-made settings for each kind of room."
+       
         actions={
           <Button onClick={() => setEditing('new')}>
             <Plus /> Add Type

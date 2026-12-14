@@ -23,8 +23,8 @@ export function ExamAccessPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader eyebrow="Exams" title="Exam Access" />
-      <TabIntro title="Exam Access" need="required">
+      <PageHeader title="Exam Access" />
+      <TabIntro title="How this works" need="required">
         <p>{COPY.accessIntro}</p>
       </TabIntro>
       <Card>

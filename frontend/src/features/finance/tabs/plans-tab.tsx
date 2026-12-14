@@ -35,7 +35,7 @@ export function PlansTab() {
       </TabIntro>
       <AssignmentPanel />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-bold">Plans for {ctx.session?.code ?? 'this year'}</h2>
+        <h2 className="text-base font-bold">Plans for {ctx.session?.code ?? 'this year'}</h2>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => setHeads(true)}>
             <Tags /> Fee Types

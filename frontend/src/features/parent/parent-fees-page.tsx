@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { Landmark, ReceiptText, ShieldOff } from 'lucide-react';
+import { Landmark, ShieldOff } from 'lucide-react';
 import type { ParentStudentFeesDTO } from '@shared';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/sv/empty-state';
@@ -9,6 +9,7 @@ import { Money } from '@/components/finance/money';
 import { formatDateOnly } from '@/lib/format';
 import { formatMoney } from '@/lib/money';
 import { Button } from '@/components/ui/button';
+import { PageHeader } from '@/components/sv/page-header';
 import { useParentChildFees, useParentFees } from '../finance/api';
 import { PaymentsAndReceipts, ReportPayment } from './parent-payments';
 
@@ -21,7 +22,7 @@ function ChildFees({ studentId, name }: { studentId: string; name: string }) {
   return (
     <section className="rounded-card border border-line bg-white p-4 shadow-card" aria-label={`Fees for ${name}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-lg font-extrabold">{name}</h2>
+        <h2 className="text-base font-bold">{name}</h2>
         <p className="text-sm">
           {d.outstandingPaise > 0 ? (
             <>
@@ -101,25 +102,25 @@ export function ParentFeesPage() {
   const how = pay.data?.howToPay ?? null;
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="flex items-center gap-2 text-[22px] font-extrabold">
-          <ReceiptText className="size-6 text-brand" aria-hidden="true" /> Fees
-        </h1>
-        <p className="mt-1 text-[17px]" aria-live="polite" data-testid="family-total">
-          {total > 0 ? (
-            <>
-              <b>Total due {formatMoney(total)}</b>
-              <span className="text-muted"> · {kids.filter((c) => c.outstandingPaise > 0).map((c) => `${c.studentName.split(' ')[0]} ${formatMoney(c.outstandingPaise)}`).join(' · ')}</span>
-            </>
-          ) : (
-            <b className="text-success">Nothing is due. Thank you!</b>
-          )}
-        </p>
-      </div>
+      <PageHeader
+        title="Fees"
+        description={
+          <span className="text-[17px] text-ink" aria-live="polite" data-testid="family-total">
+            {total > 0 ? (
+              <>
+                <b>Total due {formatMoney(total)}</b>
+                <span className="text-muted"> · {kids.filter((c) => c.outstandingPaise > 0).map((c) => `${c.studentName.split(' ')[0]} ${formatMoney(c.outstandingPaise)}`).join(' · ')}</span>
+              </>
+            ) : (
+              <b className="text-success">Nothing is due. Thank you!</b>
+            )}
+          </span>
+        }
+      />
 
       {how && (
         <section className="rounded-card border border-brand/20 bg-brand-soft/60 p-4" aria-label="How to pay">
-          <h2 className="flex items-center gap-2 text-base font-extrabold">
+          <h2 className="flex items-center gap-2 text-base font-bold">
             <Landmark className="size-5 text-brand" aria-hidden="true" /> How to pay
           </h2>
           <p className="mt-1 text-sm">{how.instructions}</p>

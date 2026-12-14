@@ -144,9 +144,9 @@ export function TaxPage() {
   const groups = (queue.data?.groups ?? []).filter((g) => g.count > 0);
   return (
     <>
-      <PageHeader eyebrow="Finance" title="Tax & GST" description="The month’s GST working, purchase tax decisions and payments." />
+      <PageHeader title="Tax & GST" />
       <div className="space-y-4">
-        <TabIntro title="Tax & GST">
+        <TabIntro title="How this works">
           {TAX_INTRO}{' '}
           <InfoTip label="About GST for schools">
             <p>Schools often have mostly exempt fees. Your accountant decides what to claim.</p>

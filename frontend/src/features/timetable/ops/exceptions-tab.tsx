@@ -49,7 +49,7 @@ export function ExceptionsTab({ planId, locationId, day, date, onGo }: { planId:
 
       {day.uncovered.length > 0 && (
         <section aria-label="Periods with no teacher" className="space-y-2">
-          <h2 className="text-lg font-bold">Periods With No Teacher ({day.uncovered.length})</h2>
+          <h2 className="text-base font-bold">Periods with no teacher ({day.uncovered.length})</h2>
           <ul className="space-y-2">
             {day.uncovered.map((i) => (
               <LessonCard key={i.entryId} item={i} perspective="section" actions={<Button size="sm" onClick={() => setFix(lessonOf(i))}>Find A Teacher</Button>} />
@@ -59,7 +59,7 @@ export function ExceptionsTab({ planId, locationId, day, date, onGo }: { planId:
       )}
 
       <section aria-label="Changes for the day" className="space-y-2">
-        <h2 className="text-lg font-bold">Changes For This Day</h2>
+        <h2 className="text-base font-bold">Changes for this day</h2>
         {overrides.data?.length === 0 && <p className="text-sm text-muted">No changes yet.</p>}
         <ul className="space-y-2">
           {overrides.data?.map((o) => (

@@ -7,7 +7,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { InfoTip } from '@/components/ui/tooltip';
 import { StudentContextProvider, useStudentContext } from './context';
 
-/** "2026-27 · Mohali Campus": pick the year and campus once. Every Students screen follows it. */
+/**
+ * "2026-27 · Mohali Campus": pick the year and campus once. Every Students screen follows it.
+ * It always sits first on the page, above the page title, so it is in the same place on every screen that has it.
+ */
 export function ContextBar({ extra }: { extra?: ReactNode }) {
   const ctx = useStudentContext();
   if (ctx.loading) return <Skeleton className="mb-3 h-10 rounded-xl" />;
@@ -43,9 +46,6 @@ export function ContextBar({ extra }: { extra?: ReactNode }) {
       <InfoTip label="About the year and campus">
         <p>Pick the school year and campus once. Lists and forms on these pages use them, so you don’t choose them again.</p>
       </InfoTip>
-      <p className="ml-auto hidden text-sm text-muted sm:block" aria-live="polite">
-        {ctx.session ? `${ctx.session.code || ctx.session.name}` : 'No year'} · {ctx.location?.displayName ?? 'No campus'}
-      </p>
     </div>
   );
 }

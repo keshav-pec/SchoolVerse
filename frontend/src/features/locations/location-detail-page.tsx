@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 import { LOCATION_TYPE_LABELS, type LocationDetailDTO } from '@shared';
-import { Archive, ArrowLeft, Globe, History, Lock, Mail, MapPin, Phone, Users } from 'lucide-react';
+import { Archive, Globe, History, Lock, Mail, MapPin, Phone, Users } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
@@ -11,6 +11,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { ErrorState } from '@/components/sv/error-state';
 import { PrimaryBadge } from '@/components/sv/primary-badge';
 import { StatusPill } from '@/components/sv/status-pill';
+import { BackLink } from '@/components/sv/back-link';
 import { useAuth } from '@/lib/auth';
 import { countryName, formatAddress, formatDateOnly, formatDateTime, formatPhone } from '@/lib/format';
 import { localeLabel } from '@/lib/options';
@@ -74,15 +75,16 @@ export function LocationDetailPage() {
 
   return (
     <div>
-      <Link to="/school-setup/locations" className="mb-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg text-sm font-semibold text-muted hover:text-ink">
-        <ArrowLeft className="size-4" aria-hidden="true" /> All locations
-      </Link>
+      <BackLink to="/school-setup/locations">Locations</BackLink>
 
-      <header className="mb-4 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+      <header className="mb-4 flex flex-col gap-3 rounded-card border border-line bg-white p-4 shadow-card sm:px-5 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
         <div className="flex items-center gap-4">
+          <span className="grid size-14 shrink-0 place-items-center rounded-full bg-brand-soft text-brand">
+            <MapPin className="size-6" aria-hidden="true" />
+          </span>
           <div className="min-w-0">
-            <h1 className="truncate text-[24px] leading-tight font-extrabold sm:text-[26px]">{l.displayName}</h1>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
+            <h1 className="text-[22px] leading-tight font-extrabold break-words">{l.displayName}</h1>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
               <StatusPill status={l.status} />
               {l.isPrimary && <PrimaryBadge />}
               <Badge tone="neutral" className="font-mono">{l.locationCode}</Badge>
@@ -173,7 +175,7 @@ export function LocationDetailPage() {
           />
 
           <Card>
-            <h2 className="mb-3 flex items-center gap-2 text-lg font-bold">
+            <h2 className="mb-3 flex items-center gap-2 text-base font-bold">
               <Users className="size-5 text-muted" aria-hidden="true" /> People
             </h2>
             <DefinitionList>
@@ -239,7 +241,7 @@ export function LocationDetailPage() {
         {showActivity && (
           <TabsContent value="activity">
             <Card>
-              <h2 className="mb-5 text-lg font-bold">Activity</h2>
+              <h2 className="mb-5 text-base font-bold">Activity</h2>
               <ActivityTimeline entityType="school_location" entityId={l.locationId} enabled={tab === 'activity'} />
             </Card>
           </TabsContent>

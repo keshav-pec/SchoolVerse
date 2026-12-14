@@ -48,11 +48,11 @@ function LeaveScreen() {
 
   return (
     <div className="space-y-4">
-      <PageHeader eyebrow="Attendance" title="Leave Requests" />
+      <ContextBar />
+      <PageHeader title="Leave Requests" />
       <TabIntro title="Leave from parents">
         <p>{LEAVE_COPY.intro}</p>
       </TabIntro>
-      <ContextBar />
 
       {suggestions.length > 0 && can('attendance:correction:approve') && (
         <section aria-label="Suggested changes">

@@ -26,9 +26,9 @@ export function FinanceAttentionPage() {
   const groups = (q.data?.groups ?? []).filter((g) => g.count > 0);
   return (
     <>
-      <PageHeader eyebrow="Finance" title="Needs Attention" description={q.data ? `${q.data.total} ${q.data.total === 1 ? 'thing needs' : 'things need'} a person.` : undefined} />
+      <PageHeader title="Needs Attention" />
       <div className="space-y-4">
-        <TabIntro title="Needs Attention">{ATTENTION_INTRO}</TabIntro>
+        <TabIntro title="How this works">{ATTENTION_INTRO}</TabIntro>
         {q.isLoading && <Skeleton className="h-48 rounded-card" role="status" aria-label="Loading" />}
         {q.isError && <ErrorState error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />}
         {q.data && groups.length === 0 && <EmptyState illustration={<CircleCheck className="size-14 text-success" aria-hidden="true" />} title="Nothing needs attention." description="Everything in Finance is up to date." />}

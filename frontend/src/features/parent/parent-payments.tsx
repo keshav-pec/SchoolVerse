@@ -57,7 +57,7 @@ export function ReportPayment({ kids }: { kids: ParentFeeSummaryDTO['children'] 
     );
   return (
     <section aria-label="Report a payment" className="space-y-3 rounded-card border border-line bg-white p-4 shadow-card">
-      <h2 className="text-lg font-extrabold">Report a payment</h2>
+      <h2 className="text-base font-bold">Report a payment</h2>
       {done ? (
         <>
           <Alert tone="warning" title="Awaiting school verification">
@@ -158,7 +158,7 @@ export function PaymentsAndReceipts() {
     <>
       {list.length > 0 && (
         <section aria-label="Your payment reports" className="rounded-card border border-line bg-white p-4 shadow-card">
-          <h2 className="mb-2 text-lg font-extrabold">Your payment reports</h2>
+          <h2 className="mb-2 text-base font-bold">Your payment reports</h2>
           <ul className="divide-y divide-line">
             {list.map((c) => {
               const r = receiptFor(c);
@@ -191,7 +191,7 @@ export function PaymentsAndReceipts() {
         </section>
       )}
       <section aria-label="Receipts" className="rounded-card border border-line bg-white p-4 shadow-card">
-        <h2 className="mb-2 text-lg font-extrabold">Receipts</h2>
+        <h2 className="mb-2 text-base font-bold">Receipts</h2>
         {receipts.isLoading ? (
           <Skeleton className="h-16" />
         ) : rcpts.length === 0 ? (

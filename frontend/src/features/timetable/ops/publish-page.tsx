@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
-import { ArrowLeft, CircleCheck, TriangleAlert } from 'lucide-react';
+import { CircleCheck, TriangleAlert } from 'lucide-react';
 import { RULE_LABELS, type RuleCode, type ValidationClashDTO, type ValidationWarningDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -12,6 +12,7 @@ import { InfoTip } from '@/components/ui/tooltip';
 import { ErrorState } from '@/components/sv/error-state';
 import { TabIntro } from '@/components/sv/help';
 import { PageHeader } from '@/components/sv/page-header';
+import { BackLink } from '@/components/sv/back-link';
 import { useAuth } from '@/lib/auth';
 import { formatDateOnly } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -119,18 +120,8 @@ function Review({ versionId, planId }: { versionId: string; planId: string | und
 
   return (
     <>
-      <PageHeader
-        eyebrow="Timetable"
-        title="Review And Publish"
-        description={`${version.versionName}. Check everything, then publish.`}
-        actions={
-          <Button asChild variant="outline">
-            <Link to="/timetable/versions">
-              <ArrowLeft /> Versions
-            </Link>
-          </Button>
-        }
-      />
+      <BackLink to="/timetable/versions">Versions</BackLink>
+      <PageHeader title="Review And Publish" description={version.versionName} />
       <div className="space-y-4">
         <TabIntro title="How this works">{PUBLISH_INTRO}</TabIntro>
         {!open && (
@@ -189,13 +180,13 @@ function Review({ versionId, planId }: { versionId: string; planId: string | und
 
             {v.clashCount > 0 && (
               <Card className="space-y-2 p-4 sm:p-5" aria-label="Clashes">
-                <h2 className="text-lg font-bold">Clashes to fix ({v.clashCount})</h2>
+                <h2 className="text-base font-bold">Clashes to fix ({v.clashCount})</h2>
                 <ul className="space-y-2">{v.clashes.map((c) => <ClashRow key={c.entryId} clash={c} />)}</ul>
               </Card>
             )}
 
             <Card className="space-y-3 p-4 sm:p-5" aria-label="Sections">
-              <h2 className="text-lg font-bold">Sections</h2>
+              <h2 className="text-base font-bold">Sections</h2>
               <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
                 {v.sections.map((s) => (
                   <li key={s.sectionOfferingId} className="space-y-1 rounded-xl border border-line p-3">
@@ -210,7 +201,7 @@ function Review({ versionId, planId }: { versionId: string; planId: string | und
             </Card>
 
             <Card className="space-y-3 p-4 sm:p-5" aria-label="Warnings">
-              <h2 className="text-lg font-bold">Warnings ({v.warningCount})</h2>
+              <h2 className="text-base font-bold">Warnings ({v.warningCount})</h2>
               {v.warnings.length === 0 && <p className="text-sm text-muted">No warnings.</p>}
               {v.warnings.map((g) => (
                 <details key={g.rule} className="rounded-xl border border-line">
@@ -224,7 +215,7 @@ function Review({ versionId, planId }: { versionId: string; planId: string | und
 
             {version.sourceVersionId && (
               <Card className="space-y-2 p-4 sm:p-5" aria-label="What changed">
-                <h2 className="text-lg font-bold">What Changed</h2>
+                <h2 className="text-base font-bold">What changed</h2>
                 {compare.isLoading && <Skeleton className="h-16" role="status" aria-label="Comparing" />}
                 {compare.data && (
                   <>

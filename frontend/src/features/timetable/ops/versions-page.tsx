@@ -139,7 +139,7 @@ export function VersionsPage() {
   const openDraft = list.find(isOpen);
   return (
     <>
-      <PageHeader eyebrow="Timetable" title="Versions" description="Every timetable that was built, and the one the school follows now." />
+      <PageHeader title="Versions" />
       <div className="space-y-4">
         <TabIntro title="How this works">
           {VERSIONS_INTRO}

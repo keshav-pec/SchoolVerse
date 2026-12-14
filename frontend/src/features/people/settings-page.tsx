@@ -195,11 +195,10 @@ export function PeopleSettingsPage() {
   return (
     <>
       <PageHeader
-        eyebrow="People"
         title="Departments & Designations"
-        description="The teams and job titles you file staff under."
+       
       />
-      <TabIntro title="Departments & Designations" className="mb-4">
+      <TabIntro title="How this works" className="mb-4">
         <p>
           A <b>department</b> is a team, like Academics or Accounts. A <b>designation</b> is a job
           title, like PGT or Accountant. Every employee needs one of each.

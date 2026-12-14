@@ -10,11 +10,11 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ComboboxField, TextField } from '@/components/ui/field';
 import { Skeleton } from '@/components/ui/skeleton';
+import { StatTile } from '@/components/sv/stat-tile';
 import { useListParams } from '@/hooks/use-list-params';
 import { useAuth } from '@/lib/auth';
 import { messageFor } from '@/lib/errors';
 import { formatDateOnly } from '@/lib/format';
-import { cn } from '@/lib/utils';
 import { useClassOfferings, useSections } from '../academic/api';
 import { downloadFile } from '../finance/ops-api';
 import { useEmployees } from '../people/api';
@@ -52,22 +52,21 @@ function TodayNumbers() {
   return (
     <section aria-label="Today in numbers">
       <h2 className="mb-2 text-base font-bold">Today in numbers</h2>
-      <dl className="grid grid-cols-3 gap-2 sm:grid-cols-7">
-        {[
-          ['Expected', pulse.expected],
-          ['Submitted', pulse.submitted],
-          ['Not due yet', pulse.pending],
-          ['Not submitted', pulse.missing],
-          ['Corrections', pulse.corrections],
-          ['Leave', pulse.leave],
-          ['Messages', pulse.alerts],
-        ].map(([label, n]) => (
-          <div key={label} className="rounded-xl border border-line bg-white px-3 py-2">
-            <dt className="text-[12px] text-muted">{label}</dt>
-            <dd className={cn('text-xl font-extrabold tabular-nums', label === 'Not submitted' && Number(n) > 0 && 'text-danger')}>{n}</dd>
-          </div>
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-7">
+        {(
+          [
+            ['Expected', pulse.expected],
+            ['Submitted', pulse.submitted],
+            ['Not due yet', pulse.pending],
+            ['Not submitted', pulse.missing],
+            ['Corrections', pulse.corrections],
+            ['Leave', pulse.leave],
+            ['Messages', pulse.alerts],
+          ] as const
+        ).map(([label, n]) => (
+          <StatTile key={label} label={label} value={n} tone={label === 'Not submitted' && n > 0 ? 'danger' : undefined} />
         ))}
-      </dl>
+      </div>
     </section>
   );
 }
@@ -112,11 +111,11 @@ function ReportsScreen() {
 
   return (
     <div className="space-y-4">
-      <PageHeader eyebrow="Attendance" title="Reports" />
+      <ContextBar />
+      <PageHeader title="Reports" />
       <TabIntro title="Attendance reports">
         <p>{REPORTS_COPY.intro}</p>
       </TabIntro>
-      <ContextBar />
       <TodayNumbers />
 
       <Card className="space-y-3 p-4 sm:p-5" aria-label="Report filters">
@@ -186,7 +185,7 @@ function ReportsScreen() {
         <Card className="space-y-3 p-4 sm:p-5" aria-label={r.title}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-lg font-bold">{r.title}</h2>
+              <h2 className="text-base font-bold">{r.title}</h2>
               <p className="text-[13px] text-muted">
                 {r.from === r.to ? formatDateOnly(r.from) : `${formatDateOnly(r.from)} to ${formatDateOnly(r.to)}`} · Times in {r.timeZone}
               </p>

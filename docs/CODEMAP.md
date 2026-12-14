@@ -5,7 +5,7 @@ Read this at the start of a module or part, with that module's `docs/ModuleN.md`
 ## Layout
 
 - **backend/** (Express 5 · TypeScript · Mongoose 9 · Zod 4 · Vitest): `src/modules/<area>/` (models, services, routes), `src/shared/` imported by both projects as `@shared` (schemas, roles, permissions, error codes, DTOs; no copy to keep in sync), `tests/`, `seed/`, `docs/` (`SECURITY_GATE.md`, `DATA_INVENTORY.md`).
-- **frontend/** (React 19 · Vite 8 · Tailwind 4 · React Router · TanStack Query · react-hook-form): `src/features/<area>/` (pages, `help-copy.tsx`, `__tests__/`), `src/components/ui/` (Combobox, fields, tooltip), `src/components/sv/` (TabIntro, HelpHeading, page header, dialogs, CSV import, documents …), `src/components/finance/` (Money, MoneyField …), `e2e/` (Playwright + `helpers.ts`).
+- **frontend/** (React 19 · Vite 8 · Tailwind 4 · React Router · TanStack Query · react-hook-form): `src/features/<area>/` (pages, `help-copy.tsx`, `__tests__/`), `src/components/ui/` (Combobox, fields, tooltip), `src/components/sv/` (TabIntro, HelpHeading, PageHeader, BackLink, StatTile, dialogs, CSV import, documents …), `src/components/finance/` (Money, MoneyField …), `e2e/` (Playwright + `helpers.ts`).
 
 ## Where each module lives
 

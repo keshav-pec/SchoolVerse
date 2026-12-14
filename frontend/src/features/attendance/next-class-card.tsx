@@ -23,7 +23,7 @@ export function NextClassCard() {
     <Card aria-label="Next class to mark" className="p-4 sm:p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <h2 className="flex items-center gap-2 text-lg font-bold text-ink">
+          <h2 className="flex items-center gap-2 text-base font-bold text-ink">
             <ClipboardCheck className="size-5 text-brand" aria-hidden="true" /> Attendance
           </h2>
           {item ? (

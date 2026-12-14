@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { LOCATION_STATUSES, LOCATION_STATUS_LABELS, LOCATION_TYPES, LOCATION_TYPE_LABELS, type LocationStatus } from '@shared';
-import { Info, Plus, Search, SearchX, X } from 'lucide-react';
+import { Plus, Search, SearchX, X } from 'lucide-react';
 import { EmptyMap } from '@/components/illustrations/empty-map';
-import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -74,7 +73,6 @@ export function LocationsPage() {
 
   const header = (
     <PageHeader
-      eyebrow="School Setup"
       title="Locations"
       description="Campuses, branches and offices that belong to your school."
       actions={
@@ -136,12 +134,6 @@ export function LocationsPage() {
   return (
     <>
       {header}
-
-      {!canSeeConfig && (
-        <Alert tone="info" className="mb-5" title="Limited, read-only view">
-          You can see active locations and their basic details. Only School Admins can make changes.
-        </Alert>
-      )}
 
       <Card className="overflow-hidden p-0">
         {!showEmpty && (
@@ -246,12 +238,6 @@ export function LocationsPage() {
           </>
         )}
       </Card>
-
-      {!canSeeConfig && everything > 0 && (
-        <p className="mt-4 flex items-center gap-2 text-[13px] text-muted">
-          <Info className="size-4" aria-hidden="true" /> Draft, inactive and archived locations are only visible to School Admins.
-        </p>
-      )}
 
       {school.data && <AddLocationDrawer open={adding} onOpenChange={setAdding} school={school.data} isFirst={showEmpty} />}
     </>

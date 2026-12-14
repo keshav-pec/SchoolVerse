@@ -121,7 +121,7 @@ export function MyStudentsPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Students" title="My Students" description="The students in the sections you teach." />
+      <PageHeader title="My Students" />
       <TabIntro title="About this page" className="mb-4">
         {MY_STUDENTS_INTRO}
       </TabIntro>

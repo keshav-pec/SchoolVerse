@@ -105,8 +105,8 @@ export function MyMarksPage() {
   const tabCount: Record<Tab, number> = { todo: counts?.toDo ?? 0, returned: counts?.returned ?? 0, done: (counts?.waiting ?? 0) + (counts?.done ?? 0) };
   return (
     <div className="space-y-4">
-      <PageHeader eyebrow="Exams" title="My Marks" />
-      <TabIntro title="My Marks">
+      <PageHeader title="My Marks" />
+      <TabIntro title="How this works">
         <p>{COPY.myMarksIntro}</p>
       </TabIntro>
       {q.isLoading ? (

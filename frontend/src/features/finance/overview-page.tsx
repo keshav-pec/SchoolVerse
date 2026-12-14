@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/sv/error-state';
 import { HelpHeading, TabIntro } from '@/components/sv/help';
 import { PageHeader } from '@/components/sv/page-header';
+import { StatTile } from '@/components/sv/stat-tile';
 import { formatMoney } from '@/lib/money';
 import { useStudentContext } from '../students/context';
 import { useOutstanding, usePulse, useReadiness } from './api';
@@ -19,13 +20,7 @@ import { AGING_LABELS, OVERVIEW_INTRO, TIP_OUTSTANDING } from './help-copy';
 const monthLabel = (key: string) => new Date(`${key}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 function Tile({ label, value, note, tone }: { label: string; value: string; note: string; tone?: 'danger' }) {
-  return (
-    <section className="rounded-card border border-line bg-white p-4 shadow-card" aria-label={label}>
-      <p className="text-[13px] font-semibold text-muted">{label}</p>
-      <p className={`mt-1 text-2xl font-extrabold tabular-nums ${tone === 'danger' ? 'text-danger' : 'text-ink'}`}>{value}</p>
-      <p className="text-xs text-muted">{note}</p>
-    </section>
-  );
+  return <StatTile label={label} value={value} hint={note} tone={tone} />;
 }
 
 const QUICK: { to: string; label: string; Icon: ComponentType<{ className?: string }>; any: Permission[] }[] = [
@@ -99,8 +94,8 @@ export function FinanceOverviewPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Finance" title="Finance Overview" description={ctx.location ? `Fee money at ${ctx.location.displayName}.` : 'Fee money at your campus.'} />
-      <TabIntro title="Finance Overview" className="mb-4">
+      <PageHeader title="Finance Overview" />
+      <TabIntro title="How this works" className="mb-4">
         {OVERVIEW_INTRO}
       </TabIntro>
 
