@@ -40,6 +40,7 @@ import * as datesheet from './datesheet.service';
 import * as exams from './exam.service';
 import * as tickets from './hallticket.service';
 import * as layouts from './layout.service';
+import { registerMarkRoutes } from './marks.routes';
 import * as readiness from './readiness.service';
 import * as rules from './rules.service';
 import * as seating from './seating.service';
@@ -87,6 +88,10 @@ examRouter.get('/exams/access/:userId', requirePermission('user:view'), validate
 examRouter.put('/exams/access/:userId', requirePermission('user:manage'), validate({ params: userParams, body: examAccessSchema }), async (req, res) => {
   ok(res, await access.setAccess(contextOf(req), id(req, 'userId'), req.body));
 });
+
+// ───────────────────────────────────────────────────────────── marks entry, review and exam-day registers (Part 3)
+
+registerMarkRoutes(examRouter);
 
 // ───────────────────────────────────────────────────────────── readiness
 

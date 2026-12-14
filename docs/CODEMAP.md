@@ -31,7 +31,7 @@ Never query another module's collections or keep your own copy of its data. Stor
 - **Academic structure:** `academicService` (`modules/academic/academic.service.ts`): `getContext`, `assertClassOfferingUsable`, `assertSectionUsable`, `assertSubjectOfferingUsable`, `registerAcademicDependency`.
 - **Employees:** `employeeService` (`modules/staff/employee-contract.ts`): `getEmployeeSummary`, `assertEmployeeUsable`, `listFacultyForSection`.
 - **Attendance:** `attendanceService` (`modules/attendance/attendanceService.ts`): `getDayStatus` (a missing register is `NOT_SUBMITTED`, never absent), `getStudentSummary`, `getStudentStats` (the official percent, "X of Y", completeness and shortage state; evidence only, never an exam decision), and `getStatsForStudents` (the same numbers for many students at once; the exam Student Lists use it).
-- **Exams:** `examService` (`modules/exams/examService.ts`): `getActiveRules` (the Exam Rules in use at a campus and session, or null), `listExams`, `getExam`. Marks, results and report cards join it in Parts 3 and 5. Exams store room ids only and read rooms, rosters, subject choices, attendance and school days through the services above.
+- **Exams:** `examService` (`modules/exams/examService.ts`): `getActiveRules` (the Exam Rules in use at a campus and session, or null), `listExams`, `getExam`. Results, report cards and the year's outcome join it in Part 5 (marks stay inside the module: only approved sheets count). Exams store room ids only and read rooms, rosters, subject choices, attendance and school days through the services above.
 
 ### Student context for other modules
 

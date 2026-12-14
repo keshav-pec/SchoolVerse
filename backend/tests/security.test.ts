@@ -711,8 +711,14 @@ describe('server-side permissions (SCH-LOC-09, QA 27/29)', () => {
     for (const call of reads) expect((await call.send(parent.agent)).status, call.name).toBe(403);
     // Exams: plans, rules and draft date sheets are never shown to parents (their exam screens come in Module 10 Part 5).
     const scope = `locationId=${b.moh.locationId}&academicSessionId=${b.academic.sessionId}`;
-    for (const path of [`/exams?${scope}`, `/exams/rules?${scope}`, `/exams/layouts?${scope}`, `/exams/readiness?${scope}`, '/exams/access']) expectError(await parent.agent.get(`${API}${path}`), 403, 'FORBIDDEN');
+    const anyId = randomUUID();
+    for (const path of [`/exams?${scope}`, `/exams/rules?${scope}`, `/exams/layouts?${scope}`, `/exams/readiness?${scope}`, '/exams/access', '/exams/me/inbox', `/exams/review?${scope}`, `/exams/mark-sheets/${anyId}`, `/exams/sittings/${anyId}/register`]) {
+      expectError(await parent.agent.get(`${API}${path}`), 403, 'FORBIDDEN');
+    }
     expectError(await parent.agent.post(`${API}/exams`).send({}), 403, 'FORBIDDEN');
+    // Marks are never written or approved by a parent.
+    expectError(await parent.agent.patch(`${API}/exams/mark-sheets/${anyId}/cells`).send({ cells: [] }), 403, 'FORBIDDEN');
+    expectError(await parent.agent.post(`${API}/exams/mark-sheets/${anyId}/approve`).send({ revision: 1 }), 403, 'FORBIDDEN');
   });
 
   it('Faculty/Staff get a limited view: ACTIVE locations only, without internal fields', async () => {

@@ -397,6 +397,8 @@ export interface ExamDTO {
   dateSheet: { publishedVersion: number | null; publishedAt: string | null; changedSincePublish: boolean };
   hallTicketsReleasedAt: string | null;
   paperCount: number;
+  /** Marks sheets once marks entry is open (Part 3); null before. */
+  marks: { openedAt: string; sheets: number; notStarted: number; inProgress: number; submitted: number; returned: number; approved: number } | null;
   updatedAt: string;
 }
 
@@ -595,5 +597,342 @@ export interface ExamReadinessDTO {
 // ───────────────────────────────────────────────────────────── events
 
 /** Outbox events: ids only, never marks. Sending messages is Communication's job later. */
-export const EXAM_EVENT_TYPES = ['exam.rules.activated', 'exam.created', 'exam.cancelled', 'exam.datesheet.published', 'exam.datesheet.revised', 'exam.hall_tickets.released'] as const;
+export const EXAM_EVENT_TYPES = [
+  'exam.rules.activated',
+  'exam.created',
+  'exam.cancelled',
+  'exam.datesheet.published',
+  'exam.datesheet.revised',
+  'exam.hall_tickets.released',
+  'exam.marks.opened',
+  'exam.marksheet.submitted',
+  'exam.marksheet.returned',
+  'exam.marksheet.approved',
+  'exam.marksheet.reassigned',
+  'exam.register.submitted',
+] as const;
 export type ExamEventType = (typeof EXAM_EVENT_TYPES)[number];
+
+// ═════════════════════════════════════════════════════════════ Part 3 — exam day, marks entry and review
+
+/**
+ * Marks sheets: one per section × subject (columns are the subject's parts), plus the class teacher's Remarks and Co-scholastic sheets
+ * when the exam's report card layout shows them. A cell is blank until someone types in it: blank is "not entered", never a zero.
+ */
+export const EXAM_SHEET_KINDS = ['SUBJECT', 'CO_SCHOLASTIC', 'REMARKS'] as const;
+export type ExamSheetKind = (typeof EXAM_SHEET_KINDS)[number];
+export const EXAM_SHEET_KIND_LABELS: Record<ExamSheetKind, string> = { SUBJECT: 'Marks', CO_SCHOLASTIC: 'Co-scholastic areas', REMARKS: 'Remarks' };
+
+/** OPEN: being entered. RETURNED: sent back (the whole sheet or chosen cells). APPROVED: frozen; a change is a correction (Part 5). */
+export const EXAM_SHEET_STATUSES = ['OPEN', 'SUBMITTED', 'RETURNED', 'APPROVED'] as const;
+export type ExamSheetStatus = (typeof EXAM_SHEET_STATUSES)[number];
+/** What people see: OPEN splits into "Not started" and "In progress". */
+export const EXAM_SHEET_STATES = ['NOT_STARTED', 'IN_PROGRESS', 'SUBMITTED', 'RETURNED', 'APPROVED'] as const;
+export type ExamSheetState = (typeof EXAM_SHEET_STATES)[number];
+export const EXAM_SHEET_STATE_LABELS: Record<ExamSheetState, string> = { NOT_STARTED: 'Not started', IN_PROGRESS: 'In progress', SUBMITTED: 'Waiting for review', RETURNED: 'Sent back', APPROVED: 'Approved' };
+
+/** What one cell can hold. NA is set by SchoolVerse (the student does not study the subject); nobody types it. */
+export const EXAM_CELL_STATUSES = ['BLANK', 'MARKS', 'AB', 'EX', 'LT', 'NA', 'LEVEL', 'TEXT'] as const;
+export type ExamCellStatus = (typeof EXAM_CELL_STATUSES)[number];
+export const EXAM_CELL_STATUS_LABELS: Record<ExamCellStatus, string> = { BLANK: 'Not entered', MARKS: 'Marks', AB: 'Absent', EX: 'Exempt', LT: 'Will take later', NA: 'Not taking this subject', LEVEL: 'Level', TEXT: 'Comment' };
+/** The codes a teacher may type in a cell instead of marks. */
+export const EXAM_CELL_CODES = ['AB', 'EX', 'LT'] as const;
+
+export const EXAM_PRESENCE_STATUSES = ['PRESENT', 'ABSENT', 'LATE', 'LEFT_EARLY'] as const;
+export type ExamPresenceStatus = (typeof EXAM_PRESENCE_STATUSES)[number];
+export const EXAM_PRESENCE_LABELS: Record<ExamPresenceStatus | 'PENDING', string> = { PRESENT: 'Present', ABSENT: 'Absent', LATE: 'Late', LEFT_EARLY: 'Left early', PENDING: 'Register not submitted' };
+
+export const EXAM_INCIDENT_KINDS = ['LATE_ARRIVAL', 'ILLNESS', 'LEFT_EARLY', 'MALPRACTICE_SUSPECTED', 'OTHER'] as const;
+export type ExamIncidentKind = (typeof EXAM_INCIDENT_KINDS)[number];
+export const EXAM_INCIDENT_LABELS: Record<ExamIncidentKind, string> = { LATE_ARRIVAL: 'Came late', ILLNESS: 'Felt ill', LEFT_EARLY: 'Left early', MALPRACTICE_SUSPECTED: 'Copying suspected', OTHER: 'Something else' };
+
+/** Starter phrases for the class teacher's remarks. The teacher can pick one and change it, or type their own. */
+export const EXAM_REMARK_PHRASES = [
+  'Works hard and takes part in class.',
+  'Shows steady progress. Keep it up.',
+  'Is polite and helpful to classmates.',
+  'Can do better with regular practice at home.',
+  'Needs to complete homework on time.',
+  'Reads well and speaks with confidence.',
+  'Should ask questions when unsure.',
+  'Has done very well this term.',
+] as const;
+
+export interface ExamCellDTO {
+  partKey: string;
+  status: ExamCellStatus;
+  /** As shown: "64.5", "0", "AB", "A1", "A/B/C" for a rubric, or the comment. "" when blank. */
+  text: string;
+  /** RUBRIC: point → level code. */
+  rubric: Record<string, string> | null;
+  /** Why Exempt (private to the school). */
+  reason: string | null;
+  /** 0 = never saved. Send it back with a change, so two people never overwrite each other silently. */
+  version: number;
+  /** The exam-day register says Absent while the cell is still blank: the teacher confirms AB. */
+  suggestion: 'AB' | null;
+  /** Sent back by the reviewer: the teacher may change it. */
+  returned: boolean;
+  /** Read-only for the caller right now. */
+  locked: boolean;
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
+export interface ExamSheetColumnDTO {
+  key: string;
+  name: string;
+  kind: ExamPartKind;
+  maxMarks: number | null;
+  countsInTotal: boolean;
+  /** GRADE, RUBRIC and co-scholastic levels to choose from. */
+  levels: ExamLevelDTO[];
+  /** RUBRIC: the points checked. A rubric cell is typed as their levels in order, "A/B/C". */
+  criteria: string[];
+  maxLength: number | null;
+  /** Needed before Submit. Comments are optional; so is the private note. */
+  required: boolean;
+  /** AB, EX and LT may be typed (not in remarks). */
+  allowsCodes: boolean;
+  /** The class teacher's private note: never on the report card, never shown to parents. */
+  private: boolean;
+  /** The paper on the date sheet, for exam-day attendance. */
+  sittingId: string | null;
+  sittingDate: string | null;
+}
+
+export interface ExamSheetRowDTO {
+  studentId: string;
+  fullName: string;
+  rollNumber: string | null;
+  /** Per paper column: the exam-day register. PENDING = not submitted yet (never absent). */
+  examDay: Record<string, ExamPresenceStatus | 'PENDING'>;
+  cells: Record<string, ExamCellDTO>;
+  complete: boolean;
+}
+
+export interface ExamSheetCountsDTO {
+  students: number;
+  /** Cells that need a value before Submit. */
+  expected: number;
+  entered: number;
+  missing: number;
+  /** Exempt without a reason, or marks for a student the register says was absent. */
+  toCheck: number;
+  returned: number;
+}
+
+export interface ExamMarkSheetDTO {
+  sheetId: string;
+  examId: string;
+  examName: string;
+  examStatus: ExamStatus;
+  kind: ExamSheetKind;
+  /** "8-A · Mathematics", "8-A · Remarks". */
+  title: string;
+  classOfferingId: string;
+  className: string;
+  sectionOfferingId: string;
+  sectionLabel: string;
+  subjectId: string | null;
+  subjectName: string | null;
+  dueDate: string;
+  status: ExamSheetStatus;
+  state: ExamSheetState;
+  assignedEmployeeId: string | null;
+  assignedName: string | null;
+  /** The caller may type in it now; otherwise `whyLocked` says why in words. */
+  canEdit: boolean;
+  whyLocked: string | null;
+  /** The caller may return or approve it now. */
+  canReview: boolean;
+  markDecimals: number;
+  columns: ExamSheetColumnDTO[];
+  rows: ExamSheetRowDTO[];
+  /** Students of the section with no row: not taking this exam, or not studying this subject (NA, never 0). */
+  leftOut: { studentId: string; fullName: string; rollNumber: string | null; why: string }[];
+  counts: ExamSheetCountsDTO;
+  /** Send back with Submit, paste and import: a sheet whose list changed meanwhile is refused. */
+  rowsHash: string;
+  /** Goes up with every save. Submit sends the last one seen, so nothing unsaved is submitted. */
+  revision: number;
+  returnReason: string | null;
+  returnedAt: string | null;
+  returnedBy: string | null;
+  submissionNumber: number;
+  submittedAt: string | null;
+  submittedBy: string | null;
+  approvedAt: string | null;
+  approvedBy: string | null;
+  /** The student list changed after the last submit. */
+  listChangedSinceSubmit: boolean;
+  canSubmit: boolean;
+  /** Why Submit is off, in words. */
+  submitBlockers: string[];
+}
+
+export interface ExamSheetSummaryDTO {
+  sheetId: string;
+  examId: string;
+  examName: string;
+  examType: ExamType;
+  kind: ExamSheetKind;
+  title: string;
+  sectionOfferingId: string;
+  sectionLabel: string;
+  subjectName: string | null;
+  /** "Written /80, Internal /20". */
+  parts: string;
+  dueDate: string;
+  overdue: boolean;
+  status: ExamSheetStatus;
+  state: ExamSheetState;
+  assignedEmployeeId: string | null;
+  assignedName: string | null;
+  counts: ExamSheetCountsDTO;
+  nextAction: 'ENTER' | 'CONTINUE' | 'FIX_RETURNED' | 'WAITING' | 'DONE' | 'NO_TEACHER';
+  submittedAt: string | null;
+  returnReason: string | null;
+}
+
+export interface ExamCellSaveResultDTO {
+  revision: number;
+  savedAt: string;
+  cells: { studentId: string; cell: ExamCellDTO }[];
+  counts: ExamSheetCountsDTO;
+}
+
+/** `EXAM_CELL_CONFLICT` details: what the caller tried and what is there now. */
+export interface ExamCellConflictDTO {
+  studentId: string;
+  partKey: string;
+  yours: string;
+  theirs: ExamCellDTO;
+}
+
+export interface ExamPastePreviewDTO {
+  rows: {
+    /** 1 = the first pasted line. */
+    line: number;
+    studentId: string | null;
+    fullName: string | null;
+    rollNumber: string | null;
+    cells: { partKey: string; input: string; ok: boolean; text: string; change: boolean; error: string | null }[];
+    error: string | null;
+  }[];
+  /** Ready to send to `PATCH …/cells`: only good, changed cells. A row with an error sends nothing. */
+  toSave: { studentId: string; partKey: string; version: number; value: string }[];
+  counts: { lines: number; rowsOk: number; rowsWithErrors: number; cellsToSave: number; extraLines: number };
+}
+
+export interface ExamImportResultDTO {
+  dryRun: boolean;
+  rows: number;
+  rowsOk: number;
+  /** Cells saved (or that would be saved). Empty cells in the file leave the sheet as it is. */
+  cellsSaved: number;
+  errors: { line: number; fullName: string | null; message: string }[];
+  revision: number;
+}
+
+export interface ExamSubmitReceiptDTO {
+  sheetId: string;
+  submissionNumber: number;
+  submittedAt: string;
+  submittedBy: string;
+  students: number;
+  /** "Submitted 14:02 · 38 students". */
+  text: string;
+  replayed: boolean;
+  /** The teacher's next sheet to do, if any. */
+  next: { sheetId: string; title: string } | null;
+}
+
+export interface ExamReviewFlagDTO {
+  code: 'ZEROS' | 'ABSENT' | 'EXEMPT' | 'LATER' | 'LOW_AVERAGE' | 'HIGH_AVERAGE' | 'MARKS_FOR_ABSENT' | 'LIST_CHANGED';
+  /** INFO is worth a look; CHECK needs a decision. Neither stops approval except LIST_CHANGED. */
+  severity: 'INFO' | 'CHECK';
+  message: string;
+}
+
+export interface ExamReviewItemDTO extends ExamSheetSummaryDTO {
+  submittedBy: string | null;
+  className: string;
+  /** "64.5%" over the parts in the total; null for sheets without marks. */
+  average: string | null;
+  flags: ExamReviewFlagDTO[];
+  /** The caller entered marks on it, so someone else approves it. */
+  ownWork: boolean;
+}
+
+export interface ExamApproveSelectedDTO {
+  dryRun: boolean;
+  approved: { sheetId: string; title: string }[];
+  skipped: { sheetId: string; title: string; reason: string }[];
+  /** "12 approved, 2 skipped: still has blanks". */
+  message: string;
+}
+
+// ───────────────────────────────────────────────────────────── exam-day register
+
+export interface ExamIncidentDTO {
+  incidentId: string;
+  studentId: string | null;
+  fullName: string | null;
+  kind: ExamIncidentKind;
+  note: string;
+  createdAt: string;
+  createdBy: string;
+}
+
+export interface ExamRegisterDTO {
+  examId: string;
+  sittingId: string;
+  /** null = students with no room or seat for this paper. */
+  roomId: string | null;
+  roomName: string;
+  state: 'PENDING' | 'SUBMITTED';
+  version: number;
+  bookletCount: number | null;
+  rosterHash: string;
+  rows: { studentId: string; fullName: string; rollNumber: string | null; sectionLabel: string; seatNumber: number | null; status: ExamPresenceStatus | null; extraTimeMinutes: number }[];
+  counts: { students: number; present: number; absent: number; late: number; leftEarly: number };
+  submittedAt: string | null;
+  submittedBy: string | null;
+  /** Private: null without `exam:sensitive:view`. */
+  incidents: ExamIncidentDTO[] | null;
+  incidentCount: number;
+}
+
+export interface ExamSittingRegistersDTO {
+  examId: string;
+  examName: string;
+  sittingId: string;
+  /** "Class VIII · Mathematics · Written". */
+  paper: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  /** Not before the day of the paper. */
+  canMark: boolean;
+  whyNot: string | null;
+  registers: ExamRegisterDTO[];
+}
+
+export interface ExamDutySummaryDTO {
+  examId: string;
+  examName: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  roomId: string;
+  roomName: string;
+  today: boolean;
+  papers: { sittingId: string; label: string; state: 'PENDING' | 'SUBMITTED' }[];
+}
+
+export interface ExamInboxDTO {
+  sheets: ExamSheetSummaryDTO[];
+  duties: ExamDutySummaryDTO[];
+  counts: { toDo: number; returned: number; waiting: number; done: number };
+}

@@ -87,6 +87,9 @@ export const AUDIT_ENTITY_TYPES = [
   'exam_seat',
   'exam_duty',
   'exam_access',
+  'exam_mark_sheet',
+  'exam_register',
+  'exam_incident',
 ] as const;
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 

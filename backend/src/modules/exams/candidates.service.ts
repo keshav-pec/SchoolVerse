@@ -4,6 +4,7 @@ import { withTransaction } from '../../db/transaction';
 import { can, type ServiceContext } from '../../platform/rbac/tenant-context';
 import { attendanceService } from '../attendance/attendanceService';
 import { recordExamAudit } from './context';
+import { addMissingSheets } from './marks.service';
 import { Exam, ExamCandidate, type ExamCandidateDoc, type ExamDoc } from './models';
 import { examPlan, listHash, liveList, loadExam, studentNames, type ExamPlan, type LiveRow } from './plan';
 
@@ -169,6 +170,8 @@ export async function acceptListChange(ctx: ServiceContext, examId: string, data
     await Exam.updateOne({ _id: exam._id, tenantId: ctx.tenantId, 'sectionLists.sectionOfferingId': data.sectionId }, { $set: { 'sectionLists.$.rosterHash': hash, 'sectionLists.$.confirmedAt': new Date(), 'sectionLists.$.confirmedBy': ctx.userId, updatedBy: ctx.userId } }, { session: db });
     await recordExamAudit(ctx, db, { entityType: 'exam', entityId: exam._id, action: 'exam.list_change_accepted', locationId: exam.locationId, metadata: { sectionOfferingId: data.sectionId, added: added.map((r) => r.studentId), removed: removed.map((c) => c.studentId), subjectsChanged: updated.map((r) => r.studentId) } });
   });
+  // Marks entry already open: a section or subject that now has students gets its marks sheet (new rows show as blank on the others).
+  if (exam.status === 'OPEN') await addMissingSheets(ctx, examId);
   return getStudentList(ctx, examId, data.sectionId);
 }
 

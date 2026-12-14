@@ -487,11 +487,17 @@ describe('Exam access and data', () => {
     expectError(await other.agent.patch(`${API}/exams/${exam.examId}`).send({ revision: exam.revision, name: 'Taken over' }), 404, 'NOT_FOUND');
   });
 
-  it('every stored field of the exam collections has a data class; reasons for not taking and extra-time notes are personal', () => {
+  it('every stored field of the exam collections has a data class; reasons, private notes and incident notes are personal', () => {
     expectClassified(EXAM_DATA_CLASSIFICATION, {
       exam_rules: EXAM_MODELS.ExamRules, exam_report_layout: EXAM_MODELS.ExamLayout, exam: EXAM_MODELS.Exam, exam_sitting: EXAM_MODELS.ExamSitting, exam_date_sheet_version: EXAM_MODELS.ExamDateSheetVersion,
       exam_candidate: EXAM_MODELS.ExamCandidate, exam_seat: EXAM_MODELS.ExamSeat, exam_duty: EXAM_MODELS.ExamDuty, exam_access_grant: EXAM_MODELS.ExamGrant,
+      exam_presence: EXAM_MODELS.ExamPresence, exam_incident: EXAM_MODELS.ExamIncident, exam_mark_sheet: EXAM_MODELS.ExamMarkSheet, exam_mark: EXAM_MODELS.ExamMark, exam_mark_history: EXAM_MODELS.ExamMarkHistory,
+      exam_mark_sheet_snapshot: EXAM_MODELS.ExamSheetSnapshot,
     });
+    // Part 3: Exempt reasons, the class teacher's private notes and exam-day incident notes are personal.
+    expect(EXAM_DATA_CLASSIFICATION.exam_mark.reason).toBe('PERSONAL');
+    expect(EXAM_DATA_CLASSIFICATION.exam_mark.privateText).toBe('PERSONAL');
+    expect(EXAM_DATA_CLASSIFICATION.exam_incident.note).toBe('PERSONAL');
     expect(EXAM_DATA_CLASSIFICATION.exam_candidate.extraTimeNote).toBe('PERSONAL');
     expect(EXAM_DATA_CLASSIFICATION.exam_candidate.notTakingReason).toBe('PERSONAL');
   });

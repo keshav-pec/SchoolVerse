@@ -1,13 +1,21 @@
 import { Schema, model } from 'mongoose';
 import {
   EXAM_BUNDLES,
+  EXAM_INCIDENT_KINDS,
   EXAM_LAYOUT_STARTERS,
   EXAM_LAYOUT_STATUSES,
   EXAM_RULES_STATUSES,
   EXAM_STARTERS,
+  EXAM_PRESENCE_STATUSES,
+  EXAM_SHEET_KINDS,
+  EXAM_SHEET_STATUSES,
   EXAM_STATUSES,
   EXAM_TYPES,
   type ExamBundle,
+  type ExamIncidentKind,
+  type ExamPresenceStatus,
+  type ExamSheetKind,
+  type ExamSheetStatus,
   type ExamLayoutBlock,
   type ExamLayoutStarter,
   type ExamLayoutStatus,
@@ -22,7 +30,8 @@ import { tenantScopePlugin } from '../../db/plugins/tenant-scope';
 
 /**
  * Module 10 collections (Part 1: setup and planning). Every row carries tenant and school; rules, layouts, exams and lists also carry
- * campus and session. Marks, results, report cards, releases and corrections come with Parts 3 and 5.
+ * campus and session. Part 3 adds marks sheets, cells, their history, submitted copies, exam-day registers and incidents; results, report
+ * cards, releases and corrections come with Part 5.
  *
  *   exam_rules                  versioned rules per campus + session; an exam pins the version it started with
  *   exam_report_layouts         versioned report card layouts (versions of one layout share `familyId`)
@@ -30,6 +39,12 @@ import { tenantScopePlugin } from '../../db/plugins/tenant-scope';
  *         → exam_date_sheet_versions   what parents see: a frozen copy at each publish (old versions are kept)
  *         → exam_candidates     the frozen student list (one row per student)
  *         → exam_seats, exam_duties    per time slot (date + start time)
+ *         → exam_presence       the exam-day register of a paper in one room (or of its students with no room)
+ *         → exam_incidents      private notes from exam day
+ *         → exam_mark_sheets    one per section × subject, plus the class teacher's Remarks and Co-scholastic sheets
+ *              → exam_marks          one row per student × column, only once someone typed in it (no row = blank, never 0)
+ *              → exam_mark_history   every saved change of a cell
+ *              → exam_mark_sheet_snapshots   a frozen copy at each submit
  */
 
 const ids = {
@@ -184,6 +199,8 @@ export interface ExamDoc extends Scoped {
   changedSincePublish: boolean;
   hallTicketsReleasedAt: Date | null;
   hallTicketsReleasedBy: string | null;
+  marksOpenedAt: Date | null;
+  marksOpenedBy: string | null;
 }
 
 const examSchema = new Schema<ExamDoc>(
@@ -215,6 +232,8 @@ const examSchema = new Schema<ExamDoc>(
     changedSincePublish: { type: Boolean, default: false },
     hallTicketsReleasedAt: { type: Date, default: null },
     hallTicketsReleasedBy: { type: String, default: null },
+    marksOpenedAt: { type: Date, default: null },
+    marksOpenedBy: { type: String, default: null },
     ...auditFields,
   },
   baseSchemaOptions('exams'),
@@ -462,5 +481,298 @@ grantSchema.index({ tenantId: 1, userId: 1 }, { unique: true });
 grantSchema.plugin(tenantScopePlugin);
 export const ExamGrant = model<ExamGrantDoc>('ExamGrant', grantSchema);
 
+// ───────────────────────────────────────────────────────────── exam-day registers and incidents
+
+export interface PresenceEntry {
+  studentId: string;
+  status: ExamPresenceStatus;
+}
+
+/** One paper in one room (`roomKey` = the room id, or `NONE` for its students with no room or seat). Not submitted = pending, never absent. */
+export interface ExamPresenceDoc extends Scoped {
+  examId: string;
+  locationId: string;
+  sittingId: string;
+  roomKey: string;
+  physicalSpaceId: string | null;
+  date: string;
+  status: 'DRAFT' | 'SUBMITTED';
+  entries: PresenceEntry[];
+  bookletCount: number | null;
+  rosterHash: string | null;
+  version: number;
+  submittedAt: Date | null;
+  submittedBy: string | null;
+  submitKey: string | null;
+}
+
+const presenceSchema = new Schema<ExamPresenceDoc>(
+  {
+    ...ids,
+    examId: { type: String, required: true, immutable: true },
+    locationId: { type: String, required: true, immutable: true },
+    sittingId: { type: String, required: true, immutable: true },
+    roomKey: { type: String, required: true, immutable: true },
+    physicalSpaceId: { type: String, default: null, immutable: true },
+    date: { type: String, required: true },
+    status: { type: String, enum: ['DRAFT', 'SUBMITTED'], default: 'DRAFT' },
+    entries: { type: [new Schema<PresenceEntry>({ studentId: { type: String, required: true }, status: { type: String, enum: EXAM_PRESENCE_STATUSES, required: true } }, { _id: false })], default: [] },
+    bookletCount: { type: Number, default: null },
+    rosterHash: { type: String, default: null },
+    version: { type: Number, default: 1 },
+    submittedAt: { type: Date, default: null },
+    submittedBy: { type: String, default: null },
+    submitKey: { type: String, default: null },
+    ...auditFields,
+  },
+  baseSchemaOptions('exam_presence'),
+);
+presenceSchema.index({ tenantId: 1, sittingId: 1, roomKey: 1 }, { unique: true, name: 'one_register_per_paper_room' });
+presenceSchema.index({ tenantId: 1, examId: 1 });
+presenceSchema.plugin(tenantScopePlugin);
+export const ExamPresence = model<ExamPresenceDoc>('ExamPresence', presenceSchema);
+
+/** A short private note from exam day. It changes nothing by itself. Read with `exam:sensitive:view` only. */
+export interface ExamIncidentDoc extends Scoped {
+  examId: string;
+  locationId: string;
+  sittingId: string;
+  physicalSpaceId: string | null;
+  studentId: string | null;
+  kind: ExamIncidentKind;
+  note: string;
+}
+
+const incidentSchema = new Schema<ExamIncidentDoc>(
+  {
+    ...ids,
+    examId: { type: String, required: true, immutable: true },
+    locationId: { type: String, required: true, immutable: true },
+    sittingId: { type: String, required: true, immutable: true },
+    physicalSpaceId: { type: String, default: null, immutable: true },
+    studentId: { type: String, default: null, immutable: true },
+    kind: { type: String, enum: EXAM_INCIDENT_KINDS, required: true, immutable: true },
+    note: { type: String, required: true, maxlength: 500, immutable: true },
+    ...auditFields,
+  },
+  baseSchemaOptions('exam_incidents'),
+);
+incidentSchema.index({ tenantId: 1, sittingId: 1 });
+incidentSchema.plugin(tenantScopePlugin);
+export const ExamIncident = model<ExamIncidentDoc>('ExamIncident', incidentSchema);
+
+// ───────────────────────────────────────────────────────────── marks sheets and cells
+
+export interface CellRef {
+  studentId: string;
+  partKey: string;
+}
+
+export interface SheetHandover {
+  fromEmployeeId: string | null;
+  toEmployeeId: string;
+  reason: string;
+  at: Date;
+  by: string;
+}
+
+export interface ExamMarkSheetDoc extends Scoped {
+  examId: string;
+  locationId: string;
+  academicSessionId: string;
+  classOfferingId: string;
+  sectionOfferingId: string;
+  kind: ExamSheetKind;
+  /** SUBJECT sheets only. */
+  subjectId: string | null;
+  subjectOfferingId: string | null;
+  /** The teacher who enters it: the subject teacher (or class teacher) from Module 3 when marks entry opened, or who it was handed to. */
+  assignedEmployeeId: string | null;
+  assignedHow: 'SUBJECT_TEACHER' | 'CLASS_TEACHER' | 'HANDED_OVER' | 'NONE';
+  handovers: SheetHandover[];
+  status: ExamSheetStatus;
+  /** Goes up with every save; Submit and Approve send the one they saw. */
+  revision: number;
+  /** Everyone who saved a cell: none of them may approve it. */
+  editedBy: string[];
+  returnReason: string | null;
+  /** null with RETURNED = the whole sheet; otherwise only these cells may change. */
+  returnedCells: CellRef[] | null;
+  returnedAt: Date | null;
+  returnedBy: string | null;
+  submissionNumber: number;
+  submitKey: string | null;
+  submittedAt: Date | null;
+  submittedBy: string | null;
+  submittedRowsHash: string | null;
+  submittedStudents: number;
+  approvedAt: Date | null;
+  approvedBy: string | null;
+}
+
+const cellRefSchema = new Schema<CellRef>({ studentId: { type: String, required: true }, partKey: { type: String, required: true } }, { _id: false });
+
+const sheetSchema = new Schema<ExamMarkSheetDoc>(
+  {
+    ...ids,
+    examId: { type: String, required: true, immutable: true },
+    locationId: { type: String, required: true, immutable: true },
+    academicSessionId: { type: String, required: true, immutable: true },
+    classOfferingId: { type: String, required: true, immutable: true },
+    sectionOfferingId: { type: String, required: true, immutable: true },
+    kind: { type: String, enum: EXAM_SHEET_KINDS, required: true, immutable: true },
+    subjectId: { type: String, default: null, immutable: true },
+    subjectOfferingId: { type: String, default: null, immutable: true },
+    assignedEmployeeId: { type: String, default: null },
+    assignedHow: { type: String, enum: ['SUBJECT_TEACHER', 'CLASS_TEACHER', 'HANDED_OVER', 'NONE'], default: 'NONE' },
+    handovers: { type: [new Schema<SheetHandover>({ fromEmployeeId: { type: String, default: null }, toEmployeeId: { type: String, required: true }, reason: { type: String, required: true, maxlength: 300 }, at: { type: Date, required: true }, by: { type: String, required: true } }, { _id: false })], default: [] },
+    status: { type: String, enum: EXAM_SHEET_STATUSES, default: 'OPEN' },
+    revision: { type: Number, default: 1 },
+    editedBy: { type: [String], default: [] },
+    returnReason: { type: String, default: null, maxlength: 500 },
+    returnedCells: { type: [cellRefSchema], default: null },
+    returnedAt: { type: Date, default: null },
+    returnedBy: { type: String, default: null },
+    submissionNumber: { type: Number, default: 0 },
+    submitKey: { type: String, default: null },
+    submittedAt: { type: Date, default: null },
+    submittedBy: { type: String, default: null },
+    submittedRowsHash: { type: String, default: null },
+    submittedStudents: { type: Number, default: 0 },
+    approvedAt: { type: Date, default: null },
+    approvedBy: { type: String, default: null },
+    ...auditFields,
+  },
+  { ...baseSchemaOptions('exam_mark_sheets'), minimize: false },
+);
+sheetSchema.index({ tenantId: 1, examId: 1, sectionOfferingId: 1, kind: 1, subjectId: 1 }, { unique: true, name: 'one_sheet_per_section_subject' });
+sheetSchema.index({ tenantId: 1, assignedEmployeeId: 1, status: 1 });
+sheetSchema.index({ tenantId: 1, locationId: 1, academicSessionId: 1, status: 1 });
+sheetSchema.plugin(tenantScopePlugin);
+export const ExamMarkSheet = model<ExamMarkSheetDoc>('ExamMarkSheet', sheetSchema);
+
+/** What a saved cell holds. Marks are whole hundredths (64.5 → 6450). */
+export interface StoredCell {
+  status: 'BLANK' | 'MARKS' | 'AB' | 'EX' | 'LT' | 'LEVEL' | 'TEXT';
+  value: number | null;
+  code: string | null;
+  rubric: Record<string, string> | null;
+  text: string | null;
+  /** The class teacher's private note (Remarks sheet only). */
+  privateText: string | null;
+  /** Why Exempt. */
+  reason: string | null;
+}
+
+export interface ExamMarkDoc extends Scoped, StoredCell {
+  examId: string;
+  sheetId: string;
+  studentId: string;
+  partKey: string;
+  version: number;
+  source: 'TYPED' | 'PASTE' | 'IMPORT';
+}
+
+const cellFields = {
+  status: { type: String, enum: ['BLANK', 'MARKS', 'AB', 'EX', 'LT', 'LEVEL', 'TEXT'], required: true },
+  value: { type: Number, default: null },
+  code: { type: String, default: null },
+  rubric: { type: Schema.Types.Mixed, default: null },
+  text: { type: String, default: null, maxlength: 2000 },
+  privateText: { type: String, default: null, maxlength: 2000 },
+  reason: { type: String, default: null, maxlength: 300 },
+} as const;
+
+const markSchema = new Schema<ExamMarkDoc>(
+  {
+    ...ids,
+    examId: { type: String, required: true, immutable: true },
+    sheetId: { type: String, required: true, immutable: true },
+    studentId: { type: String, required: true, immutable: true },
+    partKey: { type: String, required: true, immutable: true },
+    ...cellFields,
+    version: { type: Number, default: 1 },
+    source: { type: String, enum: ['TYPED', 'PASTE', 'IMPORT'], default: 'TYPED' },
+    ...auditFields,
+  },
+  baseSchemaOptions('exam_marks'),
+);
+markSchema.index({ tenantId: 1, sheetId: 1, studentId: 1, partKey: 1 }, { unique: true, name: 'one_cell' });
+markSchema.index({ tenantId: 1, examId: 1, studentId: 1 });
+markSchema.plugin(tenantScopePlugin);
+export const ExamMark = model<ExamMarkDoc>('ExamMark', markSchema);
+
+export interface ExamMarkHistoryDoc extends BaseDoc, StoredCell {
+  tenantId: string;
+  schoolId: string;
+  examId: string;
+  sheetId: string;
+  markId: string;
+  studentId: string;
+  partKey: string;
+  version: number;
+  source: 'TYPED' | 'PASTE' | 'IMPORT';
+  changedBy: string;
+  changedAt: Date;
+}
+
+const historySchema = new Schema<ExamMarkHistoryDoc>(
+  {
+    ...ids,
+    examId: { type: String, required: true, immutable: true },
+    sheetId: { type: String, required: true, immutable: true },
+    markId: { type: String, required: true, immutable: true },
+    studentId: { type: String, required: true, immutable: true },
+    partKey: { type: String, required: true, immutable: true },
+    ...cellFields,
+    version: { type: Number, required: true, immutable: true },
+    source: { type: String, enum: ['TYPED', 'PASTE', 'IMPORT'], required: true, immutable: true },
+    changedBy: { type: String, required: true, immutable: true },
+    changedAt: { type: Date, required: true, immutable: true },
+  },
+  baseSchemaOptions('exam_mark_history'),
+);
+historySchema.index({ tenantId: 1, sheetId: 1, studentId: 1, changedAt: 1 });
+historySchema.plugin(tenantScopePlugin);
+export const ExamMarkHistory = model<ExamMarkHistoryDoc>('ExamMarkHistory', historySchema);
+
+export interface SnapshotCell extends StoredCell {
+  studentId: string;
+  partKey: string;
+  version: number;
+}
+
+/** The sheet exactly as it was submitted. Never changes. */
+export interface ExamSheetSnapshotDoc extends BaseDoc {
+  tenantId: string;
+  schoolId: string;
+  examId: string;
+  sheetId: string;
+  submissionNumber: number;
+  rowsHash: string;
+  studentIds: string[];
+  cells: SnapshotCell[];
+  submittedAt: Date;
+  submittedBy: string;
+}
+
+const snapshotSchema = new Schema<ExamSheetSnapshotDoc>(
+  {
+    ...ids,
+    examId: { type: String, required: true, immutable: true },
+    sheetId: { type: String, required: true, immutable: true },
+    submissionNumber: { type: Number, required: true, immutable: true },
+    rowsHash: { type: String, required: true, immutable: true },
+    studentIds: { type: [String], default: [], immutable: true },
+    cells: { type: Schema.Types.Mixed, default: [], immutable: true },
+    submittedAt: { type: Date, required: true, immutable: true },
+    submittedBy: { type: String, required: true, immutable: true },
+  },
+  baseSchemaOptions('exam_mark_sheet_snapshots'),
+);
+snapshotSchema.index({ tenantId: 1, sheetId: 1, submissionNumber: 1 }, { unique: true, name: 'one_snapshot_per_submit' });
+snapshotSchema.plugin(tenantScopePlugin);
+export const ExamSheetSnapshot = model<ExamSheetSnapshotDoc>('ExamSheetSnapshot', snapshotSchema);
+
 /** Every model of the module, for the seed wipe and the data-classification test. */
-export const EXAM_MODELS = { ExamRules, ExamLayout, Exam, ExamSitting, ExamDateSheetVersion, ExamCandidate, ExamSeat, ExamDuty, ExamGrant };
+export const EXAM_MODELS = { ExamRules, ExamLayout, Exam, ExamSitting, ExamDateSheetVersion, ExamCandidate, ExamSeat, ExamDuty, ExamGrant, ExamPresence, ExamIncident, ExamMarkSheet, ExamMark, ExamMarkHistory, ExamSheetSnapshot };

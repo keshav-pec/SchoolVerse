@@ -1035,3 +1035,55 @@ export async function examSchool() {
   return { ...t, start, subjectIds, offeringOf, studentsA, studentsB, approver, approverEmployee, ex, scope, draftRules, approveRules, activeRules, examStart, examBody, newExam, studentList, confirmLists, dateSheet, paperOf, placePaper };
 }
 export type ExamSchool = Awaited<ReturnType<typeof examSchool>>;
+
+/**
+ * `examSchool()` with marks entry open: rules in use (80/20: Written /80 on paper, Internal /20), "Unit Test 1" for Mathematics only from
+ * today, lists confirmed (8-A has three students, 8-B two, 8-C none), the Written paper today at 09:00 in Rooms 101 and 102, the date
+ * sheet published and marks opened. `teacher` is the Maths subject teacher's login (Maths sheets go to them). With `layout`, the exam has
+ * an approved Marks report layout and 8-A a class teacher (`classTeacher`), so 8-A also gets Remarks and Co-scholastic sheets.
+ */
+export async function marksSchool<P = undefined>(options: { layout?: boolean; beforeOpen?: (t: ExamSchool, examId: string) => Promise<P> } = {}) {
+  const t = await examSchool();
+  await t.activeRules();
+  let layoutId: string | undefined;
+  let classTeacher: Awaited<ReturnType<typeof teacherWith>> | null = null;
+  if (options.layout) {
+    const layout = t.unwrap<import('@shared').ExamLayoutDTO>(await t.ex('post', '/layouts', { ...t.scope, starter: 'MARKS_REPORT' }), 201);
+    t.unwrap(await t.ex('post', `/layouts/${layout.layoutId}/approve`, { revision: layout.revision }, t.approver.agent));
+    layoutId = layout.layoutId;
+    classTeacher = await teacherWith(t, [{ assignmentType: 'CLASS_TEACHER', sectionId: t.sections.A }]);
+  }
+  const start = today();
+  const draft = await t.newExam({ subjectIds: [t.subjectIds.MATH], startDate: start, endDate: plusDays(start, 2), marksDueDate: plusDays(start, 7), ...(layoutId ? { layoutId } : {}) });
+  await t.confirmLists(draft.examId);
+  await t.placePaper(draft.examId, 'MATH', start, '09:00', [t.rooms.A, t.rooms.B]);
+  t.unwrap(await t.ex('post', `/${draft.examId}/date-sheet/publish`, {}));
+  const prepared = options.beforeOpen ? await options.beforeOpen(t, draft.examId) : undefined;
+  const planned = t.unwrap<import('@shared').ExamDTO>(await t.ex('get', `/${draft.examId}`));
+  const exam = t.unwrap<import('@shared').ExamDTO>(await t.ex('post', `/${draft.examId}/open-marks`, { revision: planned.revision }));
+  const teacher = await loginAs(t, 'FACULTY', t.maths);
+  type Sheet = import('@shared').ExamMarkSheetDTO;
+  type Summary = import('@shared').ExamSheetSummaryDTO;
+  const sheets = async () => t.unwrap<Summary[]>(await t.ex('get', `/${exam.examId}/mark-sheets`));
+  /** The sheet of a section: Maths by default. */
+  const sheetIdOf = async (section: 'A' | 'B', kind: 'SUBJECT' | 'REMARKS' | 'CO_SCHOLASTIC' = 'SUBJECT') => (await sheets()).find((s) => s.sectionOfferingId === t.sections[section] && s.kind === kind)!.sheetId;
+  const sheet = async (sheetId: string, agent: Agent = teacher.agent) => t.unwrap<Sheet>(await t.ex('get', `/mark-sheets/${sheetId}`, {}, agent));
+  /** Autosave: `cells` are [studentId, partKey, value, version?]; the version defaults to the one saved now. */
+  const save = async (sheetId: string, cells: [string, string, string, number?][], agent: Agent = teacher.agent, extra: Record<string, unknown> = {}) => {
+    const now = await sheet(sheetId, agent);
+    const body = cells.map(([studentId, partKey, value, version]) => ({ studentId, partKey, value, version: version ?? now.rows.find((r) => r.studentId === studentId)?.cells[partKey]?.version ?? 0, ...extra }));
+    return t.ex('patch', `/mark-sheets/${sheetId}/cells`, { cells: body }, agent);
+  };
+  /** Fills every Written and Internal cell of a sheet with the given marks. */
+  const fill = async (sheetId: string, w = '60', int = '15', agent: Agent = teacher.agent) => {
+    const now = await sheet(sheetId, agent);
+    t.unwrap(await save(sheetId, now.rows.flatMap((r) => [[r.studentId, 'W', w], [r.studentId, 'INT', int]] as [string, string, string][]), agent));
+    return sheet(sheetId, agent);
+  };
+  const submit = async (sheetId: string, key = `submit-${sheetId}`, agent: Agent = teacher.agent) => {
+    const now = await sheet(sheetId, agent);
+    return agent.post(`${API}/exams/mark-sheets/${sheetId}/submit`).set('Idempotency-Key', key).send({ revision: now.revision, rowsHash: now.rowsHash });
+  };
+  return { ...t, exam, layoutId, classTeacher, teacher, prepared: prepared as P, sheets, sheetIdOf, sheet, save, fill, submit };
+}
+export type MarksSchool = Awaited<ReturnType<typeof marksSchool>>;

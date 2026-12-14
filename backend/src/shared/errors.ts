@@ -327,6 +327,15 @@ export const ERROR_CODES = {
   DATE_SHEET_NOT_PUBLISHED: { status: 409, message: 'Publish the date sheet first.' },
   EXAM_DUTY_CLASH: { status: 409, message: 'This teacher is already on duty somewhere else at that time.' },
   STALE_VERSION: { status: 409, message: 'Someone else changed this just now. We loaded the latest copy.' },
+  EXAM_MARKS_NOT_OPEN: { status: 409, message: 'Marks entry is not open for this exam.' },
+  EXAM_CELL_INVALID: { status: 422, message: 'Some marks are not valid. Check the cells in red.' },
+  EXAM_CELL_CONFLICT: { status: 409, message: 'Someone else changed this mark just now. Check their value, then save yours again if it is right.' },
+  EXAM_SHEET_LOCKED: { status: 409, message: 'This marks sheet cannot be changed now.' },
+  EXAM_SHEET_SUBMITTED: { status: 409, message: 'This marks sheet is already submitted.' },
+  EXAM_SHEET_INCOMPLETE: { status: 422, message: 'Some marks are still missing. Fill them in before you submit.' },
+  EXAM_IMPORT_REFUSED: { status: 422, message: 'This file cannot be imported. Nothing was saved.' },
+  EXAM_PAPER_NOT_YET: { status: 422, message: 'This paper has not happened yet. Take exam-day attendance on the day.' },
+  EXAM_REGISTER_SUBMITTED: { status: 409, message: 'This exam-day register is already submitted.' },
   COPY_NOT_AVAILABLE: { status: 409, message: "There is no published timetable from the last session at this campus to copy." },
 } as const;
 

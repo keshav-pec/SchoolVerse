@@ -572,7 +572,7 @@ export const EXAM_DATA_CLASSIFICATION = {
   exam_report_layout: { ...EXAM_IDS, ...mark('INTERNAL', 'locationId', 'academicSessionId', 'familyId', 'versionNumber', 'starter', 'status', 'revision', 'name', 'blocks', 'title', 'signatures', 'footerText', 'editedBy', 'approvedBy', 'approvedAt') },
   exam: {
     ...EXAM_IDS,
-    ...mark('INTERNAL', 'locationId', 'academicSessionId', 'name', 'type', 'termId', 'combineKey', 'classOfferingIds', 'subjectIds', 'startDate', 'endDate', 'marksDueDate', 'rulesId', 'rulesVersion', 'layoutId', 'instructions', 'status', 'cancelReason', 'cancelledAt', 'cancelledBy', 'revision', 'sectionLists', 'publishedVersion', 'publishedAt', 'changedSincePublish', 'hallTicketsReleasedAt', 'hallTicketsReleasedBy'),
+    ...mark('INTERNAL', 'locationId', 'academicSessionId', 'name', 'type', 'termId', 'combineKey', 'classOfferingIds', 'subjectIds', 'startDate', 'endDate', 'marksDueDate', 'rulesId', 'rulesVersion', 'layoutId', 'instructions', 'status', 'cancelReason', 'cancelledAt', 'cancelledBy', 'revision', 'sectionLists', 'publishedVersion', 'publishedAt', 'changedSincePublish', 'hallTicketsReleasedAt', 'hallTicketsReleasedBy', 'marksOpenedAt', 'marksOpenedBy'),
   },
   exam_sitting: { ...EXAM_IDS, ...mark('INTERNAL', 'examId', 'locationId', 'academicSessionId', 'classOfferingId', 'subjectId', 'subjectOfferingId', 'partKey', 'date', 'startMin', 'durationMin', 'roomIds', 'version') },
   exam_date_sheet_version: { ...EXAM_IDS, ...mark('INTERNAL', 'examId', 'versionNumber', 'papers', 'note', 'publishedAt', 'publishedBy') },
@@ -584,4 +584,15 @@ export const EXAM_DATA_CLASSIFICATION = {
   exam_seat: { ...EXAM_IDS, ...mark('INTERNAL', 'examId', 'slotKey', 'date', 'startMin', 'sittingId', 'studentId', 'physicalSpaceId', 'seatNumber', 'pinned') },
   exam_duty: { ...EXAM_IDS, ...mark('INTERNAL', 'examId', 'locationId', 'slotKey', 'date', 'startMin', 'endMin', 'physicalSpaceId', 'employeeId', 'replacedEmployeeId', 'replaceReason') },
   exam_access_grant: { ...EXAM_IDS, ...mark('INTERNAL', 'userId', 'bundles', 'locationIds', 'grantedBy') },
+  exam_presence: { ...EXAM_IDS, ...mark('INTERNAL', 'examId', 'locationId', 'sittingId', 'roomKey', 'physicalSpaceId', 'date', 'status', 'entries', 'bookletCount', 'rosterHash', 'version', 'submittedAt', 'submittedBy', 'submitKey') },
+  exam_incident: { ...EXAM_IDS, ...mark('INTERNAL', 'examId', 'locationId', 'sittingId', 'physicalSpaceId', 'studentId', 'kind'), ...mark('PERSONAL', 'note') },
+  exam_mark_sheet: {
+    ...EXAM_IDS,
+    ...mark('INTERNAL', 'examId', 'locationId', 'academicSessionId', 'classOfferingId', 'sectionOfferingId', 'kind', 'subjectId', 'subjectOfferingId', 'assignedEmployeeId', 'assignedHow', 'handovers', 'status', 'revision', 'editedBy'),
+    ...mark('INTERNAL', 'returnReason', 'returnedCells', 'returnedAt', 'returnedBy', 'submissionNumber', 'submitKey', 'submittedAt', 'submittedBy', 'submittedRowsHash', 'submittedStudents', 'approvedAt', 'approvedBy'),
+  },
+  exam_mark: { ...EXAM_IDS, ...mark('INTERNAL', 'examId', 'sheetId', 'studentId', 'partKey', 'status', 'value', 'code', 'rubric', 'text', 'version', 'source'), ...mark('PERSONAL', 'privateText', 'reason') },
+  exam_mark_history: { ...EXAM_IDS, ...mark('INTERNAL', 'examId', 'sheetId', 'markId', 'studentId', 'partKey', 'status', 'value', 'code', 'rubric', 'text', 'version', 'source', 'changedBy', 'changedAt'), ...mark('PERSONAL', 'privateText', 'reason') },
+  /** `cells` carries Exempt reasons and private notes. */
+  exam_mark_sheet_snapshot: { ...EXAM_IDS, ...mark('INTERNAL', 'examId', 'sheetId', 'submissionNumber', 'rowsHash', 'studentIds', 'submittedAt', 'submittedBy'), ...mark('PERSONAL', 'cells') },
 } as const;

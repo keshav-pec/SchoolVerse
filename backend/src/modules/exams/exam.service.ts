@@ -5,7 +5,7 @@ import { withTransaction } from '../../db/transaction';
 import type { ServiceContext } from '../../platform/rbac/tenant-context';
 import { AcademicTerm } from '../academic/session.model';
 import { assertSessionOpen, campusAndSession, emitExamEvent, loadSession, recordExamAudit, requireSchool, sectionsOf } from './context';
-import { Exam, ExamCandidate, ExamLayout, ExamRules, ExamSeat, ExamSitting, type ExamDoc, type ExamRulesDoc, type ExamSittingDoc } from './models';
+import { Exam, ExamCandidate, ExamLayout, ExamMark, ExamMarkSheet, ExamRules, ExamSeat, ExamSitting, type ExamDoc, type ExamRulesDoc, type ExamSittingDoc } from './models';
 import { examPlan, loadExam, type ExamPlan } from './plan';
 import { activeRules, rulesFacts } from './rules.service';
 
@@ -14,6 +14,7 @@ import { activeRules, rulesFacts } from './rules.service';
 export async function examDTO(ctx: ServiceContext, exam: ExamDoc, plan?: ExamPlan): Promise<ExamDTO> {
   const p = plan ?? (await examPlan(ctx, exam));
   const paperCount = await ExamSitting.countDocuments({ tenantId: ctx.tenantId, examId: exam._id });
+  const marks = exam.marksOpenedAt ? await marksSummary(ctx, exam._id, exam.marksOpenedAt) : null;
   const confirmed = new Map(exam.sectionLists.map((l) => [l.sectionOfferingId, l]));
   return {
     examId: exam._id,
@@ -40,8 +41,20 @@ export async function examDTO(ctx: ServiceContext, exam: ExamDoc, plan?: ExamPla
     dateSheet: { publishedVersion: exam.publishedVersion, publishedAt: exam.publishedAt?.toISOString() ?? null, changedSincePublish: exam.changedSincePublish },
     hallTicketsReleasedAt: exam.hallTicketsReleasedAt?.toISOString() ?? null,
     paperCount,
+    marks,
     updatedAt: exam.updatedAt.toISOString(),
   };
+}
+
+/** How far marks entry has got: sheets by state. An open sheet with any saved cell is "in progress". */
+async function marksSummary(ctx: ServiceContext, examId: string, openedAt: Date): Promise<NonNullable<ExamDTO['marks']>> {
+  const [sheets, started] = await Promise.all([
+    ExamMarkSheet.find({ tenantId: ctx.tenantId, examId }).select('status').lean<{ _id: string; status: string }[]>(),
+    ExamMark.distinct('sheetId', { tenantId: ctx.tenantId, examId, status: { $ne: 'BLANK' } }),
+  ]);
+  const begun = new Set(started as string[]);
+  const n = (status: string) => sheets.filter((s) => s.status === status).length;
+  return { openedAt: openedAt.toISOString(), sheets: sheets.length, notStarted: sheets.filter((s) => s.status === 'OPEN' && !begun.has(s._id)).length, inProgress: sheets.filter((s) => s.status === 'OPEN' && begun.has(s._id)).length, submitted: n('SUBMITTED'), returned: n('RETURNED'), approved: n('APPROVED') };
 }
 
 export async function listExams(ctx: ServiceContext, locationId: string, academicSessionId: string, includeCancelled = false): Promise<ExamDTO[]> {

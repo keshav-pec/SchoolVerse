@@ -117,6 +117,7 @@ function exam(over: Partial<ExamDTO> = {}): ExamDTO {
     dateSheet: { publishedVersion: null, publishedAt: null, changedSincePublish: false },
     hallTicketsReleasedAt: null,
     paperCount: 3,
+    marks: null,
     updatedAt: '2026-12-12T00:00:00.000Z',
     ...over,
   };

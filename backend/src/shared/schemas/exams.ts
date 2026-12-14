@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   EXAM_ABSENT_RULES,
   EXAM_BUNDLES,
+  EXAM_INCIDENT_KINDS,
+  EXAM_PRESENCE_STATUSES,
   EXAM_LAYOUT_BLOCKS,
   EXAM_LAYOUT_STARTERS,
   EXAM_PART_KINDS,
@@ -235,3 +237,95 @@ export type CreateExamDutyData = z.output<typeof createExamDutySchema>;
 
 export const replaceExamDutySchema = z.object({ employeeId: uuidSchema, reason: requiredText('Reason', 300) }).strict();
 export type ReplaceExamDutyData = z.output<typeof replaceExamDutySchema>;
+
+// ═════════════════════════════════════════════════════════════ Part 3 — exam day, marks entry and review
+
+const hash = z.string().trim().min(1).max(64);
+const partKey = z.string().trim().min(1).max(16);
+const cellRef = z.object({ studentId: uuidSchema, partKey }).strict();
+
+export const openMarksSchema = z.object({ revision }).strict();
+export type OpenMarksData = z.output<typeof openMarksSchema>;
+
+/**
+ * Autosave: the cells that changed, each with the version it was based on (0 = never saved). `value` is what was typed ("64.5", "0",
+ * "AB", "EX", "LT", a level code, "A/B" for a rubric, a comment) and is checked on the server; "" clears the cell back to blank.
+ */
+export const saveExamCellsSchema = z
+  .object({
+    cells: z
+      .array(
+        z
+          .object({
+            studentId: uuidSchema,
+            partKey,
+            version: int(0, 1_000_000, 'Version'),
+            value: z.string().max(2000, { message: 'Use at most 2000 characters.' }),
+            /** Why Exempt. */
+            reason: z.string().trim().max(300, { message: 'Use at most 300 characters.' }).nullable().optional(),
+            /** RUBRIC: point → level code (instead of "A/B" in `value`). */
+            rubric: z.record(z.string().max(60), z.string().max(16)).nullable().optional(),
+          })
+          .strict(),
+      )
+      .min(1, { message: 'Nothing to save.' })
+      .max(600, { message: 'Save at most 600 cells at a time.' }),
+  })
+  .strict()
+  .refine((b) => new Set(b.cells.map((c) => `${c.studentId}|${c.partKey}`)).size === b.cells.length, { message: 'Each cell can only be sent once.', path: ['cells'] });
+export type SaveExamCellsData = z.output<typeof saveExamCellsSchema>;
+
+/** Pasted text (tab between cells, a line per student) for the columns chosen, starting at a row of the sheet. Nothing is saved. */
+export const pasteExamCellsSchema = z
+  .object({
+    partKeys: z.array(partKey).min(1).max(12),
+    startRow: int(0, 1000, 'Start row').default(0),
+    text: z.string().max(100_000, { message: 'Paste at most 100,000 characters at a time.' }),
+    rowsHash: hash,
+  })
+  .strict();
+export type PasteExamCellsData = z.output<typeof pasteExamCellsSchema>;
+
+export const submitExamSheetSchema = z.object({ revision: int(1, 1_000_000, 'Revision'), rowsHash: hash }).strict();
+export type SubmitExamSheetData = z.output<typeof submitExamSheetSchema>;
+
+/** Send back the whole sheet (no `cells`) or only the chosen cells, with a reason the teacher sees. */
+export const returnExamSheetSchema = z.object({ reason: requiredText('Reason', 500), cells: z.array(cellRef).min(1).max(600).optional() }).strict();
+export type ReturnExamSheetData = z.output<typeof returnExamSheetSchema>;
+
+export const approveExamSheetSchema = z.object({ revision: int(1, 1_000_000, 'Revision') }).strict();
+export type ApproveExamSheetData = z.output<typeof approveExamSheetSchema>;
+
+export const approveSelectedSheetsSchema = z.object({ sheetIds: z.array(uuidSchema).min(1, { message: 'Choose at least one sheet.' }).max(200), dryRun: z.boolean().default(false) }).strict();
+export type ApproveSelectedSheetsData = z.output<typeof approveSelectedSheetsSchema>;
+
+export const assignExamSheetSchema = z.object({ employeeId: uuidSchema, reason: requiredText('Reason', 300) }).strict();
+export type AssignExamSheetData = z.output<typeof assignExamSheetSchema>;
+
+export const examReviewQuerySchema = z.object({
+  locationId: uuidSchema,
+  academicSessionId: uuidSchema,
+  examId: uuidSchema.optional(),
+  status: z.enum(['SUBMITTED', 'RETURNED', 'APPROVED', 'ALL']).default('SUBMITTED'),
+});
+export type ExamReviewQuery = z.output<typeof examReviewQuerySchema>;
+
+/** The import form's fields next to the file. */
+export const importExamCellsFieldsSchema = z.object({ dryRun: z.enum(['true', 'false']).default('true') });
+
+const registerBody = {
+  /** null = the students of this paper with no room or seat. */
+  roomId: uuidSchema.nullable(),
+  version: int(0, 1_000_000, 'Version'),
+  entries: z.array(z.object({ studentId: uuidSchema, status: z.enum(EXAM_PRESENCE_STATUSES, { message: 'Choose Present, Absent, Late or Left early.' }) }).strict()).max(500),
+  bookletCount: int(0, 2000, 'Booklets').nullable().optional(),
+};
+export const saveExamRegisterSchema = z.object(registerBody).strict();
+export type SaveExamRegisterData = z.output<typeof saveExamRegisterSchema>;
+export const submitExamRegisterSchema = z.object({ ...registerBody, rosterHash: hash }).strict();
+export type SubmitExamRegisterData = z.output<typeof submitExamRegisterSchema>;
+
+export const createExamIncidentSchema = z
+  .object({ roomId: uuidSchema.nullable().optional(), studentId: uuidSchema.nullable().optional(), kind: z.enum(EXAM_INCIDENT_KINDS, { message: 'Choose what happened.' }), note: requiredText('Note', 500) })
+  .strict();
+export type CreateExamIncidentData = z.output<typeof createExamIncidentSchema>;
