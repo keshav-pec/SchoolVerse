@@ -254,7 +254,7 @@ export async function addNoSchoolDays(ctx: ServiceContext, data: AddNoSchoolDays
 
 export async function removeNoSchoolDay(ctx: ServiceContext, id: string): Promise<void> {
   const doc = await NoSchoolDay.findOne({ _id: id, tenantId: ctx.tenantId }).lean<NoSchoolDayDoc>();
-  if (!doc) throw AppError.notFound('No-School Day not found.');
+  if (!doc) throw AppError.notFound('Holiday not found.');
   await campusAndSession(ctx, doc.locationId, doc.academicSessionId);
   await withTransaction(async (db) => {
     await NoSchoolDay.deleteOne({ _id: doc._id, tenantId: ctx.tenantId }, { session: db });

@@ -303,7 +303,7 @@ describe('Parent attendance tab', () => {
       [`GET ${API}/attendance/parents/me/children/${RIYA}/leave-days`]: ({ url }) => {
         const from = url.searchParams.get('fromDate')!;
         const to = url.searchParams.get('toDate')!;
-        return from === to ? { data: { fromDate: from, toDate: to, schoolDays: [from], skipped: [] } } : { data: { fromDate: from, toDate: to, schoolDays: ['2026-12-14', '2026-12-15', '2026-12-17'], skipped: [{ date: '2026-12-16', reason: 'No-School Day' }] } };
+        return from === to ? { data: { fromDate: from, toDate: to, schoolDays: [from], skipped: [] } } : { data: { fromDate: from, toDate: to, schoolDays: ['2026-12-14', '2026-12-15', '2026-12-17'], skipped: [{ date: '2026-12-16', reason: 'Holiday' }] } };
       },
       [`POST ${API}/attendance/parents/me/children/${RIYA}/leave`]: { status: 201, data: {} },
     });
@@ -313,7 +313,7 @@ describe('Parent attendance tab', () => {
     fireEvent.change(within(dlg).getByLabelText(/^first day/i), { target: { value: '2026-12-14' } });
     fireEvent.change(within(dlg).getByLabelText(/^last day/i), { target: { value: '2026-12-17' } });
     await waitFor(() => expect(within(dlg).getByTestId('leave-covers')).toHaveTextContent('Covers 3 school days.'));
-    expect(within(dlg).getByTestId('leave-covers')).toHaveTextContent('Left out: Wed 16 (No-School Day)');
+    expect(within(dlg).getByTestId('leave-covers')).toHaveTextContent('Left out: Wed 16 (Holiday)');
     // Half a day is only offered for one day.
     expect(within(dlg).queryByRole('combobox', { name: /full or half day/i })).not.toBeInTheDocument();
     await pickOption(user, within(dlg).getByRole('combobox', { name: /^why/i }), 'Personal');

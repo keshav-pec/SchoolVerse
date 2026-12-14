@@ -216,7 +216,7 @@ export function AttendanceRegisterPage() {
 }
 
 function RegisterScreen({ registerId }: { registerId: string }) {
-  const { can } = useAuth();
+  const { can, session } = useAuth();
   const q = useRegister(registerId);
   /** `undefined` = closed; `null` = open with a student to pick. */
   const [correcting, setCorrecting] = useState<string | null | undefined>(undefined);
@@ -394,8 +394,8 @@ function RegisterScreen({ registerId }: { registerId: string }) {
 
   return (
     <div className="space-y-4 pb-24 lg:pb-4">
-      <Link to="/attendance/today" className="inline-flex items-center gap-1 text-sm font-semibold text-brand hover:underline">
-        <ArrowLeft className="size-4" aria-hidden="true" /> Back To Today
+      <Link to={session?.user.role === 'FACULTY' ? '/attendance/today' : `/attendance/log?date=${reg.date}`} className="inline-flex items-center gap-1 text-sm font-semibold text-brand hover:underline">
+        <ArrowLeft className="size-4" aria-hidden="true" /> {session?.user.role === 'FACULTY' ? 'Back To Today' : 'Back To Attendance Log'}
       </Link>
 
       <header className="space-y-1">

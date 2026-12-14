@@ -64,7 +64,7 @@ export async function campusCalendar(ctx: ServiceContext, locationId: string, ac
       if (date < session.startDate || date > session.endDate) return { ok: false, reason: 'Outside the academic session.', policy };
       if (!daysOf(policy ?? policies.at(-1) ?? null).includes(weekdayOf(date))) return { ok: false, reason: 'The school is closed on this day of the week.', policy };
       const name = off.get(date);
-      if (name) return { ok: false, reason: `No-School Day: ${name}.`, policy };
+      if (name) return { ok: false, reason: `Holiday: ${name}.`, policy };
       return { ok: true, reason: null, policy };
     },
   };

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { chooseOption, expectToast, financeBar, login, pageAs } from './helpers';
+import { chooseOption, expectToast, financeBar, login, pageAs, schoolDate } from './helpers';
 
 /** The schedule opens on the first class in the list; the seeded Subject Needs and teachers are for Class 8. */
 async function openClass8(page: Page) {
@@ -137,7 +137,7 @@ test.describe('timetable setup', () => {
     const asha = ((await (await page.request.get('/api/v1/employees?q=Asha')).json()).data.items as { employeeId: string; fullName: string }[]).find((e) => e.fullName.startsWith('Asha'));
     if (asha) {
       const theirs = (await (await page.request.get(`/api/v1/employees/${asha.employeeId}/academic-assignments`)).json()).data as { academicAssignmentId: string; assignmentType: string; subjectName: string | null; status: string }[];
-      for (const a of theirs.filter((x) => x.assignmentType === 'SUBJECT_FACULTY' && x.subjectName === 'Mathematics' && x.status === 'ACTIVE')) await page.request.post(`/api/v1/academic-assignments/${a.academicAssignmentId}/end`, { data: { effectiveTo: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10) } });
+      for (const a of theirs.filter((x) => x.assignmentType === 'SUBJECT_FACULTY' && x.subjectName === 'Mathematics' && x.status === 'ACTIVE')) await page.request.post(`/api/v1/academic-assignments/${a.academicAssignmentId}/end`, { data: { effectiveTo: schoolDate(-1) } });
     }
     await page.goto('/timetable/schedule');
     await financeBar(page);
@@ -225,8 +225,7 @@ test.describe('timetable setup', () => {
 
   // ───────────────────────────────────────────────────────────── publishing, one-day changes and the views (Module 6, Part 6)
 
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
-  const plusDays = (n: number) => iso(new Date(Date.now() + n * 86_400_000));
+  const plusDays = schoolDate;
 
   async function ids(page: Page) {
     const get = async <T>(path: string) => ((await (await page.request.get(`/api/v1${path}`)).json()).data) as T;

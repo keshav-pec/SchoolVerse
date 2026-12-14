@@ -42,6 +42,8 @@ import { AttendanceRegisterPage } from '@/features/attendance/register-page';
 import { AttendanceSetupPage } from '@/features/attendance/setup-page';
 import { AttendanceTodayPage } from '@/features/attendance/today-page';
 import { AttendanceOperationsPage } from '@/features/attendance/operations-page';
+import { AttendanceLogPage } from '@/features/attendance/log-page';
+import { AttendanceHolidaysPage } from '@/features/attendance/holidays-page';
 import { AttendanceLeavePage } from '@/features/attendance/leave-page';
 import { AttendanceReportsPage } from '@/features/attendance/reports-page';
 import { ParentAttendancePage } from '@/features/parent/parent-attendance-page';
@@ -375,11 +377,17 @@ const router = createBrowserRouter([
                       },
                       {
                         element: <RequireAttendanceAny any={['attendance:setup']} />,
-                        children: [{ path: 'setup', element: <AttendanceSetupPage /> }],
+                        children: [
+                          { path: 'setup', element: <AttendanceSetupPage /> },
+                          { path: 'holidays', element: <AttendanceHolidaysPage /> },
+                        ],
                       },
                       {
                         element: <RequireAttendanceAny any={['attendance:mark_any', 'attendance:report:view']} />,
-                        children: [{ path: 'operations', element: <AttendanceOperationsPage /> }],
+                        children: [
+                          { path: 'log', element: <AttendanceLogPage /> },
+                          { path: 'operations', element: <AttendanceOperationsPage /> },
+                        ],
                       },
                       {
                         element: <RequireAttendanceAny any={['attendance:leave:review']} />,

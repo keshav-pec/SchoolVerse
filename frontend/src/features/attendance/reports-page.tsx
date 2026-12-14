@@ -14,13 +14,14 @@ import { useListParams } from '@/hooks/use-list-params';
 import { useAuth } from '@/lib/auth';
 import { messageFor } from '@/lib/errors';
 import { formatDateOnly } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import { useClassOfferings, useSections } from '../academic/api';
 import { downloadFile } from '../finance/ops-api';
 import { useEmployees } from '../people/api';
 import { useStudents } from '../students/api';
 import { ContextBar } from '../students/students-layout';
 import { StudentContextProvider, useStudentContext } from '../students/context';
-import { reportPath, todayIso, useAttendanceReport, type ReportFilters } from './api';
+import { reportPath, todayIso, useAttendanceReport, useAttention, type ReportFilters } from './api';
 import { REPORTS_COPY } from './help-copy';
 
 /** Which filters each report uses. The dates are always offered. */
@@ -40,6 +41,34 @@ export function AttendanceReportsPage() {
     <StudentContextProvider>
       <ReportsScreen />
     </StudentContextProvider>
+  );
+}
+
+/** Today's registers and what is waiting, as numbers, for the chosen campus. */
+function TodayNumbers() {
+  const ctx = useStudentContext();
+  const pulse = useAttention({ locationId: ctx.locationId, academicSessionId: ctx.sessionId, date: todayIso() }).data?.pulse;
+  if (!pulse) return null;
+  return (
+    <section aria-label="Today in numbers">
+      <h2 className="mb-2 text-base font-bold">Today in numbers</h2>
+      <dl className="grid grid-cols-3 gap-2 sm:grid-cols-7">
+        {[
+          ['Expected', pulse.expected],
+          ['Submitted', pulse.submitted],
+          ['Not due yet', pulse.pending],
+          ['Not submitted', pulse.missing],
+          ['Corrections', pulse.corrections],
+          ['Leave', pulse.leave],
+          ['Messages', pulse.alerts],
+        ].map(([label, n]) => (
+          <div key={label} className="rounded-xl border border-line bg-white px-3 py-2">
+            <dt className="text-[12px] text-muted">{label}</dt>
+            <dd className={cn('text-xl font-extrabold tabular-nums', label === 'Not submitted' && Number(n) > 0 && 'text-danger')}>{n}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 
@@ -88,6 +117,7 @@ function ReportsScreen() {
         <p>{REPORTS_COPY.intro}</p>
       </TabIntro>
       <ContextBar />
+      <TodayNumbers />
 
       <Card className="space-y-3 p-4 sm:p-5" aria-label="Report filters">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

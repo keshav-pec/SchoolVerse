@@ -4,6 +4,14 @@ export const DEMO_PASSWORD = 'Welcome@123';
 /** The web app's address, for pages opened in a new browser context. */
 export const WEB = 'http://localhost:5190';
 
+/**
+ * The demo school's date (`YYYY-MM-DD`), `days` from today. The server's "today" is the date in the school's time zone, which the seed
+ * leaves on the default. `toISOString()` gives the UTC date instead: still yesterday until 05:30 in India.
+ */
+export function schoolDate(days = 0): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(Date.now() + days * 86_400_000);
+}
+
 export async function login(page: Page, email: string, password = DEMO_PASSWORD) {
   await page.goto('/login');
   await page.getByLabel('Email').fill(email);

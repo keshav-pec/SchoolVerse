@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, Navigate, useNavigate } from 'react-router';
 import { CalendarCheck2, CalendarOff, ClipboardCheck, Clock, PartyPopper, UserRoundCog, Users } from 'lucide-react';
 import type { TodayItemDTO, TodayNoticeDTO, TodayState } from '@shared';
 import { TabIntro } from '@/components/sv/help';
@@ -10,16 +10,12 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { ComboboxField, TextField } from '@/components/ui/field';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/lib/auth';
 import { messageFor } from '@/lib/errors';
 import { formatDateOnly } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import { useClassOfferings, useSections } from '../academic/api';
-import { ContextBar } from '../students/students-layout';
-import { StudentContextProvider, useStudentContext } from '../students/context';
 import { classLine, clockTime, resolveRegister, todayIso, useMyToday, type ResolveTarget } from './api';
 import { COPY, TODAY_STATE_LABELS } from './help-copy';
 
@@ -169,65 +165,15 @@ function NoticeBox({ notice }: { notice: TodayNoticeDTO }) {
   );
 }
 
-/** Admins and the Attendance Clerk can mark any class's daily roll call at their campus. */
-function MarkAnyCard() {
-  const ctx = useStudentContext();
-  const classes = useClassOfferings(ctx.sessionId, ctx.locationId);
-  const [classId, setClassId] = useState('');
-  const sections = useSections(classId || undefined);
-  const [sectionId, setSectionId] = useState('');
-  const [date, setDate] = useState(todayIso());
-  const { open, opening } = useOpenRegister();
-  return (
-    <Card aria-label="Mark any class">
-      <h2 className="text-lg font-bold text-ink">Mark Any Class</h2>
-      <p className="mt-0.5 mb-3 text-sm text-muted">
-        For office staff: open the daily roll call of any section at your campus. To open a lesson, or see which classes are still not in, use{' '}
-        <Link to="/attendance/operations?tab=registers" className="font-semibold text-brand hover:underline">
-          Operations
-        </Link>
-        .
-      </p>
-      <ContextBar />
-      <div className="grid gap-4 sm:grid-cols-3">
-        <ComboboxField
-          label="Class"
-          required
-          value={classId}
-          onChange={(v) => {
-            setClassId(v);
-            setSectionId('');
-          }}
-          options={(classes.data ?? []).filter((c) => c.status === 'ACTIVE').map((c) => ({ value: c.classOfferingId, label: c.displayName, hint: c.displayCode }))}
-          placeholder="Choose…"
-          searchPlaceholder="Search classes…"
-        />
-        <ComboboxField
-          label="Section"
-          required
-          value={sectionId}
-          onChange={setSectionId}
-          options={(sections.data ?? []).filter((s) => s.status === 'ACTIVE').map((s) => ({ value: s.sectionOfferingId, label: s.displayName, hint: s.sectionCode }))}
-          placeholder={classId ? 'Choose…' : 'Choose a class first'}
-          searchPlaceholder="Search sections…"
-        />
-        <TextField label="Date" required type="date" value={date} max={todayIso()} onChange={(e) => setDate(e.target.value)} />
-      </div>
-      <div className="mt-3 flex justify-end">
-        <Button disabled={!sectionId || !date} loading={opening === 'any'} loadingText="Opening…" onClick={() => void open('any', { kind: 'DAILY', date, sectionOfferingId: sectionId })}>
-          Open Register
-        </Button>
-      </div>
-      {!sectionId && <p className="mt-1 text-right text-[13px] text-muted">Choose a class and section to open its register.</p>}
-    </Card>
-  );
+/** `/attendance/today` is a teacher's own classes. Admins and office staff work from the Attendance Log. */
+export function AttendanceTodayPage() {
+  const { session } = useAuth();
+  return session?.user.role === 'FACULTY' ? <TeacherToday /> : <Navigate to="/attendance/log" replace />;
 }
 
-export function AttendanceTodayPage() {
-  const { can } = useAuth();
+function TeacherToday() {
   const q = useMyToday();
   const { open, opening } = useOpenRegister();
-  const markAny = can('attendance:mark_any');
 
   const openItem = (i: TodayItemDTO) => void open(itemKey(i), { kind: i.target.kind, date: i.target.date, sectionOfferingId: i.target.sectionOfferingId, timetableEntryId: i.target.timetableEntryId }, i.state === 'SUBMITTED' ? i.registerId : null);
   const row = (i: TodayItemDTO) => <ItemRow key={itemKey(i)} item={i} onOpen={() => openItem(i)} busy={opening === itemKey(i)} />;
@@ -239,7 +185,7 @@ export function AttendanceTodayPage() {
   const soon = rest.filter((i) => i.state === 'UP_NEXT');
   const overdue = [...rest.filter((i) => i.state === 'OVERDUE'), ...(data?.overdue ?? [])];
   const done = rest.filter((i) => i.state === 'SUBMITTED' || i.state === 'NOT_MARKABLE');
-  const notices = (data?.notices ?? []).filter((n) => !(markAny && n.code === 'NOT_A_TEACHER'));
+  const notices = data?.notices ?? [];
   const allDone = (data?.items.length ?? 0) > 0 && data!.items.every((i) => i.state === 'SUBMITTED' || i.state === 'NOT_MARKABLE') && (data?.overdue.length ?? 0) === 0;
 
   return (
@@ -273,11 +219,6 @@ export function AttendanceTodayPage() {
         </>
       )}
 
-      {markAny && (
-        <StudentContextProvider>
-          <MarkAnyCard />
-        </StudentContextProvider>
-      )}
     </div>
   );
 }

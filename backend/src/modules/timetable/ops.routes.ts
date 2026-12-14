@@ -169,7 +169,7 @@ opsRouter.get('/schedule/effective', validate({ query: effectiveQuerySchema }), 
     assertParentRole(ctx);
     if (!q.studentId) throw new AppError('FORBIDDEN');
     await assertParentCanAccess(ctx, q.studentId, 'ACADEMICS');
-    return void ok(res, await readEffective(ctx, q, { trusted: true }));
+    return void ok(res, await readEffective(ctx, q, { trusted: true, hideRooms: true }));
   }
   assertPermissions(req, 'timetable:view', ...(q.studentId ? (['student:view'] as const) : []));
   ok(res, await readEffective(ctx, q));

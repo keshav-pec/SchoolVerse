@@ -23,6 +23,8 @@ import {
 import { LOCATION_ID, SECTION_A_ID, SESSION_ID, academicSession, masterLocation, sessionFor } from '@/test/fixtures';
 import { API, Ready, mockApi, pickOption, renderWithApp, type Handlers } from '@/test/utils';
 import { AttendanceLeavePage } from '../leave-page';
+import { AttendanceHolidaysPage } from '../holidays-page';
+import { AttendanceLogPage } from '../log-page';
 import { AttendanceOperationsPage } from '../operations-page';
 import { AttendanceReportsPage } from '../reports-page';
 import { AttendanceRegisterPage } from '../register-page';
@@ -95,6 +97,8 @@ function renderAttendance(route: string, handlers: Handlers, role: Role = 'FACUL
         <Route path="/attendance/registers/:registerId" element={<AttendanceRegisterPage />} />
         <Route path="/attendance/setup" element={<AttendanceSetupPage />} />
         <Route path="/attendance/operations" element={<AttendanceOperationsPage />} />
+        <Route path="/attendance/log" element={<AttendanceLogPage />} />
+        <Route path="/attendance/holidays" element={<AttendanceHolidaysPage />} />
         <Route path="/attendance/leave" element={<AttendanceLeavePage />} />
         <Route path="/attendance/reports" element={<AttendanceReportsPage />} />
       </Routes>
@@ -426,6 +430,26 @@ describe('Attendance Setup (Module 9, Part 2)', () => {
   });
 });
 
+describe('Holidays (Module 9)', () => {
+  it('has its own page, and a holiday is added from it (ATT-CFG-01)', async () => {
+    const user = userEvent.setup();
+    const api = renderAttendance(
+      '/attendance/holidays',
+      {
+        [`GET ${API}/attendance/no-school-days`]: { data: [] },
+        [`POST ${API}/attendance/no-school-days`]: { status: 201, data: { added: [{ noSchoolDayId: 'h1', locationId: LOCATION_ID, academicSessionId: SESSION_ID, date: '2026-12-25', name: 'Christmas' }], skipped: [] } },
+      },
+      'SCHOOL_ADMIN',
+    );
+    expect(await screen.findByText('No holidays added yet.')).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^first day/i), '2026-12-25');
+    await user.type(screen.getByLabelText(/^name/i), 'Christmas');
+    await user.click(screen.getByRole('button', { name: 'Add Holiday' }));
+    expect(await screen.findByText('1 holiday added.')).toBeInTheDocument();
+    expect(api.callsTo('/no-school-days', 'POST')[0]!.body).toEqual({ locationId: LOCATION_ID, academicSessionId: SESSION_ID, from: '2026-12-25', name: 'Christmas' });
+  });
+});
+
 // ═════════════════════════════════════════════════════════════ Part 4: operations, corrections, leave, reports
 
 const CORR_ID = 'c0c0c0c0-0000-4000-8000-000000000001';
@@ -509,7 +533,8 @@ describe('Attendance operations, corrections, leave and reports (Module 9, Part 
     renderAttendance('/attendance/operations', OFFICE, 'SCHOOL_ADMIN');
     expect(await screen.findByRole('region', { name: 'Not submitted' })).toHaveTextContent('8-B roll call not submitted');
     expect(screen.getByRole('region', { name: 'Corrections' })).toBeInTheDocument();
-    expect(within(screen.getByLabelText('Today in numbers')).getByText('Not submitted').nextSibling).toHaveTextContent('2');
+    expect(screen.queryByLabelText('Today in numbers')).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
 
     // Filter to one problem, then open and close a row: the filter stays.
     await pickOption(user, screen.getByRole('combobox', { name: 'Problem' }), 'Not submitted');
@@ -604,7 +629,7 @@ describe('Attendance operations, corrections, leave and reports (Module 9, Part 
     expect(await screen.findByText(/correction approved/i)).toBeInTheDocument();
   });
 
-  it('approves only the days ticked; a No-School Day in the range cannot be ticked (ATT-LC-09)', async () => {
+  it('approves only the days ticked; a holiday in the range cannot be ticked (ATT-LC-09)', async () => {
     const user = userEvent.setup();
     const days = ['2026-12-14', '2026-12-15', '2026-12-17'];
     const req: LeaveRequestDTO = {
@@ -641,7 +666,7 @@ describe('Attendance operations, corrections, leave and reports (Module 9, Part 
     await user.click(await screen.findByRole('button', { name: 'Choose Days' }));
     const panel = await screen.findByRole('dialog', { name: 'Arjun Kaur: leave' });
     expect(within(panel).getByTestId('leave-covers')).toHaveTextContent('3 school days');
-    // Wednesday 16 is a No-School Day: shown, never tickable.
+    // Wednesday 16 is a holiday: shown, never tickable.
     expect(within(panel).getAllByRole('checkbox')).toHaveLength(3);
     expect(within(panel).getByText('No school')).toBeInTheDocument();
     await user.click(within(panel).getByRole('checkbox', { name: /17/ }));
@@ -674,6 +699,30 @@ describe('Attendance operations, corrections, leave and reports (Module 9, Part 
     expect(screen.getByTestId('report-rules')).toHaveTextContent('Version 1 (from 2026-12-01)');
     expect(screen.getByRole('cell', { name: 'Arjun Kaur' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download CSV' })).toBeInTheDocument();
+  });
+
+  it('shows today in numbers on Reports and keeps leave out of Needs Attention (ATT-OPS-04)', async () => {
+    const leave = attRow({ id: 'leave|1', group: 'LEAVE', cause: 'Leave request: 3 school days', actions: ['REVIEW_LEAVE'], target: null });
+    const data = attention([...ROWS, leave]);
+    data.groups.push({ group: 'LEAVE', ...ATTENDANCE_ATTENTION_LABELS.LEAVE, count: 1, rows: [leave] });
+    const handlers = { [`GET ${API}/attendance/operations/attention`]: { data } };
+    const first = renderAttendance('/attendance/operations', handlers, 'SCHOOL_ADMIN');
+    expect(await screen.findByRole('region', { name: 'Not submitted' })).toBeInTheDocument();
+    expect(screen.queryByText('Leave request: 3 school days')).not.toBeInTheDocument();
+    expect(first.callsTo('/attendance/operations/attention').length).toBeGreaterThan(0);
+  });
+
+  it('puts the number strip on Reports (ATT-OPS-04)', async () => {
+    renderAttendance('/attendance/reports', OFFICE, 'SCHOOL_ADMIN');
+    const strip = await screen.findByRole('region', { name: 'Today in numbers' });
+    expect(within(strip).getByText('Not submitted').nextSibling).toHaveTextContent('2');
+  });
+
+  it('the Attendance Log opens on today with every register of the day (ATT-OPS-04)', async () => {
+    renderAttendance('/attendance/log', { [`GET ${API}/attendance/registers/expected`]: { data: { schoolDay: { ok: true, reason: null }, mode: 'DAILY', rows: [] } } }, 'SCHOOL_ADMIN');
+    expect(await screen.findByText('No classes take attendance on this day.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Attendance Log' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Day')).toHaveValue(new Date().toLocaleDateString('en-CA'));
   });
 
   it('someone who may read reports but not export them gets no Download CSV button (ATT-SEC-05)', async () => {

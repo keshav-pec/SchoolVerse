@@ -209,7 +209,7 @@ describe('Leave', () => {
     const to = plusDays(t.day, 3);
     const preview = ok<{ schoolDays: string[]; skipped: { date: string; reason: string }[] }>(await t.att('get', `/parents/me/children/${p.studentId}/leave-days?fromDate=${t.day}&toDate=${to}`, {}, p.agent));
     expect(preview.schoolDays).toEqual([t.day, plusDays(t.day, 2), to]);
-    expect(preview.skipped).toEqual([{ date: holiday, reason: 'No-School Day: Gurpurab.' }]);
+    expect(preview.skipped).toEqual([{ date: holiday, reason: 'Holiday: Gurpurab.' }]);
 
     const made = await t.att('post', `/parents/me/children/${p.studentId}/leave`, { fromDate: t.day, toDate: to, category: 'PERSONAL', note: 'Family wedding' }, p.agent);
     expect(made.status, JSON.stringify(made.body)).toBe(201);

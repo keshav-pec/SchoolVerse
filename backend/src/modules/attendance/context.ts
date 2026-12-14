@@ -122,7 +122,7 @@ export async function checkSchoolDay(ctx: ServiceContext, policy: AttendancePoli
   const days = await schoolDaysOf(ctx, policy);
   if (!days.includes(weekdayOf(date))) return { ok: false, reason: 'The school is closed on this day of the week.' };
   const off = await NoSchoolDay.findOne({ tenantId: ctx.tenantId, locationId: policy.locationId, date }).session(db ?? null).select('name').lean<{ name: string }>();
-  if (off) return { ok: false, reason: `No-School Day: ${off.name}.` };
+  if (off) return { ok: false, reason: `Holiday: ${off.name}.` };
   return { ok: true, reason: null };
 }
 

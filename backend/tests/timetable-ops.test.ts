@@ -413,7 +413,8 @@ describe('the effective schedule, views and what each person may see (TT-44 to 5
     ok(await sub(t, t.lessons.monAMath, t.monday, t.spare.employeeId), 201);
 
     const own = ok<EffectiveScheduleDTO>(await parent.agent.get(`${API}/schedule/effective?studentId=${mine.student.studentId}&date=${t.monday}`).then((r) => ({ status: r.status, body: r.body })));
-    expect(own.days[0]!.items.find((i) => i.entryId === t.lessons.monAMath)).toMatchObject({ state: 'SUBSTITUTED', note: expect.stringMatching(/^Mathematics today is taken by /) });
+    expect(own.days[0]!.items.find((i) => i.entryId === t.lessons.monAMath)).toMatchObject({ state: 'SUBSTITUTED', note: expect.stringMatching(/^Mathematics today is taken by /), physicalSpaceId: null, roomName: null });
+    expect(own.days[0]!.items.map((i) => [i.roomName, i.original?.roomName ?? null])).toEqual(own.days[0]!.items.map(() => [null, null]));
     const foreign = await parent.agent.get(`${API}/schedule/effective?studentId=${other.student.studentId}&date=${t.monday}`);
     expect(foreign.status).toBe(404);
     expect((await parent.agent.get(`${API}/schedule/effective?sectionId=${t.sections.A}&date=${t.monday}`)).status).toBe(403);

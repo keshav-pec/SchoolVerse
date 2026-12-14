@@ -134,6 +134,12 @@ test.describe('attendance', () => {
 
     const { context, page, shot, noOverflow } = await visualPage(browser, 'attendance', 'desktop', 1280, 860);
     await login(page, 'admin@greenfield.demo');
+    // Today is for teachers: the admin lands on the Attendance Log, opened on today.
+    await page.goto('/attendance/today');
+    await expect(page).toHaveURL(/\/attendance\/log$/);
+    await expect(page.getByRole('list', { name: 'Registers' }).getByRole('listitem').filter({ hasText: '8-A · Roll call' })).toContainText('Submitted');
+    await shot('log');
+    await noOverflow('log');
     await page.goto('/attendance/operations');
     const corrections = page.getByRole('region', { name: /^Corrections/ });
     await corrections.getByRole('button', { name: /Change Absent to Present/ }).click();
@@ -171,6 +177,16 @@ test.describe('attendance', () => {
       await noOverflow('shortage');
       await context.close();
     }
+  });
+
+  test('holidays have their own page', async ({ page }) => {
+    await login(page, 'admin@greenfield.demo');
+    await page.goto('/attendance/holidays');
+    await expect(page.getByRole('heading', { name: 'Holidays' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Holidays' })).toContainText('Holiday list');
+    await page.goto('/attendance/setup');
+    await expect(page.getByRole('link', { name: 'Add it under Holidays' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add Holiday' })).toHaveCount(0);
   });
 
   test('a teacher cannot open the attendance setup', async ({ page }) => {

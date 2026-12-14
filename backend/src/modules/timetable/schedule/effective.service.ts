@@ -65,7 +65,7 @@ export function isAway(absences: AvailabilityExceptionDoc[], employeeId: string,
 
 const subjectLabel = (book: LiteBook, e: EffectiveRec) => (e.entryType === 'SUBJECT' && e.subjectOfferingId ? namerOf(book).subject(e.subjectOfferingId) : (e.activityName ?? 'The lesson'));
 
-export function itemOf(book: LiteBook, date: string, version: TimetableVersionDoc, e: EffectiveRec, absences: AvailabilityExceptionDoc[]): EffectiveItemDTO {
+export function itemOf(book: LiteBook, date: string, version: TimetableVersionDoc, e: EffectiveRec, absences: AvailabilityExceptionDoc[], hideRooms = false): EffectiveItemDTO {
   const n = namerOf(book);
   const period = book.periods.get(e.periodId);
   const originPeriod = book.periods.get(e.origin.periodId);
@@ -78,11 +78,13 @@ export function itemOf(book: LiteBook, date: string, version: TimetableVersionDo
     : e.state === 'CANCELLED'
       ? `${subjectLabel(book, e.origin as EffectiveRec)} is cancelled${e.reason ? `: ${e.reason}` : ''}`
       : e.joinedInto
-        ? `Joins ${host ? n.lesson(host) : 'another lesson'}${host?.spaceId ? ` in ${n.room(host.spaceId)}` : ''}`
+        ? `Joins ${host ? n.lesson(host) : 'another lesson'}${host?.spaceId && !hideRooms ? ` in ${n.room(host.spaceId)}` : ''}`
         : e.state === 'SUBSTITUTED'
           ? `${subjectLabel(book, e)} today is taken by ${names || 'another teacher'}`
           : e.state === 'ROOM_CHANGED'
-            ? `Today in ${e.spaceId ? n.room(e.spaceId) : 'no room'}`
+            ? hideRooms
+              ? 'Today in a different room'
+              : `Today in ${e.spaceId ? n.room(e.spaceId) : 'no room'}`
             : e.state === 'SWAPPED'
               ? `Swapped with another period: now ${period?.name ?? 'a different period'}`
               : e.overrideType === 'SPECIAL_ACTIVITY'
@@ -111,12 +113,12 @@ export function itemOf(book: LiteBook, date: string, version: TimetableVersionDo
     groupName: e.groupId ? n.group(e.groupId) : null,
     sections: e.sectionIds.map((id) => ({ sectionOfferingId: id, label: n.section(id) })).sort((a, b) => a.label.localeCompare(b.label, 'en', { numeric: true })),
     teachers: teachersOf(e.teachers),
-    physicalSpaceId: e.spaceId,
-    roomName: e.spaceId ? n.room(e.spaceId) : null,
+    physicalSpaceId: hideRooms ? null : e.spaceId,
+    roomName: e.spaceId && !hideRooms ? n.room(e.spaceId) : null,
     original: changed
       ? {
           teachers: teachersOf(e.origin.teachers),
-          roomName: e.origin.spaceId ? n.room(e.origin.spaceId) : null,
+          roomName: e.origin.spaceId && !hideRooms ? n.room(e.origin.spaceId) : null,
           subjectName: e.origin.subjectOfferingId ? n.subject(e.origin.subjectOfferingId) : null,
           activityName: e.origin.activityName,
           periodName: originPeriod?.name ?? '',
@@ -194,6 +196,8 @@ const freeSlots = (book: LiteBook, plan: TimetablePlanDoc, items: EffectiveItemD
 export interface ReadOptions {
   /** Skip the campus check (a parent was already checked through their guardian link; another module is calling). */
   trusted?: boolean;
+  /** Parents are not shown room numbers, not even inside a change note. */
+  hideRooms?: boolean;
 }
 
 /** The effective schedule of a section, teacher, room, student or group for one date or a run of dates. */
@@ -239,7 +243,7 @@ export async function readEffective(ctx: ServiceContext, q: EffectiveQuery, opti
       out.isSchoolDay = out.isSchoolDay || day.isSchoolDay;
       out.versionId = out.versionId ?? day.version._id;
       out.versionName = out.versionName ?? day.version.versionName;
-      const items = day.eff.filter((e) => target.matches(e, day.date, range.book)).map((e) => itemOf(range.book, day.date, day.version!, e, range.absences));
+      const items = day.eff.filter((e) => target.matches(e, day.date, range.book)).map((e) => itemOf(range.book, day.date, day.version!, e, range.absences, options.hideRooms));
       out.items.push(...items);
       if ((target.kind === 'employee' || target.kind === 'space') && day.isSchoolDay) out.free = freeSlots(range.book, plan, items);
     }

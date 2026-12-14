@@ -46,8 +46,8 @@ export const COPY = {
   todayIntro: 'Your classes for today. Everyone starts as Present: mark only the students who are not, then press Submit.',
   registerNote: (n: number) => `All ${n} are shown as Present. Mark the exceptions, then Submit.`,
   draftNotOfficial: 'Nothing is official until you press Submit Attendance.',
-  schoolDaysHelp: 'Days the school is open. Attendance is only taken on these days, minus the No-School Days below.',
-  noSchoolDaysHelp: 'Holidays and closures. Nobody is marked on these days, and they never count as absent.',
+  schoolDaysHelp: 'Days the school is open. Attendance is only taken on these days, minus your holidays.',
+  holidaysIntro: 'Add the days the school is closed, such as Diwali break. Nobody is marked on these days, and they never count as absent.',
   weightsHelp: 'How much each mark counts when we work out a student’s attendance %. Present is always a full day and Absent is always nothing.',
   deadlineHelp: 'After this time the class shows as Overdue for the teacher. A missing register is never counted as absent.',
   alertsHelp: 'Messages are only queued for now. Sending them comes with the Communication module.',
@@ -103,9 +103,9 @@ export const ACTION_LABELS: Record<AttendanceAttentionAction, string> = {
 };
 
 export const OPS_COPY = {
-  intro: 'Only what needs you: classes not submitted yet, changes waiting for approval, leave and unusual days. Click a row to see why and fix it.',
-  registersIntro: 'Every class that should take attendance on this day, and where it stands.',
-  allClear: 'Nothing needs you right now. Every class due so far is in, and nothing is waiting for approval.',
+  intro: 'Only what needs you: classes not submitted yet, changes waiting for approval and unusual days. Click a row to see why and fix it. Leave from parents is under Leave Requests.',
+  logIntro: 'Every class that should take attendance, and where it stands. It opens on today; pick another day to look back.',
+  allClear: 'Nothing needs you right now. Every class due so far is in, and no changes are waiting for approval.',
   notHeldHelp: 'Use this when a lesson did not happen (a trip, an exam). Nobody is marked, and it never counts as absent.',
   delegateHelp: 'The teacher you choose can take this class’s attendance for this day only. The register will say who marked it for whom.',
 };
@@ -137,5 +137,5 @@ export const REPORTS_COPY = {
 };
 
 export const STUDENT_PANEL_COPY = {
-  help: 'Worked out from submitted attendance only. Days before the student joined and No-School Days are left out. The shortage line is a warning, never an exam decision.',
+  help: 'Worked out from submitted attendance only. Days before the student joined and holidays are left out. The shortage line is a warning, never an exam decision.',
 };
