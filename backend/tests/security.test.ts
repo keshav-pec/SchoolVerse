@@ -712,7 +712,7 @@ describe('server-side permissions (SCH-LOC-09, QA 27/29)', () => {
     // Exams: plans, rules and draft date sheets are never shown to parents (their exam screens come in Module 10 Part 5).
     const scope = `locationId=${b.moh.locationId}&academicSessionId=${b.academic.sessionId}`;
     const anyId = randomUUID();
-    for (const path of [`/exams?${scope}`, `/exams/rules?${scope}`, `/exams/layouts?${scope}`, `/exams/readiness?${scope}`, '/exams/access', '/exams/me/inbox', `/exams/review?${scope}`, `/exams/mark-sheets/${anyId}`, `/exams/sittings/${anyId}/register`]) {
+    for (const path of [`/exams?${scope}`, `/exams/rules?${scope}`, `/exams/layouts?${scope}`, `/exams/readiness?${scope}`, '/exams/access', '/exams/me/inbox', `/exams/review?${scope}`, `/exams/mark-sheets/${anyId}`, `/exams/mark-sheets/${anyId}/history?studentId=${anyId}`, `/exams/sittings/${anyId}/register`]) {
       expectError(await parent.agent.get(`${API}${path}`), 403, 'FORBIDDEN');
     }
     expectError(await parent.agent.post(`${API}/exams`).send({}), 403, 'FORBIDDEN');

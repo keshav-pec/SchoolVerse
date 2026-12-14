@@ -48,6 +48,10 @@ import { AttendanceLeavePage } from '@/features/attendance/leave-page';
 import { AttendanceReportsPage } from '@/features/attendance/reports-page';
 import { ParentAttendancePage } from '@/features/parent/parent-attendance-page';
 import { ExamAccessPage } from '@/features/exams/access-page';
+import { MarksSheetPage } from '@/features/exams/marks-sheet-page';
+import { MyMarksPage } from '@/features/exams/my-marks-page';
+import { ExamRegisterPage } from '@/features/exams/register-page';
+import { MarksReviewPage } from '@/features/exams/review-page';
 import { ExamsOverviewPage } from '@/features/exams/overview-page';
 import { ExamPlannerPage } from '@/features/exams/planner-page';
 import { ExamRulesPage } from '@/features/exams/rules-page';
@@ -413,6 +417,22 @@ const router = createBrowserRouter([
                       {
                         element: <RequireExamAny any={['user:view']} />,
                         children: [{ path: 'access', element: <ExamAccessPage /> }],
+                      },
+                      {
+                        element: <RequireExamAny any={['exam:marks:enter']} />,
+                        children: [{ path: 'my-marks', element: <MyMarksPage /> }],
+                      },
+                      {
+                        element: <RequireExamAny any={['exam:marks:review']} />,
+                        children: [{ path: 'review', element: <MarksReviewPage /> }],
+                      },
+                      {
+                        element: <RequireExamAny any={['exam:view']} />,
+                        children: [
+                          { path: 'mark-sheets/:sheetId', element: <MarksSheetPage /> },
+                          { path: 'remarks/:sheetId', element: <MarksSheetPage /> },
+                          { path: 'sittings/:sittingId/register', element: <ExamRegisterPage /> },
+                        ],
                       },
                       {
                         element: <RequireExamAny any={['exam:plan']} />,

@@ -8,6 +8,7 @@ import { firstName, greetingFor } from '@/lib/utils';
 import { MyClassroomCard } from '@/features/spaces/my-classroom-card';
 import { TodayCard } from '@/features/timetable/ops/today-card';
 import { NextClassCard } from '@/features/attendance/next-class-card';
+import { MarksDueCard } from '@/features/exams/my-marks-page';
 import { UpcomingExamsCard } from '@/features/exams/upcoming-exams-card';
 
 export function HomePage() {
@@ -41,6 +42,7 @@ export function HomePage() {
       </motion.section>
 
       {session.user.role === 'FACULTY' && can('attendance:mark') && <NextClassCard />}
+      {session.user.role === 'FACULTY' && can('exam:marks:enter') && <MarksDueCard />}
       {session.user.role === 'FACULTY' && can('timetable:view') && <TodayCard />}
       {session.user.role === 'FACULTY' && can('space:view') && <MyClassroomCard />}
       {session.user.role !== 'FACULTY' && can('exam:plan') && <UpcomingExamsCard />}

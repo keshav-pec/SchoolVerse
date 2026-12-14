@@ -23,6 +23,12 @@ import { NewExamDialog } from './new-exam-dialog';
 export function nextStep(exam: ExamDTO): { text: string; step: PlannerStep; done?: boolean } {
   const open = exam.sectionLists.filter((s) => s.state !== 'CONFIRMED').length;
   if (exam.status === 'CANCELLED') return { text: 'This exam was cancelled.', step: 'details', done: true };
+  const m = exam.marks;
+  if (m) {
+    if (m.submitted > 0) return { text: `${plural(m.submitted, 'marks sheet')} waiting for review`, step: 'marks' };
+    if (m.approved === m.sheets) return { text: 'All marks are approved', step: 'marks', done: true };
+    return { text: `Marks entry is open: ${m.approved} of ${plural(m.sheets, 'sheet')} approved`, step: 'marks' };
+  }
   if (exam.paperCount === 0) return { text: 'Make the papers from the Exam Rules', step: 'details' };
   if (open > 0) return { text: `Confirm the student lists (${plural(open, 'section')} left)`, step: 'students' };
   if (!exam.dateSheet.publishedVersion) return { text: 'Publish the date sheet', step: 'date-sheet' };

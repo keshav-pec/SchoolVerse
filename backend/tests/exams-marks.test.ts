@@ -1,4 +1,4 @@
-import { type ExamApproveSelectedDTO, type ExamCellSaveResultDTO, type ExamDTO, type ExamImportResultDTO, type ExamInboxDTO, type ExamMarkSheetDTO, type ExamPastePreviewDTO, type ExamReviewItemDTO, type ExamSheetSummaryDTO, type ExamSittingRegistersDTO, type ExamSubmitReceiptDTO } from '@shared';
+import { type ExamApproveSelectedDTO, type ExamCellHistoryDTO, type ExamCellSaveResultDTO, type ExamDTO, type ExamImportResultDTO, type ExamInboxDTO, type ExamMarkSheetDTO, type ExamPastePreviewDTO, type ExamReviewItemDTO, type ExamSheetSummaryDTO, type ExamSittingRegistersDTO, type ExamSubmitReceiptDTO } from '@shared';
 import { describe, expect, it } from 'vitest';
 import { AuditEvent } from '../src/modules/audit/audit.model';
 import { ExamMark, ExamMarkHistory, ExamSheetSnapshot } from '../src/modules/exams/models';
@@ -54,6 +54,11 @@ describe('Opening marks entry', () => {
     const seen = await t.sheet(remarks, t.approver.agent);
     expect(seen.columns.map((c) => c.key)).toEqual(['REMARK']);
     expect(JSON.stringify(seen)).not.toContain('moving house');
+    // The side panel's history follows the same rule: the teacher sees both changes, the approver only the remark.
+    const history = (agent = ct.agent) => agent.get(`${API}/exams/mark-sheets/${remarks}/history?studentId=${riya}`);
+    expect(t.unwrap<ExamCellHistoryDTO[]>(await history()).map((h) => `${h.partName}: ${h.text} (${h.source})`).sort()).toEqual(['Private note: Family moving house this month. (TYPED)', 'Remark for the report card: Works hard and takes part in class. (TYPED)']);
+    expect(t.unwrap<ExamCellHistoryDTO[]>(await history(t.approver.agent)).map((h) => h.partKey)).toEqual(['REMARK']);
+    expectError(await ct.agent.get(`${API}/exams/mark-sheets/${remarks}/history?studentId=${t.studentsB[0]}`), 404, 'NOT_FOUND');
     // Remarks are plain text: "AB" is just text there, and the length is limited.
     expectError(await t.save(remarks, [[riya!, 'REMARK', 'x'.repeat(501)]], ct.agent), 422, 'EXAM_CELL_INVALID');
 

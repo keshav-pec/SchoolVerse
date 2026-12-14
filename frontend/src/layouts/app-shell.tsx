@@ -47,6 +47,7 @@ import {
   SlidersHorizontal,
   NotebookPen,
   KeyRound,
+  PencilLine,
 } from 'lucide-react';
 import { SchoolLogo } from '@/components/sv/school-logo';
 import { Avatar } from '@/components/ui/avatar';
@@ -201,6 +202,8 @@ const NAV: NavSection[] = [
     items: [
       { to: '/exams', label: 'Overview', Icon: NotebookPen, permission: 'exam:view', end: true, when: (_u, can) => can('exam:plan') || can('exam:setup') || can('exam:result:approve') },
       { to: '/exams/rules', label: 'Exam Rules', Icon: SlidersHorizontal, permission: 'exam:view', when: (_u, can) => can('exam:setup') || can('exam:result:approve') },
+      { to: '/exams/my-marks', label: 'My Marks', Icon: PencilLine, permission: 'exam:marks:enter', when: (u) => u.role === 'FACULTY' },
+      { to: '/exams/review', label: 'Marks Review', Icon: ClipboardCheck, permission: 'exam:marks:review' },
       { to: '/exams/access', label: 'Exam Access', Icon: KeyRound, permission: 'user:manage' },
     ],
   },
@@ -301,6 +304,11 @@ const CRUMBS: [string, string[]][] = [
   ['/me/timetable', ['People', 'My Timetable']],
   ['/exams/rules', ['Exams', 'Exam Rules']],
   ['/exams/access', ['Exams', 'Exam Access']],
+  ['/exams/my-marks', ['Exams', 'My Marks']],
+  ['/exams/review', ['Exams', 'Marks Review']],
+  ['/exams/mark-sheets/', ['Exams', 'Marks Sheet']],
+  ['/exams/remarks/', ['Exams', 'Remarks']],
+  ['/exams/sittings/', ['Exams', 'Exam-Day Register']],
   ['/exams/', ['Exams', 'Exam Planner']],
   ['/exams', ['Exams', 'Overview']],
   ['/attendance/today', ['Attendance', 'Today']],

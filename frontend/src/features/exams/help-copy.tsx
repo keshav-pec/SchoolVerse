@@ -1,4 +1,4 @@
-import type { ExamClashDTO, ExamStatus, ExamStudentRowDTO } from '@shared';
+import type { ExamClashDTO, ExamReviewFlagDTO, ExamSheetState, ExamStatus, ExamStudentRowDTO } from '@shared';
 
 /**
  * Module 10 wording in one place, so the same idea reads the same on the Overview, Exam Rules and the exam planner. Short sentences,
@@ -33,7 +33,35 @@ export const COPY = {
   roomsHelp: 'Papers that start at the same time share their rooms. Fill seats by roll number, then put an invigilator in each room.',
   hallTicketsHelp: 'Hall tickets come from the published date sheet. Parents see them only after you press Release Hall Tickets.',
   noRulesYet: 'Exams use the Exam Rules in use. Set them up first.',
+
+  // Part 4: marks entry, exam day and review
+  myMarksIntro: 'Your marks sheets and exam duties. Type marks like in a spreadsheet: they save by themselves. Press Submit For Review when a sheet is done.',
+  sheetIntro: 'Type the marks and move with Tab, Enter or the arrow keys. They save by themselves. A blank cell is “Not entered”, never a zero.',
+  codesHelp: 'Instead of marks you can type AB (absent), EX (exempt: give a reason) or LT (will take the paper later).',
+  remarksIntro: 'One remark for each student. Pick a phrase and change it, or write your own. The private note is never shown to parents or on the report card.',
+  registerIntro: 'Everyone starts as Present. Tap Absent, Late or Left Early only for the few who were not. A register that is not submitted shows as “Pending”, never as absent.',
+  registerPrivacy: 'Exam-day attendance is only for this exam. It never changes the school attendance.',
+  incidentHelp: 'A short private note, e.g. “came 20 minutes late” or “felt ill and left”. It changes nothing by itself.',
+  reviewIntro: 'Marks sheets waiting for you. Open one to check it, then approve it or send back only the marks that look wrong.',
+  reviewSheetHelp: 'Tick the marks that look wrong and press Return Selected, or press Approve if the sheet is right. Things worth a look are written under each mark.',
+  marksStepIntro: 'When the papers are written, open marks entry. Each teacher then finds their own sheets in My Marks.',
+  openMarksWarning: 'After this, dates, rooms, seats and duties cannot change. Teachers can start typing marks.',
+  pasteHelp: 'Copy the marks from your spreadsheet, one line per student in the same order as this sheet, and paste them below. Nothing is saved until you press Save Pasted Marks.',
+  csvHelp: 'Download the template, fill in the marks and upload it. Students are matched by their id, not by their place in the list. Empty cells change nothing.',
+  exemptReason: 'Exempt leaves this part out of the total. Say why, e.g. “Medical certificate”. Only school staff see the reason.',
+  handOverHelp: 'Give this sheet to another teacher, e.g. when the subject teacher is on leave. The old teacher can no longer open it.',
 } as const;
+
+/** Marks sheet states, as words and a badge colour. */
+export const SHEET_STATE_TONES: Record<ExamSheetState, 'neutral' | 'brand' | 'success' | 'warning' | 'sun'> = {
+  NOT_STARTED: 'neutral',
+  IN_PROGRESS: 'brand',
+  SUBMITTED: 'sun',
+  RETURNED: 'warning',
+  APPROVED: 'success',
+};
+
+export const REVIEW_FLAG_TONES: Record<ExamReviewFlagDTO['severity'], 'neutral' | 'warning'> = { INFO: 'neutral', CHECK: 'warning' };
 
 export const EXAM_STATUS_TONES: Record<ExamStatus, 'neutral' | 'brand' | 'success' | 'warning' | 'danger' | 'sun'> = {
   DRAFT: 'sun',
@@ -58,6 +86,7 @@ export const PLANNER_STEPS = [
   { key: 'date-sheet', label: 'Date Sheet' },
   { key: 'rooms', label: 'Rooms & Duties' },
   { key: 'hall-tickets', label: 'Hall Tickets' },
+  { key: 'marks', label: 'Marks' },
 ] as const;
 export type PlannerStep = (typeof PLANNER_STEPS)[number]['key'];
 

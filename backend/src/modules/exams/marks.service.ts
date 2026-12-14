@@ -2,6 +2,7 @@ import type { ClientSession } from 'mongoose';
 import type {
   AssignExamSheetData,
   ExamCellConflictDTO,
+  ExamCellHistoryDTO,
   ExamCellSaveResultDTO,
   ExamDTO,
   ExamImportResultDTO,
@@ -25,7 +26,7 @@ import { clockOf, emitExamEvent, employeeNames, recordExamAudit, schoolTimeZone,
 import { getExam } from './exam.service';
 import { cellDTO, cellText, parseCell, sameCell, storedOf, UNSAFE_START, type CellInput, type SheetColumn } from './marks.cells';
 import { callerOf, cellKey, cellOpen, countsOf, examFacts, loadSheet, mayEnter, shapeOf, shapesFor, sheetDTO, summaryOf, wantedSheets, whyLocked, type Caller, type ExamFacts, type SheetShape } from './marks.context';
-import { Exam, ExamDuty, ExamMark, ExamMarkHistory, ExamMarkSheet, ExamPresence, ExamSheetSnapshot, ExamSitting, type ExamDoc, type ExamDutyDoc, type ExamMarkDoc, type ExamMarkSheetDoc, type StoredCell } from './models';
+import { Exam, ExamDuty, ExamMark, ExamMarkHistory, ExamMarkSheet, ExamPresence, ExamSheetSnapshot, ExamSitting, type ExamDoc, type ExamDutyDoc, type ExamMarkDoc, type ExamMarkHistoryDoc, type ExamMarkSheetDoc, type StoredCell } from './models';
 import { examPlan, loadExam } from './plan';
 import { roomFacts } from './clash';
 
@@ -93,6 +94,24 @@ export async function getSheet(ctx: ServiceContext, sheetId: string): Promise<Ex
   const { sheet, exam, caller } = await loadSheet(ctx, sheetId);
   const { shape } = await shapeFor(ctx, exam, sheet);
   return sheetDTO(ctx, shape, exam, caller);
+}
+
+/**
+ * One student's changes on a sheet, newest first, for the side panel. The private note and Exempt reasons follow the same rules as the
+ * sheet itself; a student who is not on the sheet is 404.
+ */
+export async function cellHistory(ctx: ServiceContext, sheetId: string, studentId: string): Promise<ExamCellHistoryDTO[]> {
+  const { sheet, exam, caller } = await loadSheet(ctx, sheetId);
+  const { shape } = await shapeFor(ctx, exam, sheet);
+  if (!shape.rows.some((r) => r.studentId === studentId)) throw AppError.notFound('This student is not on the sheet.');
+  const showPrivate = caller.sensitive || mayEnter(caller, sheet);
+  const showReason = showPrivate || caller.canReview;
+  const columns = new Map(shape.columns.filter((c) => !c.private || showPrivate).map((c) => [c.key, c]));
+  const rows = await ExamMarkHistory.find({ tenantId: ctx.tenantId, sheetId: sheet._id, studentId }).sort({ changedAt: -1, version: -1 }).limit(100).lean<ExamMarkHistoryDoc[]>();
+  const names = await userNames(ctx, rows.map((r) => r.changedBy));
+  return rows
+    .filter((r) => columns.has(r.partKey))
+    .map((r) => ({ partKey: r.partKey, partName: columns.get(r.partKey)!.name, status: r.status, text: cellText(storedOf(r)), reason: showReason ? (r.reason ?? null) : null, source: r.source, changedAt: r.changedAt.toISOString(), changedBy: names.get(r.changedBy) ?? 'Someone' }));
 }
 
 /** The sheet for someone about to change it: the teacher it is given to (or an admin), while marks entry is open and the sheet is not waiting or approved. */

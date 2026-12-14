@@ -21,6 +21,7 @@ import { DateSheetStep } from './datesheet-step';
 import { HallTicketsStep } from './halltickets-step';
 import { COPY, PLANNER_STEPS, type PlannerStep } from './help-copy';
 import { combineOptions, layoutOptions } from './new-exam-dialog';
+import { MarksStep } from './marks-step';
 import { examDates } from './overview-page';
 import { RoomsStep } from './rooms-step';
 import { StudentsStep } from './students-step';
@@ -34,6 +35,7 @@ function doneSteps(exam: ExamDTO, readiness: ExamReadinessDTO | undefined): Reco
     'date-sheet': exam.dateSheet.publishedVersion !== null && !exam.dateSheet.changedSincePublish,
     rooms: ok('SEATING') === true && ok('DUTIES') === true,
     'hall-tickets': exam.hallTicketsReleasedAt !== null,
+    marks: exam.marks !== null && exam.marks.sheets > 0 && exam.marks.approved === exam.marks.sheets,
   };
 }
 
@@ -67,6 +69,8 @@ function StepBar({ step, done, onStep }: { step: PlannerStep; done: Record<Plann
 function DetailsStep({ exam, readiness }: { exam: ExamDTO; readiness: ExamReadinessDTO | undefined }) {
   const { can } = useAuth();
   const editable = can('exam:plan') && EXAM_PLANNING_STATUSES.includes(exam.status);
+  // The server cancels anything not yet released (marks already typed are kept, nothing is deleted).
+  const cancellable = can('exam:plan') && !['RELEASED', 'CLOSED', 'CANCELLED'].includes(exam.status);
   const rules = useExamRules(exam.locationId, exam.academicSessionId);
   const layouts = useLayouts(exam.locationId, exam.academicSessionId);
   const initial = { name: exam.name, type: exam.type, startDate: exam.startDate, endDate: exam.endDate, marksDueDate: exam.marksDueDate, combineKey: exam.combineKey ?? '', layoutId: exam.layoutId ?? '', instructions: exam.instructions };
@@ -132,7 +136,7 @@ function DetailsStep({ exam, readiness }: { exam: ExamDTO; readiness: ExamReadin
         )}
       </Card>
       <ReadinessCard data={readiness} title="This exam" help={<p>What is still missing for this exam. Each Fix button opens the right step.</p>} />
-      {editable && (
+      {cancellable && (
         <Card aria-label="Cancel this exam" className="border-danger/20">
           <p className="text-sm">
             <b>Cancel this exam.</b> <span className="text-muted">Nothing is deleted; the exam stays in the list as Cancelled.</span>
@@ -191,6 +195,7 @@ export function ExamPlannerPage() {
       {step === 'date-sheet' && <DateSheetStep exam={e} />}
       {step === 'rooms' && <RoomsStep exam={e} onStep={setStep} />}
       {step === 'hall-tickets' && <HallTicketsStep exam={e} onStep={setStep} />}
+      {step === 'marks' && <MarksStep exam={e} onStep={setStep} />}
     </div>
   );
 }

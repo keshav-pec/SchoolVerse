@@ -38,6 +38,7 @@ import * as review from './review.service';
 
 const idParams = z.object({ id: uuidSchema });
 const sittingParams = z.object({ sittingId: uuidSchema });
+const historyQuery = z.object({ studentId: uuidSchema });
 const requireAny = (...any: Permission[]): RequestHandler => (req, _res, next) => {
   if (!req.auth) throw new AppError('UNAUTHENTICATED');
   if (!any.some((p) => req.auth!.permissions.includes(p))) throw new AppError('FORBIDDEN', undefined, { required: any });
@@ -67,6 +68,10 @@ export function registerMarkRoutes(router: Router) {
   // ── marks sheets
   router.get('/exams/mark-sheets/:id', VIEW, validate({ params: idParams }), async (req, res) => {
     ok(res, await marks.getSheet(contextOf(req), id(req)));
+  });
+
+  router.get('/exams/mark-sheets/:id/history', VIEW, validate({ params: idParams, query: historyQuery }), async (req, res) => {
+    ok(res, await marks.cellHistory(contextOf(req), id(req), (res.locals.query as { studentId: string }).studentId));
   });
 
   router.patch('/exams/mark-sheets/:id/cells', ENTER, validate({ params: idParams, body: saveExamCellsSchema }), async (req, res) => {

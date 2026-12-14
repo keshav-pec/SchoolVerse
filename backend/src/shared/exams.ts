@@ -802,6 +802,18 @@ export interface ExamCellSaveResultDTO {
   counts: ExamSheetCountsDTO;
 }
 
+/** One change to a cell, for the student side panel on a marks sheet. */
+export interface ExamCellHistoryDTO {
+  partKey: string;
+  partName: string;
+  status: ExamCellStatus;
+  text: string;
+  reason: string | null;
+  source: 'TYPED' | 'PASTE' | 'IMPORT';
+  changedAt: string;
+  changedBy: string;
+}
+
 /** `EXAM_CELL_CONFLICT` details: what the caller tried and what is there now. */
 export interface ExamCellConflictDTO {
   studentId: string;
