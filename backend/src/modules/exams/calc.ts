@@ -111,11 +111,30 @@ export function gradeFor(scale: ExamGradeScaleDTO | null, percent: Frac): string
  *   - Exempt leaves the part out and the total shrinks (50/80 + Exempt 20 = 62.5% of 80)
  *   - a part's own pass mark is checked as well as the subject's: passing the total never hides failing a part
  */
-export function subjectResult(subject: ExamSubjectRulesDTO, settings: CalcSettings, scale: ExamGradeScaleDTO | null, cells: Record<string, Cell>): ExamSubjectResultDTO {
+export function subjectResult(subject: ExamSubjectRulesDTO, settings: CalcSettings, scale: ExamGradeScaleDTO | null, cells: Record<string, Cell>, extra: SubjectExtra = {}): ExamSubjectResultDTO {
+  return subjectExact(subject, settings, scale, cells, extra).dto;
+}
+
+/** Part 5 additions to one subject: approved grace (whole hundredths, added to the total) and the supplementary cap. */
+export interface SubjectExtra {
+  grace?: number;
+  /** A supplementary attempt counts and the rules cap it: the percent is never shown above this. */
+  capPercent?: number | null;
+}
+
+export interface SubjectExact {
+  dto: ExamSubjectResultDTO;
+  /** Exact numbers for the exam total; null when there is no percentage. */
+  total: Frac | null;
+  outOf: Frac | null;
+  percent: Frac | null;
+}
+
+export function subjectExact(subject: ExamSubjectRulesDTO, settings: CalcSettings, scale: ExamGradeScaleDTO | null, cells: Record<string, Cell>, extra: SubjectExtra = {}): SubjectExact {
   const steps: ExamSimulationStepDTO[] = [];
   const reasons: string[] = [];
   const dec = settings.displayDecimals;
-  const none = (state: ExamSubjectResultDTO['state'], outcome: ExamSubjectResultDTO['outcome']): ExamSubjectResultDTO => ({ state, total: null, outOf: null, percent: null, grade: null, outcome, reasons, steps });
+  const none = (state: ExamSubjectResultDTO['state'], outcome: ExamSubjectResultDTO['outcome']): SubjectExact => ({ dto: { state, total: null, outOf: null, percent: null, grade: null, outcome, reasons, steps }, total: null, outOf: null, percent: null });
 
   if (subject.parts.some((p) => cells[p.key]?.status === 'NA')) {
     reasons.push('Not taking this subject.');
@@ -175,23 +194,45 @@ export function subjectResult(subject: ExamSubjectRulesDTO, settings: CalcSettin
     return none('RESULT', 'NOT_APPLICABLE');
   }
 
-  // 2. The subject total and percentage, exactly.
-  let percent: Frac;
+  // 2. The subject total, exactly.
   let total: Frac;
   let outOf: Frac;
   if (subject.weighting === 'WEIGHTED') {
     const weightSum = inTotal.reduce((s, c) => s + hundredths(c.part.weight ?? 0), 0);
     total = inTotal.reduce((s, c) => add(s, mul(frac(c.value, hundredths(c.part.maxMarks ?? 1)), frac(hundredths(c.part.weight ?? 0), 100))), ZERO);
     outOf = frac(weightSum, 100);
-    percent = weightSum > 0 ? mul(div(total, outOf), frac(100)) : ZERO;
     steps.push({ label: 'Total', detail: `${inTotal.map((c) => `${marksText(c.value)}/${marksText(hundredths(c.part.maxMarks ?? 0))} worth ${marksText(hundredths(c.part.weight ?? 0))}`).join(' + ')} = ${roundText(total, 4)} out of ${roundText(outOf, 2)}.` });
   } else {
     const sum = inTotal.reduce((s, c) => s + c.value, 0);
     const max = inTotal.reduce((s, c) => s + hundredths(c.part.maxMarks ?? 0), 0);
     total = fromHundredths(sum);
     outOf = fromHundredths(max);
-    percent = frac(sum * 100, max);
     steps.push({ label: 'Total', detail: `${inTotal.map((c) => marksText(c.value)).join(' + ')} = ${marksText(sum)} out of ${marksText(max)}.` });
+  }
+
+  // 2a. Approved grace is added to the total (never above the maximum); the raw marks stay as they are.
+  if (extra.grace && extra.grace > 0) {
+    const before = total;
+    const raised = add(total, fromHundredths(extra.grace));
+    total = cmp(raised, outOf) > 0 ? outOf : raised;
+    reasons.push(`Includes ${marksText(extra.grace)} grace ${extra.grace === 100 ? 'mark' : 'marks'}.`);
+    steps.push({ label: 'Grace', detail: `${roundText(before, 2)} + ${marksText(extra.grace)} grace = ${roundText(total, 2)} out of ${roundText(outOf, 2)}. The marks on the sheet do not change.` });
+  }
+  if (cmp(outOf, ZERO) <= 0) {
+    steps.push({ label: 'Result', detail: 'Nothing is counted in the total, so there is no percentage.' });
+    return none('RESULT', 'NOT_APPLICABLE');
+  }
+  let percent = mul(div(total, outOf), frac(100));
+
+  // 2b. A supplementary attempt may be capped by the rules.
+  if (extra.capPercent !== undefined && extra.capPercent !== null) {
+    const cap = fromHundredths(hundredths(extra.capPercent));
+    if (cmp(percent, cap) > 0) {
+      steps.push({ label: 'Supplementary cap', detail: `${roundText(percent, dec, true)}% is more than the ${marksText(hundredths(extra.capPercent))}% the rules allow for a supplementary attempt, so ${marksText(hundredths(extra.capPercent))}% is used.` });
+      reasons.push(`Supplementary attempt capped at ${marksText(hundredths(extra.capPercent))}%.`);
+      percent = cap;
+      total = mul(div(cap, frac(100)), outOf);
+    }
   }
   steps.push({ label: 'Percentage', detail: `${roundText(percent, 4)}% exactly, shown as ${roundText(percent, dec, true)}%.` });
 
@@ -227,13 +268,66 @@ export function subjectResult(subject: ExamSubjectRulesDTO, settings: CalcSettin
   if (scale) steps.push({ label: 'Grade', detail: grade ? `${grade} (from the ${scale.name} bands, using ${settings.roundingRule === 'BEFORE_GRADING' ? 'the rounded' : 'the exact'} percentage).` : 'No band covers this percentage.' });
 
   return {
-    state: 'RESULT',
-    total: roundText(total, dec),
-    outOf: roundText(outOf, 2),
-    percent: roundText(percent, dec, true),
-    grade,
-    outcome: met ? 'PASS' : 'NOT_MET',
-    reasons,
-    steps,
+    dto: { state: 'RESULT', total: roundText(total, dec), outOf: roundText(outOf, 2), percent: roundText(percent, dec, true), grade, outcome: met ? 'PASS' : 'NOT_MET', reasons, steps },
+    total,
+    outOf,
+    percent,
   };
+}
+
+// ───────────────────────────────────────────────────────────── one exam, and the year
+
+/** "n/d", to keep an exact number in the database without rounding it. */
+export const fracText = (f: Frac) => `${f.n}/${f.d}`;
+export function parseFrac(text: string | null | undefined): Frac | null {
+  const m = /^(-?\d+)\/(\d+)$/.exec(text ?? '');
+  return m ? frac(BigInt(m[1]!), BigInt(m[2]!)) : null;
+}
+
+export interface ExamTotalInput {
+  name: string;
+  inTotal: boolean;
+  result: SubjectExact;
+}
+
+export interface ExamTotal {
+  total: Frac | null;
+  outOf: Frac | null;
+  percent: Frac | null;
+  grade: string | null;
+  outcome: 'PASS' | 'NOT_MET' | 'INCOMPLETE' | 'NOT_APPLICABLE';
+  reasons: string[];
+}
+
+/**
+ * The exam's total over the subjects counted in it (each out of its own maximum), and the overall outcome: Incomplete when any subject is
+ * incomplete (no made-up percentage), Not met when any subject is not met, otherwise Pass. Grades-only exams have no percentage.
+ */
+export function examTotal(subjects: ExamTotalInput[], settings: CalcSettings, scale: ExamGradeScaleDTO | null): ExamTotal {
+  const reasons: string[] = [];
+  const incomplete = subjects.filter((s) => s.result.dto.outcome === 'INCOMPLETE');
+  const notMet = subjects.filter((s) => s.result.dto.outcome === 'NOT_MET');
+  for (const s of incomplete) reasons.push(`${s.name}: ${s.result.dto.reasons[0] ?? 'not complete yet.'}`);
+  for (const s of notMet) reasons.push(`${s.name}: ${s.result.dto.reasons[0] ?? 'pass mark not met.'}`);
+  const outcome: ExamTotal['outcome'] = incomplete.length ? 'INCOMPLETE' : notMet.length ? 'NOT_MET' : subjects.some((s) => s.result.dto.outcome === 'PASS') ? 'PASS' : 'NOT_APPLICABLE';
+  const counted = subjects.filter((s) => s.inTotal && s.result.total && s.result.outOf);
+  if (incomplete.some((s) => s.inTotal) || counted.length === 0) return { total: null, outOf: null, percent: null, grade: null, outcome, reasons };
+  const total = counted.reduce((sum, s) => add(sum, s.result.total!), ZERO);
+  const outOf = counted.reduce((sum, s) => add(sum, s.result.outOf!), ZERO);
+  if (cmp(outOf, ZERO) <= 0) return { total: null, outOf: null, percent: null, grade: null, outcome, reasons };
+  const percent = mul(div(total, outOf), frac(100));
+  const judged = settings.roundingRule === 'BEFORE_GRADING' ? roundFrac(percent, settings.displayDecimals) : percent;
+  return { total, outOf, percent, grade: gradeFor(scale, judged), outcome, reasons };
+}
+
+/**
+ * The year from its parts ("How exams add up": Term 1 = 40, Term 2 = 60): Σ weight × percent ÷ Σ weight, exactly. Term 1 80% × 40 +
+ * Term 2 90% × 60 = 86%. Null when a part has no percentage yet: the year is never made up from what is there.
+ */
+export function combineYear(parts: { weight: number; percent: Frac | null }[]): Frac | null {
+  if (parts.length === 0 || parts.some((p) => p.percent === null)) return null;
+  const weights = parts.reduce((s, p) => s + hundredths(p.weight), 0);
+  if (weights <= 0) return null;
+  const sum = parts.reduce((s, p) => add(s, mul(p.percent!, fromHundredths(hundredths(p.weight)))), ZERO);
+  return div(sum, fromHundredths(weights));
 }

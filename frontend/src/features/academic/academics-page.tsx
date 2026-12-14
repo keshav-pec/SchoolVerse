@@ -4,8 +4,9 @@ import { ArrowRight, BookOpen, CalendarRange, Check, CircleDashed, GraduationCap
 import type { AcademicOverviewDTO, AcademicSessionDTO } from '@shared';
 import { LostPlanet } from '@/components/illustrations/lost-planet';
 import { Button } from '@/components/ui/button';
-import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ChecklistHeading, DoneFold } from '@/components/sv/done-fold';
 import { Can } from '@/components/sv/can';
 import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
@@ -31,28 +32,38 @@ function Stat({ icon: Icon, label, value, hint }: { icon: typeof Users; label: s
   );
 }
 
+function ChecklistItem({ item }: { item: AcademicOverviewDTO['checklist'][number] }) {
+  return (
+    <li className="flex items-center gap-3 rounded-xl border border-line px-3.5 py-2.5">
+      <span className={cn('grid size-7 shrink-0 place-items-center rounded-full', item.status === 'completed' ? 'bg-success-soft text-success' : item.status === 'pending' ? 'bg-warning-soft text-warning' : 'bg-ink/6 text-muted')}>
+        {item.status === 'completed' ? <Check className="size-4" aria-label="Done" /> : <CircleDashed className="size-4" aria-label={item.status === 'optional' ? 'Optional' : 'To do'} />}
+      </span>
+      <div className="min-w-0">
+        <p className="text-sm font-semibold">{item.label}</p>
+        <p className="truncate text-[13px] text-muted">{item.detail}</p>
+      </div>
+    </li>
+  );
+}
+
 function Checklist({ overview }: { overview: AcademicOverviewDTO }) {
   return (
     <Card>
-      <CardHeader>
-        <div>
-          <CardTitle>Configuration checklist</CardTitle>
-          <CardDescription>What’s ready and what still needs attention.</CardDescription>
-        </div>
-      </CardHeader>
-      <ul className="grid gap-2 sm:grid-cols-2">
-        {overview.checklist.map((item) => (
-          <li key={item.key} className="flex items-center gap-3 rounded-xl border border-line px-3.5 py-2.5">
-            <span className={cn('grid size-7 shrink-0 place-items-center rounded-full', item.status === 'completed' ? 'bg-success-soft text-success' : item.status === 'pending' ? 'bg-warning-soft text-warning' : 'bg-ink/6 text-muted')}>
-              {item.status === 'completed' ? <Check className="size-4" aria-label="Done" /> : <CircleDashed className="size-4" aria-label={item.status === 'optional' ? 'Optional' : 'To do'} />}
-            </span>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold">{item.label}</p>
-              <p className="truncate text-[13px] text-muted">{item.detail}</p>
-            </div>
-          </li>
-        ))}
-      </ul>
+      <ChecklistHeading title="Configuration checklist" left={overview.checklist.filter((item) => item.status === 'pending').length} className="mb-3" />
+      <>
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {overview.checklist.filter((item) => item.status !== 'completed').map((item) => (
+            <ChecklistItem key={item.key} item={item} />
+          ))}
+        </ul>
+        <DoneFold count={overview.checklist.filter((item) => item.status === 'completed').length}>
+          <ul className="grid gap-2 sm:grid-cols-2" aria-label="Done">
+            {overview.checklist.filter((item) => item.status === 'completed').map((item) => (
+              <ChecklistItem key={item.key} item={item} />
+            ))}
+          </ul>
+        </DoneFold>
+      </>
     </Card>
   );
 }

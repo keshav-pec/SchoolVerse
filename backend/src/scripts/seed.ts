@@ -335,7 +335,7 @@ export async function seedDemo({ quiet = false, clean = false }: { quiet?: boole
           const attendance = await seedAttendanceDemo(ctx, { mohaliId: byCode('MOH'), userIdsByEmail });
           log(`    ✅ Attendance: Daily rules at Mohali, ${attendance.registers} roll calls over ${attendance.days} school days (today included, ${attendance.absences} absences), one correction from Priya and one leave request from parent@ waiting for the admin`);
           const exams = await seedExamsDemo(ctx, { mohaliId: byCode('MOH'), userIdsByEmail }, { clean });
-          log(`    📝 Exams: rules for Classes VI–VIII (80/20 starter, approved by approver@ and in use), the Marks report card layout, and Unit Test 2 (Class VIII Mathematics, ${exams!.date}) with ${exams!.students} students seated, invigilators on duty and hall tickets out`);
+          log(`    📝 Exams: rules for Classes VI–VIII (80/20 starter, approved by approver@ and in use), the Marks report card layout, Unit Test 1 (Class VIII Mathematics, last week) marked, approved and released with ${exams!.released} report cards (parent@ sees Arjun's), and Unit Test 2 (${exams!.date}) with ${exams!.students} students seated, invigilators on duty and hall tickets out`);
         } else {
           log(`    💰 Finance: standard chart, FY 2026-27, State Bank ••••1234, Class VIII plan for ${finance.students} students, a sibling concession, a late-fee rule; accounts@ is the Accountant, approver@ the Approver`);
           log(`    🏫 Mohali campus: Main Academic Block with ${campus.rooms} rooms and spaces (a small room, a large room, one with no seat count)`);

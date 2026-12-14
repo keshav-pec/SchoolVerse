@@ -1036,15 +1036,27 @@ export async function examSchool() {
 }
 export type ExamSchool = Awaited<ReturnType<typeof examSchool>>;
 
+/** `rules` changes the Exam Rules before they are approved (grace, how exams add up); `exam` adds fields to "Unit Test 1" (e.g. `combineKey`). */
+export interface MarksSchoolOptions {
+  layout?: boolean;
+  rules?: (content: import('@shared').ExamRulesContent) => void;
+  exam?: Record<string, unknown>;
+}
+
 /**
  * `examSchool()` with marks entry open: rules in use (80/20: Written /80 on paper, Internal /20), "Unit Test 1" for Mathematics only from
  * today, lists confirmed (8-A has three students, 8-B two, 8-C none), the Written paper today at 09:00 in Rooms 101 and 102, the date
  * sheet published and marks opened. `teacher` is the Maths subject teacher's login (Maths sheets go to them). With `layout`, the exam has
  * an approved Marks report layout and 8-A a class teacher (`classTeacher`), so 8-A also gets Remarks and Co-scholastic sheets.
  */
-export async function marksSchool<P = undefined>(options: { layout?: boolean; beforeOpen?: (t: ExamSchool, examId: string) => Promise<P> } = {}) {
+export async function marksSchool<P = undefined>(options: MarksSchoolOptions & { beforeOpen?: (t: ExamSchool, examId: string) => Promise<P> } = {}) {
   const t = await examSchool();
-  await t.activeRules();
+  if (options.rules) {
+    const draft = await t.draftRules();
+    const content = rulesContentOf(draft);
+    options.rules(content);
+    await t.approveRules(t.unwrap<import('@shared').ExamRulesDTO>(await t.ex('put', `/rules/${draft.rulesId}`, { revision: draft.revision, content })));
+  } else await t.activeRules();
   let layoutId: string | undefined;
   let classTeacher: Awaited<ReturnType<typeof teacherWith>> | null = null;
   if (options.layout) {
@@ -1054,7 +1066,7 @@ export async function marksSchool<P = undefined>(options: { layout?: boolean; be
     classTeacher = await teacherWith(t, [{ assignmentType: 'CLASS_TEACHER', sectionId: t.sections.A }]);
   }
   const start = today();
-  const draft = await t.newExam({ subjectIds: [t.subjectIds.MATH], startDate: start, endDate: plusDays(start, 2), marksDueDate: plusDays(start, 7), ...(layoutId ? { layoutId } : {}) });
+  const draft = await t.newExam({ subjectIds: [t.subjectIds.MATH], startDate: start, endDate: plusDays(start, 2), marksDueDate: plusDays(start, 7), ...(layoutId ? { layoutId } : {}), ...options.exam });
   await t.confirmLists(draft.examId);
   await t.placePaper(draft.examId, 'MATH', start, '09:00', [t.rooms.A, t.rooms.B]);
   t.unwrap(await t.ex('post', `/${draft.examId}/date-sheet/publish`, {}));
@@ -1087,3 +1099,60 @@ export async function marksSchool<P = undefined>(options: { layout?: boolean; be
   return { ...t, exam, layoutId, classTeacher, teacher, prepared: prepared as P, sheets, sheetIdOf, sheet, save, fill, submit };
 }
 export type MarksSchool = Awaited<ReturnType<typeof marksSchool>>;
+
+/**
+ * `marksSchool({ layout: true })` with helpers for Part 5 (results, report cards, release, corrections and parents):
+ *   - `approveSection(section, marks?)` fills, submits and approves every sheet of 8-A or 8-B: Maths (60 + 15 each, or `marks` by student
+ *     as [Written, Internal]), Remarks and Co-scholastic. The Maths teacher and the 8-A class teacher type their own sheets, the School
+ *     Admin types 8-B's remarks (no class teacher there); `approver` approves them all
+ *   - `calculate`, `approveRun`, `buildCards` and `release` do the next steps (`release` sends an Idempotency-Key)
+ *   - `publishAll(section)` does every step for a section and returns the approved run
+ *   - `parentOf(studentId)` is an activated Parent login for that student's guardian
+ */
+export async function resultsSchool(options: Omit<MarksSchoolOptions, 'layout'> = {}) {
+  const t = await marksSchool({ ...options, layout: true });
+  const examId = t.exam.examId;
+  type Run = import('@shared').ExamResultRunDTO;
+  const approveSheet = async (sheetId: string) => {
+    const s = await t.sheet(sheetId, t.approver.agent);
+    return t.unwrap<import('@shared').ExamMarkSheetDTO>(await t.ex('post', `/mark-sheets/${sheetId}/approve`, { revision: s.revision }, t.approver.agent));
+  };
+  const typeAndSubmit = async (sheetId: string, cells: (studentId: string) => [string, string][], agent: Agent) => {
+    const now = await t.sheet(sheetId, agent);
+    t.unwrap(await t.save(sheetId, now.rows.flatMap((r) => cells(r.studentId).map(([key, value]) => [r.studentId, key, value] as [string, string, string])), agent));
+    t.unwrap(await t.submit(sheetId, `submit-${sheetId}-${Date.now()}`, agent));
+    return approveSheet(sheetId);
+  };
+  const approveSection = async (section: 'A' | 'B', marks: Record<string, [string, string]> = {}) => {
+    const other = section === 'A' ? t.classTeacher!.agent : t.agent;
+    await typeAndSubmit(await t.sheetIdOf(section), (id) => [['W', marks[id]?.[0] ?? '60'], ['INT', marks[id]?.[1] ?? '15']], t.teacher.agent);
+    await typeAndSubmit(await t.sheetIdOf(section, 'REMARKS'), () => [['REMARK', 'Works hard and takes part in class.']], other);
+    await typeAndSubmit(await t.sheetIdOf(section, 'CO_SCHOLASTIC'), () => [['ART', 'A'], ['HPE', 'B'], ['WORK', 'A']], other);
+  };
+  const calculate = (sections: ('A' | 'B')[], agent: Agent = t.agent) => t.ex('post', `/${examId}/results/calculate`, { sectionIds: sections.map((s) => t.sections[s]) }, agent);
+  const approveRun = (runId: string, agent: Agent = t.approver.agent) => t.ex('post', `/result-runs/${runId}/approve`, {}, agent);
+  const buildCards = (runId: string, body: Record<string, unknown> = {}) => t.ex('post', `/result-runs/${runId}/report-cards`, body);
+  const release = (scope: Record<string, unknown>, key: string, agent: Agent = t.agent) => agent.post(`${API}/exams/${examId}/release`).set('Idempotency-Key', key).send(scope);
+  const readiness = async () => t.unwrap<import('@shared').ExamResultsReadinessDTO>(await t.ex('get', `/${examId}/results/readiness`));
+  /** Calculated, approved and with report cards made, ready to release. */
+  const readySection = async (section: 'A' | 'B', marks: Record<string, [string, string]> = {}) => {
+    await approveSection(section, marks);
+    const [run] = t.unwrap<Run[]>(await calculate([section]));
+    const approved = t.unwrap<Run>(await approveRun(run!.runId));
+    t.unwrap(await buildCards(approved.runId));
+    return approved;
+  };
+  const publishAll = async (section: 'A' | 'B', marks: Record<string, [string, string]> = {}) => {
+    const run = await readySection(section, marks);
+    t.unwrap(await release({ sectionIds: [t.sections[section]] }, `release-${section}-${Date.now()}`));
+    return run;
+  };
+  const parentOf = async (studentId: string) => {
+    const { Person } = await import('../src/modules/staff/person.model');
+    const [link] = await guardianLinks(t.agent, studentId);
+    const person = await Person.findOne({ _id: link!.guardianPersonId, tenantId: t.tenantId }).lean<{ primaryEmail: string }>();
+    return activatedParent(t, studentId, person!.primaryEmail);
+  };
+  return { ...t, examId, approveSheet, approveSection, calculate, approveRun, buildCards, release, readiness, readySection, publishAll, parentOf };
+}
+export type ResultsSchool = Awaited<ReturnType<typeof resultsSchool>>;

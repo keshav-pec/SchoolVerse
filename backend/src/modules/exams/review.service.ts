@@ -1,4 +1,4 @@
-import type { ApproveExamSheetData, ApproveSelectedSheetsData, ExamApproveSelectedDTO, ExamMarkSheetDTO, ExamReviewFlagDTO, ExamReviewItemDTO, ExamReviewQuery, ReturnExamSheetData } from '@shared';
+import { EXAM_MARKS_STATUSES, type ApproveExamSheetData, type ApproveSelectedSheetsData, type ExamApproveSelectedDTO, type ExamMarkSheetDTO, type ExamReviewFlagDTO, type ExamReviewItemDTO, type ExamReviewQuery, type ReturnExamSheetData } from '@shared';
 import { AppError } from '../../core/errors';
 import { withTransaction } from '../../db/transaction';
 import type { ServiceContext } from '../../platform/rbac/tenant-context';
@@ -70,7 +70,7 @@ async function waiting(ctx: ServiceContext, sheetId: string) {
   const { sheet, exam, caller } = await loadSheet(ctx, sheetId);
   if (!caller.canReview) throw new AppError('FORBIDDEN', undefined, { required: ['exam:marks:review'] });
   if (sheet.status !== 'SUBMITTED') throw new AppError('EXAM_SHEET_LOCKED', sheet.status === 'APPROVED' ? 'This sheet is already approved.' : 'This sheet is not waiting for review.');
-  if (exam.status !== 'OPEN') throw new AppError('EXAM_MARKS_NOT_OPEN');
+  if (!EXAM_MARKS_STATUSES.includes(exam.status)) throw new AppError('EXAM_MARKS_NOT_OPEN');
   return { sheet, exam };
 }
 
@@ -94,7 +94,7 @@ export async function returnSheet(ctx: ServiceContext, sheetId: string, data: Re
 
 /** Why this reviewer cannot approve this sheet now, or null. */
 function whyNotApprove(ctx: ServiceContext, sheet: ExamMarkSheetDoc, exam: ExamDoc, rowsHash: string | null): string | null {
-  if (exam.status !== 'OPEN') return 'Marks entry is not open for this exam.';
+  if (!EXAM_MARKS_STATUSES.includes(exam.status)) return 'Marks entry is not open for this exam.';
   if (sheet.status !== 'SUBMITTED') return sheet.status === 'APPROVED' ? 'Already approved.' : sheet.status === 'RETURNED' ? 'Sent back to the teacher.' : 'Not submitted yet.';
   if (sheet.editedBy.includes(ctx.userId) || sheet.submittedBy === ctx.userId) return 'You entered marks on it, so someone else approves it.';
   if (rowsHash !== null && sheet.submittedRowsHash !== rowsHash) return 'The student list changed after it was submitted.';

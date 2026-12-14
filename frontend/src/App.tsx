@@ -94,7 +94,6 @@ import { LocationsPage } from '@/features/locations/locations-page';
 import { SchoolProfilePage } from '@/features/school-profile/school-profile-page';
 import { AppShell } from '@/layouts/app-shell';
 import { AuthLayout } from '@/layouts/auth-layout';
-import { OverviewPage } from '@/features/setup/overview-page';
 import { SetupWizardPage } from '@/features/setup/wizard/setup-wizard-page';
 import { useAuth, useSession } from '@/lib/auth';
 import {
@@ -122,11 +121,6 @@ import {
   RequireTimetableSchedule,
   RequireTimetableSetup,
 } from '@/routes/guards';
-
-function SetupHome() {
-  const { can } = useAuth();
-  return can('setup:manage') ? <OverviewPage /> : <Navigate to="profile" replace />;
-}
 
 /** Admins get the Academic Setup dashboard; Faculty and Staff get the read-only Academic Structure page. */
 function AcademicsHome() {
@@ -203,8 +197,8 @@ const router = createBrowserRouter([
                     path: '/school-setup',
                     element: <RequireSetupAccess />,
                     children: [
-                      // Admins land on the overview; Faculty and Staff, who can't see it, on the profile.
-                      { index: true, element: <SetupHome /> },
+                      // There is no School Setup overview: /school-setup opens the School Profile.
+                      { index: true, element: <Navigate to="profile" replace /> },
                       { path: 'profile', element: <SchoolProfilePage /> },
                       { path: 'locations', element: <LocationsPage /> },
                       { path: 'locations/:locationId', element: <LocationDetailPage /> },

@@ -14,7 +14,6 @@ import {
   ShoppingCart,
   Wallet,
   Inbox,
-  LayoutDashboard,
   Library,
   ListTree,
   ListChecks,
@@ -99,13 +98,6 @@ const NAV: NavSection[] = [
   {
     label: 'School Setup',
     items: [
-      {
-        to: '/school-setup',
-        label: 'Overview',
-        Icon: LayoutDashboard,
-        permission: 'setup:manage',
-        end: true,
-      },
       {
         to: '/school-setup/profile',
         label: 'School Profile',
@@ -354,7 +346,6 @@ const CRUMBS: [string, string[]][] = [
 
 function crumbsFor(pathname: string): string[] {
   if (pathname === '/') return ['Home'];
-  if (pathname === '/school-setup') return ['School Setup', 'Overview'];
   if (pathname === '/academics') return ['Academics', 'Academic Setup'];
   return CRUMBS.find(([prefix]) => pathname.startsWith(prefix))?.[1] ?? ['Page'];
 }

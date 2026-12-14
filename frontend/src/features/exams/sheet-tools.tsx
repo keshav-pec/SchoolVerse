@@ -416,7 +416,7 @@ export function CsvDialog({ open, onClose, sheet }: { open: boolean; onClose: ()
 
 // ───────────────────────────────────────────────────────────── one student
 
-const SOURCE_LABELS = { TYPED: 'typed', PASTE: 'pasted', IMPORT: 'imported' } as const;
+const SOURCE_LABELS = { TYPED: 'typed', PASTE: 'pasted', IMPORT: 'imported', CORRECTION: 'corrected' } as const;
 
 /** One student: each mark with its status and reason, exam-day attendance per paper, and who changed what. */
 export function StudentPanel({ sheet, row, editor, onClose, onExemptReason }: { sheet: ExamMarkSheetDTO; row: ExamSheetRowDTO | null; editor: SheetEditor; onClose: () => void; onExemptReason: (partKey: string) => void }) {

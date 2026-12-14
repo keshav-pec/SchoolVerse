@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import type { EmployeeProfileDTO } from '@shared';
-import { Check, Circle, ListChecks } from 'lucide-react';
+import { Check, Circle } from 'lucide-react';
+import { ChecklistHeading, DoneFold } from '@/components/sv/done-fold';
 import { Button } from '@/components/ui/button';
-import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { useAuth } from '@/lib/auth';
 import {
   useEmployeeAccount,
@@ -100,36 +101,45 @@ export function NextSteps({
   const doneCount = steps.filter((s) => s.done).length;
   return (
     <Card className="mb-6 border-brand/25 bg-brand-soft/40">
-      <CardHeader className="mb-3">
-        <div>
-          <CardTitle className="flex items-center gap-2">
-            <ListChecks className="size-5 text-brand" aria-hidden="true" /> Next steps
-          </CardTitle>
-          <CardDescription>
-            {doneCount} of {steps.length} done. Do them in any order.
-          </CardDescription>
-        </div>
-      </CardHeader>
-      <ol className="space-y-2" aria-label="Next steps">
-        {steps.map((s) => (
-          <li
-            key={s.key}
-            className="flex flex-wrap items-center gap-3 rounded-xl bg-white px-4 py-3"
-          >
-            <span className={s.done ? 'text-success' : 'text-muted'} aria-hidden="true">
-              {s.done ? <Check className="size-5" /> : <Circle className="size-5" />}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold">
-                {s.label}
-                {s.done && <span className="sr-only"> (done)</span>}
-              </p>
-              <p className="text-[13px] text-muted">{s.detail}</p>
-            </div>
-            {!s.done && s.action}
-          </li>
-        ))}
-      </ol>
+      <ChecklistHeading title="Next steps" help={<p>What is left to set up for this person. Do them in any order.</p>} helpLabel="About next steps" left={steps.length - doneCount} className="mb-3" />
+      {doneCount < steps.length && (
+        <ol className="space-y-2" aria-label="Next steps">
+          {steps.filter((s) => !s.done).map((s) => (
+            <li
+              key={s.key}
+              className="flex flex-wrap items-center gap-3 rounded-xl bg-white px-4 py-3"
+            >
+              <span className={s.done ? 'text-success' : 'text-muted'} aria-hidden="true">
+                {s.done ? <Check className="size-5" /> : <Circle className="size-5" />}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold">
+                  {s.label}
+                  {s.done && <span className="sr-only"> (done)</span>}
+                </p>
+                <p className="text-[13px] text-muted">{s.detail}</p>
+              </div>
+              {!s.done && s.action}
+            </li>
+          ))}
+        </ol>
+      )}
+      <DoneFold count={doneCount}>
+        <ol className="space-y-2" aria-label="Steps done">
+          {steps.filter((s) => s.done).map((s) => (
+            <li key={s.key} className="flex flex-wrap items-center gap-3 rounded-xl bg-white px-4 py-3">
+              <Check className="size-5 text-success" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold">
+                  {s.label}
+                  <span className="sr-only"> (done)</span>
+                </p>
+                <p className="text-[13px] text-muted">{s.detail}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </DoneFold>
     </Card>
   );
 }

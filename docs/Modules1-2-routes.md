@@ -44,7 +44,7 @@ Moved here from the README. The plans themselves are [Module1.md](Module1.md) (S
 1. **Sign up** creates a workspace and its School Admin. The admin is sent to `/setup`.
 2. **Wizard** (5 steps): identity → contact & defaults → Primary Location → additional locations → review & finish.
    Steps 1–2 are kept in this browser until the school is created at the end of step 2. After that the step is saved on the server, so a refresh or re-login resumes where you stopped.
-3. **Finish** calls `POST /schools/:id/setup/complete`. In one transaction it validates the profile and the Primary Location, activates it, marks setup `COMPLETED` and writes an audit event. Confetti, then the **Overview**.
+3. **Finish** calls `POST /schools/:id/setup/complete`. In one transaction it validates the profile and the Primary Location, activates it, marks setup `COMPLETED` and writes an audit event. Confetti, then **Home**. There is no School Setup overview page any more (removed 2026-12-15): `/school-setup` opens the School Profile, and `GET /schools/:schoolId/setup-status` is no longer called by the app.
 4. Until then: an admin is redirected to the wizard, and Faculty/Staff see "Your school is getting set up".
 
 ## Acceptance criteria

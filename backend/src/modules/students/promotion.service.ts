@@ -5,6 +5,7 @@ import {
   type BulkPromotionData,
   type BulkPromotionResultDTO,
   type PromotionDecision,
+  type PromotionReviewReason,
   type PromotionReadinessDTO,
   type PromotionResultRowDTO,
   type PromotionRowDTO,
@@ -128,6 +129,26 @@ interface PromotionPlan {
   rows: (PromotionRowDTO & { candidate: Candidate; nextClass: ClassFacts | null })[];
 }
 
+/**
+ * The year's exam outcome (Module 10, approved results only) only asks for a look: Not met or Incomplete puts the student in Needs review,
+ * and a correction approved after the student was already promoted says so. Sessions without exams that add up for the year add nothing.
+ */
+async function examReasons(ctx: ServiceContext, studentIds: string[], sessionId: string, promotedAt: Map<string, Date>): Promise<Map<string, PromotionReviewReason[]>> {
+  const out = new Map<string, PromotionReviewReason[]>();
+  if (!studentIds.length) return out;
+  const { examService } = await import('../exams/examService');
+  for (const [studentId, year] of await examService.getAnnualOutcomes(ctx, studentIds, sessionId)) {
+    const reasons: PromotionReviewReason[] = [];
+    const promoted = promotedAt.get(studentId);
+    if (promoted) {
+      if (year.correctedAt && new Date(year.correctedAt) > promoted) reasons.push('EXAM_CORRECTED_AFTER_PROMOTION');
+    } else if (year.outcome === 'NOT_MET') reasons.push('EXAM_NOT_MET');
+    else if (year.outcome === 'INCOMPLETE') reasons.push('EXAM_INCOMPLETE');
+    if (reasons.length) out.set(studentId, reasons);
+  }
+  return out;
+}
+
 async function buildPlan(ctx: ServiceContext, scope: PromotionScopeQuery): Promise<PromotionPlan> {
   const { from, to } = await loadSessions(ctx, scope.fromSessionId, scope.toSessionId);
   const today = await todayFor(ctx);
@@ -139,7 +160,7 @@ async function buildPlan(ctx: ServiceContext, scope: PromotionScopeQuery): Promi
 
   const [incomplete, targetEnrollments, targetSections, targetLoad, programmes] = await Promise.all([
     incompleteChoices(ctx, candidates, today),
-    StudentEnrollment.find({ tenantId: ctx.tenantId, academicSessionId: to._id, state: 'OPEN', studentId: { $in: candidates.map((c) => c.student._id) } }).select('studentId').lean<{ studentId: string }[]>(),
+    StudentEnrollment.find({ tenantId: ctx.tenantId, academicSessionId: to._id, state: 'OPEN', studentId: { $in: candidates.map((c) => c.student._id) } }).select('studentId createdAt').lean<{ studentId: string; createdAt: Date }[]>(),
     SectionOffering.find({ tenantId: ctx.tenantId, sessionId: to._id, locationId: scope.locationId, status: 'ACTIVE' }).lean<SectionOfferingDoc[]>(),
     StudentSectionAssignment.aggregate<{ _id: string; n: number }>([
       { $match: { tenantId: ctx.tenantId, cancelledAt: null, effectiveTo: null, classOfferingId: { $in: activeTargets.map((t) => t.offering._id) } } },
@@ -150,6 +171,7 @@ async function buildPlan(ctx: ServiceContext, scope: PromotionScopeQuery): Promi
   const programmeClassSeq = new Map((await ClassMaster.find({ _id: { $in: programmes.flatMap((p) => [p.classFromId, p.classToId]) } }).lean<{ _id: string; sequenceNumber: number }[]>()).map((m) => [m._id, m.sequenceNumber]));
   const fromSections = new Map((await SectionOffering.find({ tenantId: ctx.tenantId, _id: { $in: candidates.map((c) => c.assignment?.sectionId).filter((id): id is string => Boolean(id)) } }).select('sectionCode').lean<{ _id: string; sectionCode: string }[]>()).map((s) => [s._id, s.sectionCode]));
   const hasTarget = new Set(targetEnrollments.map((e) => e.studentId));
+  const examFlags = await examReasons(ctx, candidates.map((c) => c.student._id), from._id, new Map(targetEnrollments.map((e) => [e.studentId, e.createdAt])));
   const tally = new Map(targetLoad.map((l) => [l._id, l.n]));
   const sectionsOfClass = (classOfferingId: string) => targetSections.filter((s) => s.classOfferingId === classOfferingId);
   const classLabel = new Map(fromLevels.map((f) => [f.offering._id, f.offering.displayName]));
@@ -181,6 +203,7 @@ async function buildPlan(ctx: ServiceContext, scope: PromotionScopeQuery): Promi
       programmeOk,
       alreadyHasTargetEnrollment: hasTarget.has(c.student._id),
     });
+    reasons.push(...(examFlags.get(c.student._id) ?? []));
 
     let suggested: SectionLoad | null = null;
     if (nextClass && reasons.length === 0) {

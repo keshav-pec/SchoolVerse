@@ -184,14 +184,14 @@ function Wizard({ school, onFinishing }: { school: SchoolDTO | null; onFinishing
           onEdit={go}
           onBack={() => go(4)}
           onFinishing={onFinishing}
-          onFinished={() => navigate('/school-setup', { replace: true, state: { justCompleted: true } })}
+          onFinished={() => navigate('/', { replace: true })}
         />
       )}
     </WizardLayout>
   );
 }
 
-/** /setup — the first-time wizard. Admins only; finished schools go to the overview instead. */
+/** /setup — the first-time wizard. Admins only; finished schools go to Home instead. */
 export function SetupWizardPage() {
   const { can } = useAuth();
   const q = useCurrentSchool();
@@ -200,7 +200,7 @@ export function SetupWizardPage() {
   if (q.isLoading) return <FullScreenLoader label="Getting your setup ready…" />;
   if (q.isError) return <div className="p-8"><ErrorState error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} /></div>;
   if (!can('setup:manage')) return <Navigate to="/" replace />;
-  if (q.data?.setupCompleted && !finishing) return <Navigate to="/school-setup" replace />;
+  if (q.data?.setupCompleted && !finishing) return <Navigate to="/" replace />;
   // One instance for the whole flow: creating the school at step 2 must not remount (and so rewind) the wizard.
   return <Wizard school={q.data ?? null} onFinishing={setFinishing} />;
 }

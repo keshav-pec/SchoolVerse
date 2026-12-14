@@ -362,6 +362,8 @@ export type ExamStatus = (typeof EXAM_STATUSES)[number];
 export const EXAM_STATUS_LABELS: Record<ExamStatus, string> = { DRAFT: 'Draft', PLANNED: 'Planned', OPEN: 'Open for marks', RESULTS: 'Results', RELEASED: 'Released', CLOSED: 'Closed', CANCELLED: 'Cancelled' };
 /** Dates, papers and lists can still change. */
 export const EXAM_PLANNING_STATUSES: ExamStatus[] = ['DRAFT', 'PLANNED'];
+/** Marks sheets can be filled in, reviewed and worked into results (results and releases do not close marks entry for other sections). */
+export const EXAM_MARKS_STATUSES: ExamStatus[] = ['OPEN', 'RESULTS', 'RELEASED'];
 
 export interface ExamSectionListStateDTO {
   sectionOfferingId: string;
@@ -399,6 +401,10 @@ export interface ExamDTO {
   paperCount: number;
   /** Marks sheets once marks entry is open (Part 3); null before. */
   marks: { openedAt: string; sheets: number; notStarted: number; inProgress: number; submitted: number; returned: number; approved: number } | null;
+  /** A supplementary exam points to the exam it gives a second attempt for (Part 5). */
+  supplementaryOf: { examId: string; name: string } | null;
+  /** Supplementary exams only: how many students take it. */
+  supplementaryStudents: number;
   updatedAt: string;
 }
 
@@ -610,6 +616,18 @@ export const EXAM_EVENT_TYPES = [
   'exam.marksheet.approved',
   'exam.marksheet.reassigned',
   'exam.register.submitted',
+  'exam.results.calculated',
+  'exam.results.approved',
+  'exam.report_cards.built',
+  'exam.results.released',
+  'exam.report.revised',
+  'exam.grace.proposed',
+  'exam.grace.decided',
+  'exam.correction.requested',
+  'exam.correction.decided',
+  'exam.supplementary.created',
+  'exam.query.raised',
+  'exam.query.decided',
 ] as const;
 export type ExamEventType = (typeof EXAM_EVENT_TYPES)[number];
 
@@ -809,7 +827,8 @@ export interface ExamCellHistoryDTO {
   status: ExamCellStatus;
   text: string;
   reason: string | null;
-  source: 'TYPED' | 'PASTE' | 'IMPORT';
+  /** CORRECTION: an approved correction (Part 5). */
+  source: 'TYPED' | 'PASTE' | 'IMPORT' | 'CORRECTION';
   changedAt: string;
   changedBy: string;
 }
@@ -947,4 +966,480 @@ export interface ExamInboxDTO {
   sheets: ExamSheetSummaryDTO[];
   duties: ExamDutySummaryDTO[];
   counts: { toDo: number; returned: number; waiting: number; done: number };
+}
+
+// ═════════════════════════════════════════════════════════════ Part 5 — results, report cards, release, corrections and parents
+
+/**
+ * Results come only from approved marks sheets and the exam's pinned rules. A calculation ("run") is made per section; it remembers a
+ * fingerprint of everything it used, so a mark, grace, list or rules change afterwards makes it "out of date" and it cannot be released.
+ * Report cards are frozen copies with a version number; a correction makes a new version and the old one stays current until the new
+ * one is released. Parents see only released cards of their own child.
+ */
+
+/** What a result says overall. NEEDS_REVIEW and WITHHELD are set by people (a hold), never by the calculator. */
+export const EXAM_OUTCOMES = ['PASS', 'NOT_MET', 'INCOMPLETE', 'NOT_APPLICABLE', 'NEEDS_REVIEW', 'WITHHELD'] as const;
+export type ExamOutcome = (typeof EXAM_OUTCOMES)[number];
+export const EXAM_OUTCOME_LABELS: Record<ExamOutcome, string> = { PASS: 'Pass', NOT_MET: 'Not met', INCOMPLETE: 'Incomplete', NOT_APPLICABLE: 'Not applicable', NEEDS_REVIEW: 'Needs review', WITHHELD: 'Withheld' };
+
+/** CALCULATED waits for someone else to approve it; REPLACED = a newer calculation of the same section exists. */
+export const EXAM_RUN_STATUSES = ['CALCULATED', 'APPROVED', 'REPLACED'] as const;
+export type ExamRunStatus = (typeof EXAM_RUN_STATUSES)[number];
+export const EXAM_RUN_STATUS_LABELS: Record<ExamRunStatus, string> = { CALCULATED: 'Waiting for approval', APPROVED: 'Approved', REPLACED: 'Replaced by a newer calculation' };
+
+/** Grace marks and corrections: proposed by one person, decided by another. */
+export const EXAM_DECISION_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'] as const;
+export type ExamDecisionStatus = (typeof EXAM_DECISION_STATUSES)[number];
+export const EXAM_DECISION_STATUS_LABELS: Record<ExamDecisionStatus, string> = { PENDING: 'Waiting for approval', APPROVED: 'Approved', REJECTED: 'Not approved' };
+
+export interface ExamResultPartDTO {
+  partKey: string;
+  name: string;
+  kind: ExamPartKind;
+  status: ExamCellStatus;
+  /** As shown: "64", "Absent", "Exempt", "A1". */
+  text: string;
+  outOf: string | null;
+}
+
+export interface ExamResultSubjectDTO extends ExamSubjectResultDTO {
+  subjectId: string;
+  subjectName: string;
+  /** Counted in the exam total and percentage. */
+  inTotal: boolean;
+  parts: ExamResultPartDTO[];
+  /** Approved grace marks added to the total ("2"); the raw marks never change. */
+  grace: string | null;
+  /** When a supplementary exam was taken: which attempt counts and why, in words. */
+  attempt: string | null;
+  sheetId: string | null;
+}
+
+export interface ExamStudentResultDTO {
+  resultId: string;
+  runId: string;
+  studentId: string;
+  fullName: string;
+  rollNumber: string | null;
+  subjects: ExamResultSubjectDTO[];
+  total: string | null;
+  outOf: string | null;
+  percent: string | null;
+  grade: string | null;
+  outcome: ExamOutcome;
+  /** "Incomplete — Mathematics: Written is not entered yet." Never just a colour or a code. */
+  outcomeText: string;
+  reasons: string[];
+  /** Different from the section's previous calculation. */
+  changed: boolean;
+}
+
+export interface ExamRunCountsDTO {
+  students: number;
+  pass: number;
+  notMet: number;
+  incomplete: number;
+  notApplicable: number;
+}
+
+export interface ExamResultRunDTO {
+  runId: string;
+  examId: string;
+  examName: string;
+  sectionOfferingId: string;
+  sectionLabel: string;
+  classOfferingId: string;
+  className: string;
+  runNumber: number;
+  status: ExamRunStatus;
+  /** A mark, grace, the student list or a supplementary attempt changed since: it cannot be released. */
+  outOfDate: boolean;
+  rulesVersion: number;
+  calculatedAt: string;
+  calculatedBy: string | null;
+  approvedAt: string | null;
+  approvedBy: string | null;
+  /** The caller may approve it now; otherwise `whyNotApprove` says why. */
+  canApprove: boolean;
+  whyNotApprove: string | null;
+  counts: ExamRunCountsDTO;
+  subjects: { subjectId: string; name: string }[];
+  results: ExamStudentResultDTO[];
+  /** The same inputs as the last calculation: no new run was made. */
+  replayed: boolean;
+}
+
+/** "How was this worked out?" for one student and subject. */
+export interface ExamResultExplainDTO {
+  resultId: string;
+  runId: string;
+  studentId: string;
+  fullName: string;
+  subject: ExamResultSubjectDTO;
+  rulesVersion: number;
+  /** The approved marks sheets the numbers came from. */
+  sheets: { sheetId: string; title: string; approvedAt: string | null; approvedBy: string | null }[];
+}
+
+// ───────────────────────────────────────────────────────────── result readiness (Needs Attention)
+
+export const EXAM_ATTENTION_KINDS = ['MISSING_MARKS', 'SHEET_NOT_APPROVED', 'LIST_CHANGED', 'RULES_PROBLEM', 'NOT_CALCULATED', 'RESULT_OUT_OF_DATE', 'NOT_APPROVED', 'CARDS_NOT_BUILT', 'RELEASE_ON_HOLD'] as const;
+export type ExamAttentionKind = (typeof EXAM_ATTENTION_KINDS)[number];
+export const EXAM_ATTENTION_LABELS: Record<ExamAttentionKind, string> = {
+  MISSING_MARKS: 'Missing marks',
+  SHEET_NOT_APPROVED: 'Sheet not approved',
+  LIST_CHANGED: 'List changed',
+  RULES_PROBLEM: 'Rules problem',
+  NOT_CALCULATED: 'Not worked out yet',
+  RESULT_OUT_OF_DATE: 'Result out of date',
+  NOT_APPROVED: 'Result not approved',
+  CARDS_NOT_BUILT: 'Report cards not made',
+  RELEASE_ON_HOLD: 'Release on hold',
+};
+
+export interface ExamAttentionRowDTO {
+  kind: ExamAttentionKind;
+  /** Stops the release of this section. RELEASE_ON_HOLD does not: held students are simply left out. */
+  blocking: boolean;
+  sectionOfferingId: string | null;
+  sectionLabel: string | null;
+  message: string;
+  /** Who should fix it, in words: the teacher's name, "Exam office", "Exam approver". */
+  who: string;
+  fix: { label: string; to: string } | null;
+  sheetId: string | null;
+  studentId: string | null;
+}
+
+/** The step the main button on the Results screen does next. */
+export const EXAM_RESULT_STEPS = ['MARKS', 'CALCULATE', 'APPROVE', 'REPORT_CARDS', 'RELEASE', 'DONE'] as const;
+export type ExamResultStep = (typeof EXAM_RESULT_STEPS)[number];
+
+export interface ExamResultsSectionDTO {
+  sectionOfferingId: string;
+  label: string;
+  classOfferingId: string;
+  students: number;
+  sheets: { expected: number; approved: number };
+  /** Students with a mark still missing (their sheet is not approved yet). */
+  studentsMissing: number;
+  listChanged: boolean;
+  remarksMissing: boolean;
+  run: { runId: string; status: ExamRunStatus; outOfDate: boolean; calculatedAt: string; approvedAt: string | null } | null;
+  cards: { built: number; toBuild: number };
+  released: number;
+  held: number;
+  step: ExamResultStep;
+}
+
+export interface ExamResultsReadinessDTO {
+  examId: string;
+  examName: string;
+  examStatus: ExamStatus;
+  layoutApproved: boolean;
+  /** Module 9 numbers exist for the exam's dates (the report card shows "18 of 20 days", or leaves it out with a note). */
+  attendanceAvailable: boolean;
+  sections: ExamResultsSectionDTO[];
+  rows: ExamAttentionRowDTO[];
+  step: ExamResultStep;
+  counts: { students: number; released: number; held: number; readyToRelease: number; blocked: number };
+}
+
+// ───────────────────────────────────────────────────────────── grace marks
+
+export interface ExamResultBriefDTO {
+  total: string | null;
+  outOf: string | null;
+  grade: string | null;
+  outcome: ExamOutcome;
+}
+
+export interface ExamGraceDTO {
+  graceId: string;
+  examId: string;
+  studentId: string;
+  fullName: string;
+  sectionLabel: string;
+  subjectId: string;
+  subjectName: string;
+  /** Marks added to the subject total, e.g. "2". */
+  amount: string;
+  reason: string;
+  status: ExamDecisionStatus;
+  proposedBy: string | null;
+  proposedAt: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  note: string | null;
+  /** The subject before and after, worked out now (old → new for the approver). */
+  before: ExamResultBriefDTO | null;
+  after: ExamResultBriefDTO | null;
+  /** "Up to 5 marks a subject." */
+  capText: string;
+  canDecide: boolean;
+  whyNotDecide: string | null;
+}
+
+// ───────────────────────────────────────────────────────────── report cards
+
+/** The frozen content of one report card. Words only: no codes such as NOT_MET, no private notes. */
+export interface ExamReportCardContent {
+  schoolName: string;
+  title: string;
+  examName: string;
+  examType: string;
+  /** "12 Oct – 16 Oct 2026". */
+  dates: string;
+  sessionName: string;
+  student: { fullName: string; admissionNumber: string | null; rollNumber: string | null; classLabel: string };
+  blocks: Record<ExamLayoutBlock, boolean>;
+  subjects: { name: string; parts: { name: string; marks: string; outOf: string | null }[]; total: string | null; outOf: string | null; percent: string | null; grade: string | null; result: string }[];
+  total: { total: string; outOf: string; percent: string; grade: string | null } | null;
+  /** "Pass", "Not met: Mathematics", "Incomplete: Science written not taken yet". */
+  outcome: string | null;
+  attendance: { text: string; percent: string | null } | { note: string };
+  coScholastic: { area: string; level: string }[];
+  remarks: string | null;
+  gradeKey: { code: string; label: string; from: number; to: number }[];
+  signatures: { label: string; name: string }[];
+  footerText: string;
+  /** Always "School assessment": board results are not part of SchoolVerse. */
+  assessmentNote: string;
+}
+
+export const EXAM_CARD_STATUSES = ['READY', 'RELEASED', 'REPLACED'] as const;
+export type ExamCardStatus = (typeof EXAM_CARD_STATUSES)[number];
+export const EXAM_CARD_STATUS_LABELS: Record<ExamCardStatus, string> = { READY: 'Ready to release', RELEASED: 'Released', REPLACED: 'Replaced by a newer version' };
+
+export interface ExamReportCardDTO {
+  reportCardId: string;
+  examId: string;
+  studentId: string;
+  fullName: string;
+  sectionLabel: string;
+  versionNumber: number;
+  status: ExamCardStatus;
+  /** The one parents see now. */
+  current: boolean;
+  builtAt: string;
+  releasedAt: string | null;
+  /** "Updated on 14 Dec" for a released card that replaced an older one. */
+  updatedText: string | null;
+  contentHash: string;
+  content: ExamReportCardContent;
+}
+
+export interface ExamReportCardBuildDTO {
+  runId: string;
+  /** New cards (or new versions). */
+  built: number;
+  /** Same content as the latest card: nothing new was made. */
+  unchanged: number;
+  failed: { studentId: string; fullName: string; message: string }[];
+  cards: { reportCardId: string; studentId: string; fullName: string; versionNumber: number; status: ExamCardStatus }[];
+}
+
+// ───────────────────────────────────────────────────────────── release and holds
+
+export interface ExamReleaseStudentDTO {
+  studentId: string;
+  fullName: string;
+  sectionOfferingId: string;
+  sectionLabel: string;
+  /** READY = first release; UPDATE = a newer version replaces the released one; RELEASED = nothing new. */
+  state: 'READY' | 'UPDATE' | 'RELEASED' | 'HELD' | 'BLOCKED';
+  reasons: string[];
+  reportCardId: string | null;
+  versionNumber: number | null;
+}
+
+export interface ExamReleasePreviewDTO {
+  examId: string;
+  students: ExamReleaseStudentDTO[];
+  counts: { ready: number; updates: number; alreadyReleased: number; held: number; blocked: number };
+  /** "112 ready, 2 on hold, 0 blocked". */
+  message: string;
+  canRelease: boolean;
+}
+
+export interface ExamReleaseDTO {
+  releaseId: string;
+  examId: string;
+  releaseNumber: number;
+  releasedAt: string;
+  releasedBy: string | null;
+  students: number;
+  updates: number;
+  examStatus: ExamStatus;
+  message: string;
+  replayed: boolean;
+}
+
+export interface ExamHoldDTO {
+  studentId: string;
+  fullName: string;
+  sectionLabel: string;
+  /** Private: null without `exam:sensitive:view`. */
+  reason: string | null;
+  heldAt: string;
+  heldBy: string | null;
+}
+
+// ───────────────────────────────────────────────────────────── corrections and supplementary exams
+
+export interface ExamCorrectionImpactDTO {
+  /** In words: "Total 78 → 80", "Grade B1 → A2", "Report card will be updated". */
+  lines: string[];
+  before: ExamResultBriefDTO & { subjectTotal: string | null; subjectGrade: string | null };
+  after: ExamResultBriefDTO & { subjectTotal: string | null; subjectGrade: string | null };
+  reportCard: 'WILL_UPDATE' | 'NOT_RELEASED_YET' | 'NONE';
+  /** The year's outcome for promotion, when it changes. */
+  promotion: string | null;
+}
+
+export interface ExamCorrectionDTO {
+  correctionId: string;
+  examId: string;
+  examName: string;
+  sheetId: string;
+  studentId: string;
+  fullName: string;
+  sectionLabel: string;
+  subjectName: string | null;
+  partKey: string;
+  partName: string;
+  from: string;
+  to: string;
+  reason: string;
+  status: ExamDecisionStatus;
+  requestedBy: string | null;
+  requestedAt: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  note: string | null;
+  impact: ExamCorrectionImpactDTO;
+  canDecide: boolean;
+  whyNotDecide: string | null;
+  /** A parent's question this answers, if any. */
+  queryId: string | null;
+  /** The new calculation after approval. */
+  runId: string | null;
+}
+
+// ───────────────────────────────────────────────────────────── parents and result queries
+
+export const EXAM_QUERY_CATEGORIES = ['MARKS_ADDED_WRONG', 'MARK_MISSING', 'GRADE_WRONG', 'OTHER'] as const;
+export type ExamQueryCategory = (typeof EXAM_QUERY_CATEGORIES)[number];
+export const EXAM_QUERY_CATEGORY_LABELS: Record<ExamQueryCategory, string> = { MARKS_ADDED_WRONG: 'Marks added up wrongly', MARK_MISSING: 'A mark is missing', GRADE_WRONG: 'The grade looks wrong', OTHER: 'Something else' };
+
+export const EXAM_QUERY_STATUSES = ['OPEN', 'UNDER_REVIEW', 'DECIDED', 'CLOSED'] as const;
+export type ExamQueryStatus = (typeof EXAM_QUERY_STATUSES)[number];
+export const EXAM_QUERY_STATUS_LABELS: Record<ExamQueryStatus, string> = { OPEN: 'Sent', UNDER_REVIEW: 'Being checked', DECIDED: 'Answered', CLOSED: 'Closed' };
+
+export const EXAM_QUERY_DECISIONS = ['NO_CHANGE', 'CORRECTED', 'NOT_CORRECTED'] as const;
+export type ExamQueryDecision = (typeof EXAM_QUERY_DECISIONS)[number];
+
+export interface ExamQueryDTO {
+  queryId: string;
+  examId: string;
+  examName: string;
+  studentId: string;
+  fullName: string;
+  sectionLabel: string;
+  reportCardId: string;
+  versionNumber: number;
+  subjectId: string | null;
+  subjectName: string | null;
+  category: ExamQueryCategory;
+  message: string;
+  status: ExamQueryStatus;
+  decision: ExamQueryDecision | null;
+  /** The school's answer, shown to the parent. */
+  answer: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+  correctionId: string | null;
+}
+
+export interface ParentExamPaperDTO {
+  subjectName: string;
+  partName: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+}
+
+export interface ParentExamCardRefDTO {
+  reportCardId: string;
+  versionNumber: number;
+  current: boolean;
+  releasedAt: string;
+  /** "Updated on 14 Dec" when this card replaced an older one. */
+  updatedText: string | null;
+}
+
+export interface ParentExamDTO {
+  examId: string;
+  name: string;
+  type: ExamType;
+  startDate: string;
+  endDate: string;
+  /** The published date sheet only, with the student's own papers. "Changed on 3 Dec" when it was published again. */
+  dateSheet: { papers: ParentExamPaperDTO[]; changedText: string | null } | null;
+  hallTicket: (ExamHallTicketDTO & { examName: string; schoolName: string; instructions: string; signatureLabel: string }) | null;
+  /** NOT_RELEASED covers "not out yet" and a hold alike: the parent is never told why. */
+  results: { state: 'RELEASED' | 'NOT_RELEASED'; cards: ParentExamCardRefDTO[] };
+}
+
+export interface ParentExamsDTO {
+  studentId: string;
+  studentName: string;
+  classLabel: string | null;
+  exams: ParentExamDTO[];
+}
+
+export interface ParentReportCardDTO {
+  reportCardId: string;
+  examId: string;
+  examName: string;
+  versionNumber: number;
+  current: boolean;
+  releasedAt: string;
+  updatedText: string | null;
+  /** An older card: "Replaced by a newer version". */
+  replaced: boolean;
+  content: ExamReportCardContent;
+}
+
+// ───────────────────────────────────────────────────────────── the year's outcome (for Module 4 promotion)
+
+export interface ExamAnnualOutcomeDTO {
+  studentId: string;
+  academicSessionId: string;
+  outcome: 'PASS' | 'NOT_MET' | 'INCOMPLETE';
+  /** The year's percentage over the subjects in the total, when every part of the year is in. */
+  percent: string | null;
+  /** Each part of the year (Term 1 = 40 …) and the approved exam result it uses. */
+  parts: { key: string; label: string; weight: number; examId: string | null; examName: string | null; percent: string | null }[];
+  reasons: string[];
+  /** The last approved correction of this student's marks in the session. */
+  correctedAt: string | null;
+}
+
+// ───────────────────────────────────────────────────────────── reports
+
+export const EXAM_REPORT_TYPES = ['marks-progress', 'marks-register', 'tabulation', 'result-analysis'] as const;
+export type ExamReportType = (typeof EXAM_REPORT_TYPES)[number];
+export const EXAM_REPORT_LABELS: Record<ExamReportType, string> = { 'marks-progress': 'Marks progress', 'marks-register': 'Marks register', tabulation: 'Tabulation sheet', 'result-analysis': 'Result analysis' };
+
+export interface ExamReportDTO {
+  type: ExamReportType;
+  title: string;
+  columns: { key: string; label: string }[];
+  rows: Record<string, string>[];
+  /** Built from sheets or results that are not approved yet. */
+  draft: boolean;
+  notes: string[];
+  /** "No results yet" instead of a 0%. */
+  empty: string | null;
 }

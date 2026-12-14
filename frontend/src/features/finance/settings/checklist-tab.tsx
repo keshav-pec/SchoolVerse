@@ -1,11 +1,12 @@
 import { useState, type ComponentType } from 'react';
 import { Link } from 'react-router';
 import { ArrowLeft, ArrowRight, CircleCheck, CircleDashed, CircleMinus, Compass, Wand2 } from 'lucide-react';
-import type { ReadinessStatus } from '@shared';
+import type { FinanceReadinessDTO, ReadinessStatus } from '@shared';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Can } from '@/components/sv/can';
+import { DoneFold } from '@/components/sv/done-fold';
 import { ErrorState } from '@/components/sv/error-state';
 import { TabIntro } from '@/components/sv/help';
 import { Modal } from '@/components/sv/modal';
@@ -74,12 +75,34 @@ function GuidedSetup({ open, onClose }: { open: boolean; onClose: () => void }) 
   );
 }
 
+function ChecklistRow({ item }: { item: FinanceReadinessDTO['items'][number] }) {
+  const { Icon, cls, label } = ICON[item.status];
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3" data-status={item.status}>
+      <Icon className={cn('size-5 shrink-0', cls)} aria-label={label} />
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">{item.title}</p>
+        <p className="text-sm text-muted">{item.sentence}</p>
+      </div>
+      {item.fix && (
+        <Button asChild size="sm" variant={item.status === 'NEEDS_ATTENTION' ? 'default' : 'outline'}>
+          <Link to={item.fix.path} aria-label={`Fix: ${item.title}`}>
+            Fix <span className="sr-only">{item.fix.label}</span>
+          </Link>
+        </Button>
+      )}
+    </li>
+  );
+}
+
 /** The Setup Checklist: what is done, what needs attention, and a Fix button for each. */
 export function ChecklistTab() {
   const q = useReadiness();
   const standard = useStandardSetup();
   const [guide, setGuide] = useState(false);
   const d = q.data;
+  const todo = d?.items.filter((i) => i.status === 'NEEDS_ATTENTION') ?? [];
+  const rest = d?.items.filter((i) => i.status !== 'NEEDS_ATTENTION') ?? [];
   return (
     <div className="space-y-4">
       <TabIntro title="Setup Checklist" need="required">
@@ -89,48 +112,41 @@ export function ChecklistTab() {
       {q.isError && <ErrorState error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />}
       {d && (
         <>
-          <Card className="flex flex-wrap items-center justify-between gap-3" aria-label="Setup progress">
-            <div>
-              <p className="text-lg font-extrabold" data-testid="readiness-headline">
-                {d.headline}
-              </p>
-              <div className="mt-2 h-2 w-64 max-w-full overflow-hidden rounded-full bg-ink/10" role="progressbar" aria-valuemin={0} aria-valuemax={d.total} aria-valuenow={d.ready} aria-label="Setup progress">
-                <div className="h-full rounded-full bg-brand" style={{ width: `${d.total ? (d.ready / d.total) * 100 : 0}%` }} />
+          <Card aria-label="Setup progress">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-lg font-extrabold" data-testid="readiness-headline">
+                  {d.headline}
+                </p>
+                <div className="mt-2 h-2 w-64 max-w-full overflow-hidden rounded-full bg-ink/10" role="progressbar" aria-valuemin={0} aria-valuemax={d.total} aria-valuenow={d.ready} aria-label="Setup progress">
+                  <div className="h-full rounded-full bg-brand" style={{ width: `${d.total ? (d.ready / d.total) * 100 : 0}%` }} />
+                </div>
               </div>
+              <Can permission="finance:setup:manage">
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" onClick={() => standard.mutate()} loading={standard.isPending} loadingText="Setting up…">
+                    <Wand2 /> Use The Standard Setup
+                  </Button>
+                  <Button onClick={() => setGuide(true)}>
+                    <Compass /> Guide Me
+                  </Button>
+                </div>
+              </Can>
             </div>
-            <Can permission="finance:setup:manage">
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" onClick={() => standard.mutate()} loading={standard.isPending} loadingText="Setting up…">
-                  <Wand2 /> Use The Standard Setup
-                </Button>
-                <Button onClick={() => setGuide(true)}>
-                  <Compass /> Guide Me
-                </Button>
-              </div>
-            </Can>
-          </Card>
-          <Card>
-            <ul className="divide-y divide-line" aria-label="Setup checklist">
-              {d.items.map((item) => {
-                const { Icon, cls, label } = ICON[item.status];
-                return (
-                  <li key={item.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3" data-status={item.status}>
-                    <Icon className={cn('size-5 shrink-0', cls)} aria-label={label} />
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold">{item.title}</p>
-                      <p className="text-sm text-muted">{item.sentence}</p>
-                    </div>
-                    {item.fix && (
-                      <Button asChild size="sm" variant={item.status === 'NEEDS_ATTENTION' ? 'default' : 'outline'}>
-                        <Link to={item.fix.path} aria-label={`Fix: ${item.title}`}>
-                          Fix <span className="sr-only">{item.fix.label}</span>
-                        </Link>
-                      </Button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+            {todo.length > 0 && (
+              <ul className="mt-3 divide-y divide-line border-t border-line" aria-label="Setup checklist">
+                {todo.map((item) => (
+                  <ChecklistRow key={item.key} item={item} />
+                ))}
+              </ul>
+            )}
+            <DoneFold count={rest.length}>
+              <ul className="divide-y divide-line" aria-label="Setup steps done">
+                {rest.map((item) => (
+                  <ChecklistRow key={item.key} item={item} />
+                ))}
+              </ul>
+            </DoneFold>
           </Card>
         </>
       )}

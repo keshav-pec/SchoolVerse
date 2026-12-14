@@ -2,11 +2,10 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { list, location, school, SCHOOL_ID, setupStatus, unfinishedSchool } from '@/test/fixtures';
+import { list, location, school, SCHOOL_ID, unfinishedSchool } from '@/test/fixtures';
 import { API, mockApi, renderWithApp } from '@/test/utils';
 import { celebrate } from '@/lib/confetti';
 import { RequireAuth, RequireSetupComplete } from '@/routes/guards';
-import { OverviewPage } from '../overview-page';
 import { SetupWizardPage } from '../wizard/setup-wizard-page';
 
 vi.mock('@/lib/confetti', () => ({ celebrate: vi.fn() }));
@@ -67,7 +66,7 @@ function wizard() {
     <Routes>
       <Route element={<RequireAuth />}>
         <Route path="/setup" element={<SetupWizardPage />} />
-        <Route path="/school-setup" element={<p>Overview screen</p>} />
+        <Route path="/" element={<p>Home screen</p>} />
       </Route>
     </Routes>,
     { route: '/setup' },
@@ -171,8 +170,8 @@ describe('setup wizard (SCH-LOC-12)', () => {
     expect(await screen.findByRole('heading', { name: /you’re all set/i })).toBeInTheDocument();
     expect(celebrate).toHaveBeenCalledTimes(1);
     expect(api.callsTo('/setup/complete', 'POST')[0]!.body).toEqual({ primaryLocationId: MOH.locationId });
-    await user.click(screen.getByRole('button', { name: /go to the overview/i }));
-    expect(await screen.findByText('Overview screen')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /go to home/i }));
+    expect(await screen.findByText('Home screen')).toBeInTheDocument();
   });
 
   it('explains what is missing when the server refuses to complete, and links back to the right step', async () => {
@@ -197,109 +196,6 @@ describe('setup wizard (SCH-LOC-12)', () => {
   it('does not show the wizard to finished schools or to non-admins', async () => {
     mockApi('SCHOOL_ADMIN', { [`GET ${API}/schools/current`]: { data: school } });
     wizard();
-    expect(await screen.findByText('Overview screen')).toBeInTheDocument();
-  });
-});
-
-describe('setup overview (SCH-LOC-13)', () => {
-  function overview() {
-    return renderWithApp(<OverviewPage />, { route: '/school-setup' });
-  }
-
-  it('shows the configuration cards, checklist groups and the next step', async () => {
-    mockApi('SCHOOL_ADMIN', {
-      [`GET ${API}/schools/current`]: { data: school },
-      [`GET ${API}/schools/${SCHOOL_ID}/setup-status`]: { data: setupStatus },
-      [`GET ${API}/audit`]: { data: { items: [], nextCursor: null } },
-    });
-    overview();
-
-    expect(await screen.findByText('Greenfield Public School')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Mohali Campus' })).toHaveAttribute('href', `/school-setup/locations/${MOH.locationId}`);
-    expect(screen.getByText('Active Locations').parentElement).toHaveTextContent('2');
-
-    const ring = screen.getByRole('progressbar', { name: /setup completion/i });
-    expect(ring).toHaveAttribute('aria-valuenow', '88');
-
-    const checklist = screen.getByRole('list', { name: 'Setup checklist' });
-    expect(within(checklist).getByRole('link', { name: /School Profile: Done/ })).toHaveAttribute('href', '/school-setup/profile');
-    expect(within(checklist).getByRole('link', { name: /Official Identifiers: Needs attention/ })).toHaveAttribute('href', '/school-setup/profile');
-    expect(within(checklist).getByRole('link', { name: /Primary Location: Done/ })).toHaveAttribute('href', '/school-setup/locations');
-    // modules that aren't built yet have nothing to open and don't count towards the ring
-    expect(within(checklist).queryByText('Buildings & Rooms')).not.toBeInTheDocument();
-    expect(within(checklist).queryByText('Academic Calendar')).not.toBeInTheDocument();
-  });
-
-  it('shows 100% when everything that can be set up today is done', async () => {
-    mockApi('SCHOOL_ADMIN', {
-      [`GET ${API}/schools/current`]: { data: school },
-      [`GET ${API}/schools/${SCHOOL_ID}/setup-status`]: {
-        data: { ...setupStatus, completionPercent: 100, nextStep: null, items: setupStatus.items.map((i) => (i.status === 'pending' ? { ...i, status: 'completed' as const } : i)) },
-      },
-      [`GET ${API}/audit`]: { data: { items: [], nextCursor: null } },
-    });
-    overview();
-    expect(await screen.findByRole('progressbar', { name: /setup completion/i })).toHaveAttribute('aria-valuenow', '100');
-    expect(screen.getByText(/everything available is set up/i)).toBeInTheDocument();
-    expect(screen.queryByText(/steps done/i)).not.toBeInTheDocument();
-  });
-
-  it('shows the 5 latest activities and the rest behind "Show more"', async () => {
-    const items = Array.from({ length: 8 }, (_, n) => ({
-      auditEventId: `a${n}`,
-      entityType: 'school_location',
-      entityId: MOH.locationId,
-      action: 'location.primary_set',
-      actor: { userId: 'u1', role: 'SCHOOL_ADMIN', name: `Actor ${n}` },
-      changes: [],
-      metadata: {},
-      occurredAt: new Date().toISOString(),
-      requestId: null,
-    }));
-    mockApi('SCHOOL_ADMIN', {
-      [`GET ${API}/schools/current`]: { data: school },
-      [`GET ${API}/schools/${SCHOOL_ID}/setup-status`]: { data: setupStatus },
-      [`GET ${API}/audit`]: { data: { items, nextCursor: null } },
-    });
-    const user = userEvent.setup();
-    overview();
-    const feed = await screen.findByRole('list', { name: 'Recent activity' });
-    expect(within(feed).getAllByRole('listitem')).toHaveLength(5);
-
-    await user.click(screen.getByRole('button', { name: /show 3 more/i }));
-    expect(within(feed).getAllByRole('listitem')).toHaveLength(8);
-
-    await user.click(screen.getByRole('button', { name: /show less/i }));
-    expect(within(feed).getAllByRole('listitem')).toHaveLength(5);
-  });
-
-  it('lists recent activity for admins', async () => {
-    mockApi('SCHOOL_ADMIN', {
-      [`GET ${API}/schools/current`]: { data: school },
-      [`GET ${API}/schools/${SCHOOL_ID}/setup-status`]: { data: setupStatus },
-      [`GET ${API}/audit`]: {
-        data: {
-          items: [
-            { auditEventId: 'a1', entityType: 'school_location', entityId: MOH.locationId, action: 'location.primary_set', actor: { userId: 'u1', role: 'SCHOOL_ADMIN', name: 'Aarav Mehta' }, changes: [], metadata: { previousPrimaryName: 'Old' }, occurredAt: new Date().toISOString(), requestId: null },
-            { auditEventId: 'a2', entityType: 'user', entityId: 'u1', action: 'user.created', actor: { userId: null, role: 'SYSTEM', name: null }, changes: [], metadata: {}, occurredAt: new Date().toISOString(), requestId: null },
-          ],
-          nextCursor: null,
-        },
-      },
-    });
-    overview();
-    const feed = await screen.findByRole('list', { name: 'Recent activity' });
-    expect(within(feed).getByText(/set as primary location/i)).toBeInTheDocument();
-    expect(within(feed).getByText(/aarav mehta/i)).toBeInTheDocument();
-    expect(within(feed).queryByText(/user created/i)).not.toBeInTheDocument(); // account events are not setup activity
-  });
-
-  it('shows a retry when the checklist fails to load', async () => {
-    mockApi('SCHOOL_ADMIN', {
-      [`GET ${API}/schools/current`]: { data: school },
-      [`GET ${API}/schools/${SCHOOL_ID}/setup-status`]: { status: 500, error: { code: 'INTERNAL_ERROR', message: 'Something went wrong on our side. Please try again.' } },
-    });
-    overview();
-    expect(await screen.findByRole('button', { name: /try again/i })).toBeInTheDocument();
+    expect(await screen.findByText('Home screen')).toBeInTheDocument();
   });
 });

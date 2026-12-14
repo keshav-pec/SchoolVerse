@@ -791,6 +791,11 @@ export const PROMOTION_REVIEW_REASONS = [
   'LOCATION_MISSING',
   'STUDENT_NOT_ACTIVE',
   'ALREADY_PROMOTED',
+  /** From Module 10: the year's exam result. Information for a person to decide; it never moves anyone. */
+  'EXAM_NOT_MET',
+  'EXAM_INCOMPLETE',
+  /** A mark was corrected after the student was promoted: look again. The move is never undone. */
+  'EXAM_CORRECTED_AFTER_PROMOTION',
 ] as const;
 export type PromotionReviewReason = (typeof PROMOTION_REVIEW_REASONS)[number];
 

@@ -376,7 +376,7 @@ describe('Attendance Setup (Module 9, Part 2)', () => {
     const user = userEvent.setup();
     const api = renderSetup({ [`PUT ${API}/attendance/policies/draft`]: { data: policy() } });
 
-    expect(await screen.findByRole('heading', { name: /attendance needs 1 more step/i })).toBeInTheDocument();
+    expect(within(await screen.findByRole('region', { name: 'Before you start' })).getByText('1 left')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Go To People' })).toHaveAttribute('href', '/people');
     expect(screen.getByTestId('rules-status')).toHaveTextContent('Not published yet');
 

@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { CheckCircle2, CircleAlert, TriangleAlert } from 'lucide-react';
 import { EXAM_RULES_STATUS_LABELS, EXAM_STATUS_LABELS, type ExamReadinessDTO, type ExamRuleProblemDTO, type ExamRulesStatus, type ExamStatus } from '@shared';
-import { HelpHeading } from '@/components/sv/help';
+import { ChecklistHeading, DoneFold } from '@/components/sv/done-fold';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -37,7 +37,6 @@ function ReadinessItem({ i, onFix }: { i: ExamReadinessDTO['items'][number]; onF
 
 /** What is still to do comes first; finished items fold away behind one small button. */
 export function ReadinessCard({ data, loading, title, help, onFix }: { data: ExamReadinessDTO | undefined; loading?: boolean; title: string; help: ReactNode; onFix?: (to: string) => boolean }) {
-  const [showDone, setShowDone] = useState(false);
   if (loading) return <Skeleton className="h-28 rounded-card" />;
   if (!data) return null;
   const blockers = data.items.filter((i) => !i.ok && i.severity === 'BLOCKER').length;
@@ -45,8 +44,7 @@ export function ReadinessCard({ data, loading, title, help, onFix }: { data: Exa
   const done = data.items.filter((i) => i.ok);
   return (
     <Card aria-label={title}>
-      <HelpHeading title={data.ready ? `${title}: all set` : `${title}: ${blockers} step${blockers === 1 ? '' : 's'} left`} help={help} helpLabel={`About ${title.toLowerCase()}`} />
-      {todo.length === 0 && <p className="mt-1 text-sm text-muted">Everything needed is in place.</p>}
+      <ChecklistHeading title={title} help={help} helpLabel={`About ${title.toLowerCase()}`} left={blockers} toCheck={todo.length - blockers} />
       {todo.length > 0 && (
         <ul className="mt-2 space-y-2">
           {todo.map((i) => (
@@ -54,20 +52,13 @@ export function ReadinessCard({ data, loading, title, help, onFix }: { data: Exa
           ))}
         </ul>
       )}
-      {done.length > 0 && (
-        <>
-          <Button size="sm" variant="ghost" className="mt-2" aria-expanded={showDone} onClick={() => setShowDone((v) => !v)}>
-            <CheckCircle2 aria-hidden="true" className="text-success" /> {showDone ? 'Hide what is done' : `Show what is done (${done.length})`}
-          </Button>
-          {showDone && (
-            <ul className="mt-1 space-y-2">
-              {done.map((i) => (
-                <ReadinessItem key={i.key} i={i} />
-              ))}
-            </ul>
-          )}
-        </>
-      )}
+      <DoneFold count={done.length}>
+        <ul className="space-y-2">
+          {done.map((i) => (
+            <ReadinessItem key={i.key} i={i} />
+          ))}
+        </ul>
+      </DoneFold>
     </Card>
   );
 }

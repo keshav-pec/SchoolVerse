@@ -493,6 +493,8 @@ describe('Exam access and data', () => {
       exam_candidate: EXAM_MODELS.ExamCandidate, exam_seat: EXAM_MODELS.ExamSeat, exam_duty: EXAM_MODELS.ExamDuty, exam_access_grant: EXAM_MODELS.ExamGrant,
       exam_presence: EXAM_MODELS.ExamPresence, exam_incident: EXAM_MODELS.ExamIncident, exam_mark_sheet: EXAM_MODELS.ExamMarkSheet, exam_mark: EXAM_MODELS.ExamMark, exam_mark_history: EXAM_MODELS.ExamMarkHistory,
       exam_mark_sheet_snapshot: EXAM_MODELS.ExamSheetSnapshot,
+      exam_result_run: EXAM_MODELS.ExamResultRun, exam_result: EXAM_MODELS.ExamResult, exam_grace: EXAM_MODELS.ExamGrace, exam_report_card: EXAM_MODELS.ExamReportCard,
+      exam_release: EXAM_MODELS.ExamRelease, exam_hold: EXAM_MODELS.ExamHold, exam_correction: EXAM_MODELS.ExamCorrection, exam_query: EXAM_MODELS.ExamQuery,
     });
     // Part 3: Exempt reasons, the class teacher's private notes and exam-day incident notes are personal.
     expect(EXAM_DATA_CLASSIFICATION.exam_mark.reason).toBe('PERSONAL');
@@ -500,5 +502,11 @@ describe('Exam access and data', () => {
     expect(EXAM_DATA_CLASSIFICATION.exam_incident.note).toBe('PERSONAL');
     expect(EXAM_DATA_CLASSIFICATION.exam_candidate.extraTimeNote).toBe('PERSONAL');
     expect(EXAM_DATA_CLASSIFICATION.exam_candidate.notTakingReason).toBe('PERSONAL');
+    // Part 5: results, report cards, hold reasons, corrections and parents' questions are personal.
+    expect(EXAM_DATA_CLASSIFICATION.exam_result.subjects).toBe('PERSONAL');
+    expect(EXAM_DATA_CLASSIFICATION.exam_report_card.content).toBe('PERSONAL');
+    expect(EXAM_DATA_CLASSIFICATION.exam_hold.reason).toBe('PERSONAL');
+    expect(EXAM_DATA_CLASSIFICATION.exam_correction.reason).toBe('PERSONAL');
+    expect(EXAM_DATA_CLASSIFICATION.exam_query.message).toBe('PERSONAL');
   });
 });

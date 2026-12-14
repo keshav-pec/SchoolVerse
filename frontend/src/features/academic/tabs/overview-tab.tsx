@@ -1,9 +1,10 @@
 import { ArrowRight, Check, CircleAlert, CircleDashed, Info, ShieldCheck, TriangleAlert } from 'lucide-react';
-import type { AcademicSessionDTO, ValidationIssueDTO, ValidationResultDTO } from '@shared';
+import type { AcademicOverviewDTO, AcademicSessionDTO, ValidationIssueDTO, ValidationResultDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardDescription, CardHeader } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ChecklistHeading, DoneFold } from '@/components/sv/done-fold';
 import { ErrorState } from '@/components/sv/error-state';
 import { useAuth } from '@/lib/auth';
 import { messageFor } from '@/lib/errors';
@@ -61,6 +62,20 @@ export function ValidationPanel({ result, onGoTo }: { result: ValidationResultDT
   );
 }
 
+function ChecklistItem({ item }: { item: AcademicOverviewDTO['checklist'][number] }) {
+  return (
+    <li className="flex items-center gap-3 rounded-xl border border-line px-3.5 py-2.5">
+      <span className={cn('grid size-7 shrink-0 place-items-center rounded-full', item.status === 'completed' ? 'bg-success-soft text-success' : item.status === 'pending' ? 'bg-warning-soft text-warning' : 'bg-ink/6 text-muted')}>
+        {item.status === 'completed' ? <Check className="size-4" aria-label="Done" /> : <CircleDashed className="size-4" aria-label={item.status === 'optional' ? 'Optional' : 'To do'} />}
+      </span>
+      <div className="min-w-0">
+        <p className="text-sm font-semibold">{item.label}</p>
+        <p className="truncate text-[13px] text-muted">{item.detail}</p>
+      </div>
+    </li>
+  );
+}
+
 export function OverviewTab({
   session,
   readOnly,
@@ -82,44 +97,42 @@ export function OverviewTab({
   return (
     <div className="space-y-6">
       <Card>
-        <CardHeader>
-          <div>
-            <HelpHeading
-              title="Setup checklist"
-              helpLabel="How to use the checklist"
-              help={
-                <>
-                  <p>Work through the tabs above from left to right. This list shows what’s done.</p>
-                  <ul>
-                    <li><b>Green tick</b>: done.</li>
-                    <li><b>Orange circle</b>: still to do before you can publish.</li>
-                    <li><b>Grey circle</b>: optional. Skip it if your school doesn’t need it.</li>
-                  </ul>
-                  <p>Required: Classes &amp; Sections and Subjects. Optional: Subject Choice Rules, Programmes and Terms.</p>
-                </>
-              }
-            />
-            <CardDescription>Everything a session needs before it can be published.</CardDescription>
-          </div>
-        </CardHeader>
+        <ChecklistHeading
+          title="Setup checklist"
+          helpLabel="How to use the checklist"
+          className="mb-3"
+          left={(overview.data?.checklist ?? []).filter((item) => item.status === 'pending').length}
+          help={
+            <>
+              <p>Everything a session needs before it can be published. Work through the tabs above from left to right.</p>
+              <ul>
+                <li><b>Orange circle</b>: still to do before you can publish.</li>
+                <li><b>Grey circle</b>: optional. Skip it if your school doesn’t need it.</li>
+              </ul>
+              <p>Finished items are under “Show what is done”.</p>
+              <p>Required: Classes &amp; Sections and Subjects. Optional: Subject Choice Rules, Programmes and Terms.</p>
+            </>
+          }
+        />
         {overview.isLoading ? (
           <Skeleton className="h-32" role="status" aria-label="Loading checklist" />
         ) : overview.isError ? (
           <ErrorState error={overview.error} onRetry={() => void overview.refetch()} retrying={overview.isFetching} />
         ) : (
-          <ul className="grid gap-2 sm:grid-cols-2">
-            {overview.data?.checklist.map((item) => (
-              <li key={item.key} className="flex items-center gap-3 rounded-xl border border-line px-3.5 py-2.5">
-                <span className={cn('grid size-7 shrink-0 place-items-center rounded-full', item.status === 'completed' ? 'bg-success-soft text-success' : item.status === 'pending' ? 'bg-warning-soft text-warning' : 'bg-ink/6 text-muted')}>
-                  {item.status === 'completed' ? <Check className="size-4" aria-label="Done" /> : <CircleDashed className="size-4" aria-label={item.status === 'optional' ? 'Optional' : 'To do'} />}
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold">{item.label}</p>
-                  <p className="truncate text-[13px] text-muted">{item.detail}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul className="grid gap-2 sm:grid-cols-2">
+              {(overview.data?.checklist ?? []).filter((item) => item.status !== 'completed').map((item) => (
+                <ChecklistItem key={item.key} item={item} />
+              ))}
+            </ul>
+            <DoneFold count={(overview.data?.checklist ?? []).filter((item) => item.status === 'completed').length}>
+              <ul className="grid gap-2 sm:grid-cols-2" aria-label="Done">
+                {(overview.data?.checklist ?? []).filter((item) => item.status === 'completed').map((item) => (
+                  <ChecklistItem key={item.key} item={item} />
+                ))}
+              </ul>
+            </DoneFold>
+          </>
         )}
         <ul className="mt-4 flex flex-wrap gap-2 text-sm" aria-label="Locations and boards">
           {session.locations.map((l) => (

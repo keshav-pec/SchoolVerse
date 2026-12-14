@@ -88,25 +88,6 @@ export function unfinishedSchool(currentStep = 1) {
   return { ...school, setupCompleted: false, setup: { status: 'IN_PROGRESS' as const, currentStep, completedAt: null } };
 }
 
-export const setupStatus = {
-  schoolId: SCHOOL_ID,
-  setupStatus: 'COMPLETED' as const,
-  currentStep: 5,
-  completionPercent: 88,
-  coreCompletionPercent: 92,
-  items: [
-    { key: 'school_profile', label: 'School Profile', description: 'Name, legal name, code and operational defaults.', status: 'completed' as const, weight: 15, module: 'school-setup', href: '/school-setup/profile' },
-    { key: 'primary_location', label: 'Primary Location', description: 'Your main campus.', status: 'completed' as const, weight: 20, module: 'school-setup', href: '/school-setup/locations' },
-    { key: 'official_identifiers', label: 'Official Identifiers', description: 'Affiliation, registration or UDISE+ numbers.', status: 'pending' as const, weight: 5, module: 'school-setup', href: '/school-setup/profile' },
-    { key: 'academic_structure', label: 'Academic Structure', description: 'Academic years, classes, sections and subjects.', status: 'upcoming' as const, weight: 20, module: 'academic-structure', href: null },
-    { key: 'buildings_rooms', label: 'Buildings & Rooms', description: 'Buildings and rooms for each campus.', status: 'upcoming' as const, weight: 10, module: 'buildings-rooms', href: null },
-    { key: 'academic_calendar', label: 'Academic Calendar', description: 'Terms, holidays and key dates.', status: 'upcoming' as const, weight: 10, module: 'academic-calendar', href: null },
-  ],
-  nextStep: null as unknown,
-  summary: { schoolName: 'Greenfield Public School', primaryLocation: { locationId: '22222222-2222-4222-8222-222222222222', displayName: 'Mohali Campus', locationCode: 'MOH' }, activeLocations: 2, draftLocations: 1, totalLocations: 3 },
-};
-setupStatus.nextStep = setupStatus.items[2];
-
 // ───────────────────────────────────────────────────────────── Faculty & Staff (Module 3)
 
 export const EMPLOYEE_ID = '77777777-7777-4777-8777-777777777777';

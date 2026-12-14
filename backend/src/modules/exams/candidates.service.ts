@@ -14,7 +14,7 @@ import { examPlan, listHash, liveList, loadExam, studentNames, type ExamPlan, ty
  * presses Accept Change. Attendance (Module 9) is shown for review only and never keeps a student out.
  */
 
-const OPEN_FOR_LISTS = ['DRAFT', 'PLANNED', 'OPEN'];
+const OPEN_FOR_LISTS = ['DRAFT', 'PLANNED', 'OPEN', 'RESULTS'];
 
 function sectionOf(plan: ExamPlan, sectionId: string) {
   const section = plan.sections.find((s) => s.sectionOfferingId === sectionId);
@@ -171,7 +171,7 @@ export async function acceptListChange(ctx: ServiceContext, examId: string, data
     await recordExamAudit(ctx, db, { entityType: 'exam', entityId: exam._id, action: 'exam.list_change_accepted', locationId: exam.locationId, metadata: { sectionOfferingId: data.sectionId, added: added.map((r) => r.studentId), removed: removed.map((c) => c.studentId), subjectsChanged: updated.map((r) => r.studentId) } });
   });
   // Marks entry already open: a section or subject that now has students gets its marks sheet (new rows show as blank on the others).
-  if (exam.status === 'OPEN') await addMissingSheets(ctx, examId);
+  if (exam.status === 'OPEN' || exam.status === 'RESULTS') await addMissingSheets(ctx, examId);
   return getStudentList(ctx, examId, data.sectionId);
 }
 

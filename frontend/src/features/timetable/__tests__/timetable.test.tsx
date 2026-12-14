@@ -172,8 +172,11 @@ describe('Timetable overview (TT-UX-01)', () => {
     mockApi('SCHOOL_ADMIN', base());
     renderAt('/timetable');
     expect(await screen.findByText('Timetable setup needs 3 actions')).toBeInTheDocument();
-    for (const name of ['Classes & Subjects', 'Teachers', 'Rooms', 'Time']) expect(screen.getByRole('region', { name })).toBeInTheDocument();
-    expect(within(screen.getByRole('region', { name: 'Rooms' })).getByText('Nothing to fix here.')).toBeInTheDocument();
+    for (const name of ['Classes & Subjects', 'Teachers', 'Time']) expect(screen.getByRole('region', { name })).toBeInTheDocument();
+    // areas with nothing to fix fold away until asked for
+    expect(screen.queryByRole('region', { name: 'Rooms' })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Show what is done (1)' }));
+    expect(within(screen.getByRole('region', { name: 'Rooms' })).getByText('All set')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Set Subject Needs/ })).toHaveAttribute('href', `/timetable/setup?tab=needs&classOfferingId=${CLASS_OFFERING_ID}`);
     expect(screen.getByRole('link', { name: /Go To Assign Classes/ })).toHaveAttribute('href', '/people');
     expect(screen.getByRole('link', { name: /Set Daily Periods/ })).toHaveAttribute('href', '/timetable/setup?tab=periods');
@@ -185,7 +188,8 @@ describe('Timetable overview (TT-UX-01)', () => {
     mockApi('SCHOOL_ADMIN', base({ [`GET ${API}/timetable-plans/${PLAN_ID}/readiness`]: { data: readiness({ ready: true, needsActions: 0, message: 'Ready to build', canSmartDraft: true, smartDraftBlockedBy: [], areas: readiness().areas.map((a) => ({ ...a, status: 'READY' as const, items: [], summary: 'All set' })) }) } }));
     renderAt('/timetable');
     expect(await screen.findByText('Ready to build')).toBeInTheDocument();
-    expect(screen.getAllByText('Nothing to fix here.')).toHaveLength(4);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Show what is done (4)' }));
+    expect(screen.getAllByText('All set')).toHaveLength(4);
   });
 
   it('(TT-49) Faculty are sent away from the timetable setup', async () => {

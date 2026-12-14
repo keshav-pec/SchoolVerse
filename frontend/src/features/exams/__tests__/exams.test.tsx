@@ -120,6 +120,8 @@ function exam(over: Partial<ExamDTO> = {}): ExamDTO {
     hallTicketsReleasedAt: null,
     paperCount: 3,
     marks: null,
+    supplementaryOf: null,
+    supplementaryStudents: 0,
     updatedAt: '2026-12-12T00:00:00.000Z',
     ...over,
   };

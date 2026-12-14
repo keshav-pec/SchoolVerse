@@ -5,7 +5,7 @@ import { withTransaction } from '../../db/transaction';
 import type { ServiceContext } from '../../platform/rbac/tenant-context';
 import { AcademicTerm } from '../academic/session.model';
 import { assertSessionOpen, campusAndSession, emitExamEvent, loadSession, recordExamAudit, requireSchool, sectionsOf } from './context';
-import { Exam, ExamCandidate, ExamLayout, ExamMark, ExamMarkSheet, ExamRules, ExamSeat, ExamSitting, type ExamDoc, type ExamRulesDoc, type ExamSittingDoc } from './models';
+import { Exam, ExamCandidate, ExamLayout, ExamMark, ExamMarkSheet, ExamReportCard, ExamRules, ExamSeat, ExamSitting, type ExamDoc, type ExamRulesDoc, type ExamSittingDoc } from './models';
 import { examPlan, loadExam, type ExamPlan } from './plan';
 import { activeRules, rulesFacts } from './rules.service';
 
@@ -16,6 +16,7 @@ export async function examDTO(ctx: ServiceContext, exam: ExamDoc, plan?: ExamPla
   const paperCount = await ExamSitting.countDocuments({ tenantId: ctx.tenantId, examId: exam._id });
   const marks = exam.marksOpenedAt ? await marksSummary(ctx, exam._id, exam.marksOpenedAt) : null;
   const confirmed = new Map(exam.sectionLists.map((l) => [l.sectionOfferingId, l]));
+  const original = exam.supplementaryOfExamId ? await Exam.findOne({ tenantId: ctx.tenantId, _id: exam.supplementaryOfExamId }).select('name').lean<{ _id: string; name: string }>() : null;
   return {
     examId: exam._id,
     locationId: exam.locationId,
@@ -42,6 +43,8 @@ export async function examDTO(ctx: ServiceContext, exam: ExamDoc, plan?: ExamPla
     hallTicketsReleasedAt: exam.hallTicketsReleasedAt?.toISOString() ?? null,
     paperCount,
     marks,
+    supplementaryOf: original ? { examId: original._id, name: original.name } : null,
+    supplementaryStudents: exam.supplementaryStudents?.length ?? 0,
     updatedAt: exam.updatedAt.toISOString(),
   };
 }
@@ -211,6 +214,7 @@ export async function updateExam(ctx: ServiceContext, examId: string, data: Upda
 export async function cancelExam(ctx: ServiceContext, examId: string, data: CancelExamData): Promise<ExamDTO> {
   const exam = await loadExam(ctx, examId);
   if (['RELEASED', 'CLOSED', 'CANCELLED'].includes(exam.status)) throw new AppError('EXAM_NOT_EDITABLE', exam.status === 'CANCELLED' ? 'This exam is already cancelled.' : 'Released results cannot be cancelled.');
+  if (await ExamReportCard.exists({ tenantId: ctx.tenantId, examId, releasedAt: { $ne: null } })) throw new AppError('EXAM_NOT_EDITABLE', 'Some report cards of this exam are released, so it cannot be cancelled.');
   await withTransaction(async (db) => {
     await Exam.updateOne({ _id: exam._id, tenantId: ctx.tenantId }, { $set: { status: 'CANCELLED', cancelReason: data.reason, cancelledAt: new Date(), cancelledBy: ctx.userId, updatedBy: ctx.userId }, $inc: { revision: 1 } }, { session: db });
     await recordExamAudit(ctx, db, { entityType: 'exam', entityId: exam._id, action: 'exam.cancelled', locationId: exam.locationId, changes: [{ field: 'status', from: exam.status, to: 'CANCELLED' }], metadata: { reason: data.reason } });

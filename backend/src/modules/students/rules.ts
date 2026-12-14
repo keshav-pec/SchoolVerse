@@ -297,6 +297,9 @@ export const PROMOTION_REASON_TEXT: Record<PromotionReviewReason, string> = {
   LOCATION_MISSING: 'This campus is not part of the next session.',
   STUDENT_NOT_ACTIVE: 'This student is not active.',
   ALREADY_PROMOTED: 'Already has a place in the next session.',
+  EXAM_NOT_MET: "The year's exam result is Not met. Check it before you decide.",
+  EXAM_INCOMPLETE: "The year's exam result is Incomplete: some marks are missing or not approved.",
+  EXAM_CORRECTED_AFTER_PROMOTION: 'An exam mark was corrected after this student was promoted. Check the result again.',
 };
 
 export interface PromotionFacts {
@@ -310,7 +313,7 @@ export interface PromotionFacts {
   alreadyHasTargetEnrollment: boolean;
 }
 
-/** Why a student needs a look before promotion. No reasons means READY. Results and marks are not used: this module does not track them. */
+/** Why a student needs a look before promotion. No reasons means READY. Exam results are added by `examReasons` in the promotion service (Module 10); they only ask for a look. */
 export function promotionReviewReasons(f: PromotionFacts): PromotionReviewReason[] {
   const reasons: PromotionReviewReason[] = [];
   if (f.studentStatus === 'WITHDRAWAL_INITIATED') reasons.push('LEAVING');

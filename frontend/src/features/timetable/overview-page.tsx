@@ -1,10 +1,11 @@
 import { Link } from 'react-router';
-import { ArrowRight, CalendarCheck2, CircleCheck, CircleDashed, ClipboardCheck, UserRoundCog } from 'lucide-react';
+import { ArrowRight, CalendarCheck2, ClipboardCheck, UserRoundCog } from 'lucide-react';
 import { WEEKDAY_LABELS, type TimetableReadinessAreaDTO, type TimetableReadinessItemDTO } from '@shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { DoneFold } from '@/components/sv/done-fold';
 import { ErrorState } from '@/components/sv/error-state';
 import { TabIntro } from '@/components/sv/help';
 import { PageHeader } from '@/components/sv/page-header';
@@ -35,13 +36,10 @@ function Tile({ area }: { area: TimetableReadinessAreaDTO }) {
   return (
     <Card className="space-y-3 p-4 sm:p-5" aria-label={area.label}>
       <div className="flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-base font-bold">
-          {ready ? <CircleCheck className="size-5 text-success" aria-hidden="true" /> : <CircleDashed className="size-5 text-warning" aria-hidden="true" />}
-          {area.label}
-        </h2>
+        <h2 className="text-base font-bold">{area.label}</h2>
         <Badge tone={ready ? 'success' : 'warning'}>{ready ? 'All set' : area.summary}</Badge>
       </div>
-      {ready ? <p className="text-sm text-muted">Nothing to fix here.</p> : <ul className="space-y-2">{area.items.map((item) => <Item key={item.key} item={item} />)}</ul>}
+      {!ready && <ul className="space-y-2">{area.items.map((item) => <Item key={item.key} item={item} />)}</ul>}
     </Card>
   );
 }
@@ -130,13 +128,9 @@ export function TimetableOverviewPage() {
                     <h2 className="text-xl font-extrabold" aria-live="polite">
                       {readiness.data.message}
                     </h2>
-                    <p className="text-sm text-muted">
-                      {readiness.data.ready
-                        ? 'Everything the timetable needs is in place.'
-                        : readiness.data.canSmartDraft
-                          ? 'The timetable can already be built. Missing teachers or rooms only leave some lessons unplaced.'
-                          : readiness.data.smartDraftBlockedBy.join(' ')}
-                    </p>
+                    {!readiness.data.ready && (
+                      <p className="text-sm text-muted">{readiness.data.canSmartDraft ? 'The timetable can already be built. Missing teachers or rooms only leave some lessons unplaced.' : readiness.data.smartDraftBlockedBy.join(' ')}</p>
+                    )}
                   </div>
                   <span className="flex items-center gap-2">
                     <Button asChild>
@@ -146,11 +140,24 @@ export function TimetableOverviewPage() {
                     </Button>
                   </span>
                 </Card>
-                <div className="grid gap-4 lg:grid-cols-2">
-                  {readiness.data.areas.map((area) => (
-                    <Tile key={area.area} area={area} />
-                  ))}
-                </div>
+                {readiness.data.areas.some((a) => a.status !== 'READY') && (
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    {readiness.data.areas
+                      .filter((a) => a.status !== 'READY')
+                      .map((area) => (
+                        <Tile key={area.area} area={area} />
+                      ))}
+                  </div>
+                )}
+                <DoneFold count={readiness.data.areas.filter((a) => a.status === 'READY').length} className="mt-0">
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    {readiness.data.areas
+                      .filter((a) => a.status === 'READY')
+                      .map((area) => (
+                        <Tile key={area.area} area={area} />
+                      ))}
+                  </div>
+                </DoneFold>
               </>
             )}
           </>

@@ -6,7 +6,7 @@ test.describe('faculty read-only', () => {
     await login(page, 'faculty@greenfield.demo');
     await expect(page).toHaveURL('/');
 
-    // Faculty navigation has no Overview, and /school-setup lands on the profile.
+    // There is no School Setup overview, and /school-setup lands on the profile.
     await expect(page.getByRole('link', { name: 'Overview' })).toHaveCount(0);
     await page.goto('/school-setup');
     await expect(page).toHaveURL(/\/school-setup\/profile$/);
@@ -115,7 +115,7 @@ test.describe('locations', () => {
 });
 
 test.describe('signup and setup wizard', () => {
-  test('a new school signs up, walks the setup wizard and lands on a completed overview', async ({ page }) => {
+  test('a new school signs up, walks the setup wizard and lands on Home', async ({ page }) => {
     const email = `owner.${Date.now()}@e2e.test`;
 
     // ── sign up: a brand-new workspace is sent straight to the wizard
@@ -157,19 +157,16 @@ test.describe('signup and setup wizard', () => {
     await expect(page.getByRole('region', { name: 'Primary Location' })).toContainText('E2E Main Campus');
     await page.getByRole('button', { name: /complete school setup/i }).click();
     await expect(page.getByRole('heading', { name: /you’re all set/i })).toBeVisible();
-    await page.getByRole('button', { name: /go to the overview/i }).click();
+    await page.getByRole('button', { name: /go to home/i }).click();
+    await expect(page).toHaveURL(/\/$/);
 
-    // ── overview
-    await expect(page).toHaveURL(/\/school-setup$/);
-    await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
-    await expect(page.getByText('School setup is complete')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'E2E Main Campus' })).toBeVisible();
-    await expect(page.getByRole('progressbar', { name: /setup completion/i })).toHaveAttribute('aria-valuenow', /^\d+$/);
-    await expect(page.getByRole('region', { name: 'Coming with later modules' })).toHaveCount(0);
+    // There is no School Setup overview: /school-setup opens the School Profile.
+    await page.goto('/school-setup');
+    await expect(page).toHaveURL(/\/school-setup\/profile$/);
 
-    // The wizard is behind us: going back to /setup bounces to the overview.
+    // The wizard is behind us: going back to /setup bounces to Home.
     await page.goto('/setup');
-    await expect(page).toHaveURL(/\/school-setup$/);
+    await expect(page).toHaveURL(/\/$/);
   });
 
   test('an unfinished setup resumes at the saved step after signing in again', async ({ page }) => {

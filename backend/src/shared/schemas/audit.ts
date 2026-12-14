@@ -90,6 +90,14 @@ export const AUDIT_ENTITY_TYPES = [
   'exam_mark_sheet',
   'exam_register',
   'exam_incident',
+  'exam_result_run',
+  'exam_grace',
+  'exam_report_card',
+  'exam_release',
+  'exam_hold',
+  'exam_correction',
+  'exam_query',
+  'exam_report',
 ] as const;
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 

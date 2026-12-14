@@ -337,6 +337,16 @@ export const ERROR_CODES = {
   EXAM_IMPORT_REFUSED: { status: 422, message: 'This file cannot be imported. Nothing was saved.' },
   EXAM_PAPER_NOT_YET: { status: 422, message: 'This paper has not happened yet. Take exam-day attendance on the day.' },
   EXAM_REGISTER_SUBMITTED: { status: 409, message: 'This exam-day register is already submitted.' },
+  EXAM_RESULTS_NOT_READY: { status: 409, message: 'Some marks sheets are not approved yet. Results use approved marks only.' },
+  EXAM_RESULT_OUT_OF_DATE: { status: 409, message: 'Marks or the student list changed after these results were worked out. Work them out again first.' },
+  EXAM_RESULT_NOT_APPROVED: { status: 409, message: 'These results are not approved yet.' },
+  EXAM_RELEASE_BLOCKED: { status: 409, message: 'Some students cannot be released yet. Fix the problems listed, or put them on hold.' },
+  EXAM_GRACE_NOT_ALLOWED: { status: 409, message: 'The Exam Rules do not allow grace marks.' },
+  EXAM_GRACE_OVER_CAP: { status: 422, message: 'This is more grace than the Exam Rules allow for one subject.' },
+  EXAM_CORRECTION_NOT_ALLOWED: { status: 409, message: 'Only approved marks are changed through a correction. Use the marks sheet for the rest.' },
+  EXAM_DECISION_TAKEN: { status: 409, message: 'This has already been decided.' },
+  EXAM_SUPPLEMENTARY_NOT_ALLOWED: { status: 409, message: 'A supplementary exam can only be made from an exam whose results are released.' },
+  EXAM_QUERY_CLOSED: { status: 409, message: 'This question is already answered.' },
   COPY_NOT_AVAILABLE: { status: 409, message: "There is no published timetable from the last session at this campus to copy." },
 } as const;
 

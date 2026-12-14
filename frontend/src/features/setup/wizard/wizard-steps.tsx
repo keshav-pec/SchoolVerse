@@ -302,10 +302,10 @@ export function ReviewStep({
           </motion.div>
           <h1 className="mt-5 text-[28px] font-extrabold">You’re all set! 🎉</h1>
           <p className="mx-auto mt-2 max-w-md text-[15px] text-muted">
-            {candidate?.displayName ?? 'Your campus'} is now your Primary Location. Taking you to your School Setup overview…
+            {candidate?.displayName ?? 'Your campus'} is now your Primary Location. Next, set up your classes in Academics.
           </p>
           <Button size="lg" className="mt-6" onClick={onFinished}>
-            Go To The Overview <ArrowRight />
+            Go To Home <ArrowRight />
           </Button>
         </div>
       </StepCard>
@@ -392,7 +392,7 @@ export function ReviewStep({
       <div className="mt-5 rounded-xl bg-brand-soft p-4 text-sm">
         <p className="flex items-center gap-2 font-semibold text-ink">
           <MapPin className="size-4 text-brand" aria-hidden="true" />{' '}
-          {candidate ? `Completing setup activates ${candidate.displayName} as your Primary Location and opens your School Setup overview.` : 'Add a Primary Location first.'}
+          {candidate ? `Completing setup activates ${candidate.displayName} as your Primary Location.` : 'Add a Primary Location first.'}
         </p>
         <p className="mt-1 text-muted">After this, add the rest of your campuses and continue with Academic Structure whenever you’re ready.</p>
       </div>

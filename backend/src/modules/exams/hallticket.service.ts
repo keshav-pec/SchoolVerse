@@ -5,7 +5,7 @@ import type { ServiceContext } from '../../platform/rbac/tenant-context';
 import { roomFacts, slotKeyOf } from './clash';
 import { clockOf, emitExamEvent, recordExamAudit, requireSchool } from './context';
 import { getExam } from './exam.service';
-import { Exam, ExamCandidate, ExamDateSheetVersion, ExamSeat, type ExamCandidateDoc, type ExamDateSheetVersionDoc, type ExamSeatDoc } from './models';
+import { Exam, ExamCandidate, ExamDateSheetVersion, ExamSeat, type ExamCandidateDoc, type ExamDoc, type ExamDateSheetVersionDoc, type ExamSeatDoc } from './models';
 import { examPlan, loadExam, partOf, studentNames } from './plan';
 import { studentService } from '../students/context.service';
 
@@ -15,7 +15,12 @@ import { studentService } from '../students/context.service';
  */
 
 export async function hallTickets(ctx: ServiceContext, examId: string, sectionId: string): Promise<ExamHallTicketsDTO> {
-  const exam = await loadExam(ctx, examId);
+  return hallTicketsFor(ctx, await loadExam(ctx, examId), sectionId);
+}
+
+/** The same, for an exam already loaded (and checked) by the caller: the parent screens check the guardian link instead of the campus. */
+export async function hallTicketsFor(ctx: ServiceContext, exam: ExamDoc, sectionId: string): Promise<ExamHallTicketsDTO> {
+  const examId = exam._id;
   if (exam.publishedVersion === null) throw new AppError('DATE_SHEET_NOT_PUBLISHED', 'Publish the date sheet first: hall tickets are made from it.');
   const plan = await examPlan(ctx, exam);
   const section = plan.sections.find((s) => s.sectionOfferingId === sectionId);

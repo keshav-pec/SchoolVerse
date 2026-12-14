@@ -1,7 +1,14 @@
 import { Schema, model } from 'mongoose';
 import {
   EXAM_BUNDLES,
+  EXAM_CARD_STATUSES,
+  EXAM_DECISION_STATUSES,
   EXAM_INCIDENT_KINDS,
+  EXAM_OUTCOMES,
+  EXAM_QUERY_CATEGORIES,
+  EXAM_QUERY_DECISIONS,
+  EXAM_QUERY_STATUSES,
+  EXAM_RUN_STATUSES,
   EXAM_LAYOUT_STARTERS,
   EXAM_LAYOUT_STATUSES,
   EXAM_RULES_STATUSES,
@@ -12,6 +19,17 @@ import {
   EXAM_STATUSES,
   EXAM_TYPES,
   type ExamBundle,
+  type ExamCardStatus,
+  type ExamCorrectionImpactDTO,
+  type ExamDecisionStatus,
+  type ExamOutcome,
+  type ExamQueryCategory,
+  type ExamQueryDecision,
+  type ExamQueryStatus,
+  type ExamReportCardContent,
+  type ExamResultSubjectDTO,
+  type ExamRunCountsDTO,
+  type ExamRunStatus,
   type ExamIncidentKind,
   type ExamPresenceStatus,
   type ExamSheetKind,
@@ -29,9 +47,9 @@ import { auditFields, baseSchemaOptions, uuidPrimaryKey, type AuditFields, type 
 import { tenantScopePlugin } from '../../db/plugins/tenant-scope';
 
 /**
- * Module 10 collections (Part 1: setup and planning). Every row carries tenant and school; rules, layouts, exams and lists also carry
- * campus and session. Part 3 adds marks sheets, cells, their history, submitted copies, exam-day registers and incidents; results, report
- * cards, releases and corrections come with Part 5.
+ * Module 10 collections. Every row carries tenant and school; rules, layouts, exams and lists also carry campus and session. Part 3
+ * adds marks sheets, cells, their history, submitted copies, exam-day registers and incidents; Part 5 adds result runs and results,
+ * grace marks, report cards, releases, holds, corrections and parents' result queries.
  *
  *   exam_rules                  versioned rules per campus + session; an exam pins the version it started with
  *   exam_report_layouts         versioned report card layouts (versions of one layout share `familyId`)
@@ -45,6 +63,11 @@ import { tenantScopePlugin } from '../../db/plugins/tenant-scope';
  *              → exam_marks          one row per student × column, only once someone typed in it (no row = blank, never 0)
  *              → exam_mark_history   every saved change of a cell
  *              → exam_mark_sheet_snapshots   a frozen copy at each submit
+ *         → exam_result_runs → exam_results   one calculation per section, one result per student
+ *         → exam_grace, exam_corrections      proposed by one person, approved by another
+ *         → exam_report_cards  frozen, versioned; `current` = what parents see
+ *         → exam_releases, exam_holds         each Release Now, and students held back
+ *         → exam_queries        parents' questions about a released result
  */
 
 const ids = {
@@ -201,6 +224,16 @@ export interface ExamDoc extends Scoped {
   hallTicketsReleasedBy: string | null;
   marksOpenedAt: Date | null;
   marksOpenedBy: string | null;
+  /** A supplementary exam: the exam it gives a second attempt for, and who takes which subjects (Part 5). */
+  supplementaryOfExamId: string | null;
+  supplementaryStudents: SupplementaryStudent[];
+}
+
+export interface SupplementaryStudent {
+  studentId: string;
+  subjectIds: string[];
+  /** The student's section in the first exam: the supplementary exam has lists, sheets and seats only for these sections. */
+  sectionOfferingId: string;
 }
 
 const examSchema = new Schema<ExamDoc>(
@@ -234,12 +267,15 @@ const examSchema = new Schema<ExamDoc>(
     hallTicketsReleasedBy: { type: String, default: null },
     marksOpenedAt: { type: Date, default: null },
     marksOpenedBy: { type: String, default: null },
+    supplementaryOfExamId: { type: String, default: null, immutable: true },
+    supplementaryStudents: { type: [new Schema<SupplementaryStudent>({ studentId: { type: String, required: true }, subjectIds: { type: [String], default: [] }, sectionOfferingId: { type: String, required: true } }, { _id: false })], default: [] },
     ...auditFields,
   },
   baseSchemaOptions('exams'),
 );
 examSchema.index({ tenantId: 1, locationId: 1, academicSessionId: 1, startDate: 1 });
 examSchema.index({ tenantId: 1, classOfferingIds: 1 });
+examSchema.index({ tenantId: 1, supplementaryOfExamId: 1 });
 examSchema.plugin(tenantScopePlugin);
 export const Exam = model<ExamDoc>('Exam', examSchema);
 
@@ -670,8 +706,12 @@ export interface ExamMarkDoc extends Scoped, StoredCell {
   studentId: string;
   partKey: string;
   version: number;
-  source: 'TYPED' | 'PASTE' | 'IMPORT';
+  source: MarkSource;
 }
+
+/** CORRECTION: an approved correction changed an approved mark (Part 5). */
+export type MarkSource = 'TYPED' | 'PASTE' | 'IMPORT' | 'CORRECTION';
+const MARK_SOURCES = ['TYPED', 'PASTE', 'IMPORT', 'CORRECTION'];
 
 const cellFields = {
   status: { type: String, enum: ['BLANK', 'MARKS', 'AB', 'EX', 'LT', 'LEVEL', 'TEXT'], required: true },
@@ -692,7 +732,7 @@ const markSchema = new Schema<ExamMarkDoc>(
     partKey: { type: String, required: true, immutable: true },
     ...cellFields,
     version: { type: Number, default: 1 },
-    source: { type: String, enum: ['TYPED', 'PASTE', 'IMPORT'], default: 'TYPED' },
+    source: { type: String, enum: MARK_SOURCES, default: 'TYPED' },
     ...auditFields,
   },
   baseSchemaOptions('exam_marks'),
@@ -711,7 +751,7 @@ export interface ExamMarkHistoryDoc extends BaseDoc, StoredCell {
   studentId: string;
   partKey: string;
   version: number;
-  source: 'TYPED' | 'PASTE' | 'IMPORT';
+  source: MarkSource;
   changedBy: string;
   changedAt: Date;
 }
@@ -726,7 +766,7 @@ const historySchema = new Schema<ExamMarkHistoryDoc>(
     partKey: { type: String, required: true, immutable: true },
     ...cellFields,
     version: { type: Number, required: true, immutable: true },
-    source: { type: String, enum: ['TYPED', 'PASTE', 'IMPORT'], required: true, immutable: true },
+    source: { type: String, enum: MARK_SOURCES, required: true, immutable: true },
     changedBy: { type: String, required: true, immutable: true },
     changedAt: { type: Date, required: true, immutable: true },
   },
@@ -774,5 +814,401 @@ snapshotSchema.index({ tenantId: 1, sheetId: 1, submissionNumber: 1 }, { unique:
 snapshotSchema.plugin(tenantScopePlugin);
 export const ExamSheetSnapshot = model<ExamSheetSnapshotDoc>('ExamSheetSnapshot', snapshotSchema);
 
+// ═════════════════════════════════════════════════════════════ Part 5 — results, report cards, release, corrections, queries
+
+/**
+ * One calculation of one section's results. `inputHash` is a fingerprint of everything used (approved cells, approved grace, the list,
+ * the rules version, supplementary attempts): the same inputs never make a second run, and a different fingerprint now means "out of date".
+ */
+export interface ExamResultRunDoc extends Scoped {
+  examId: string;
+  locationId: string;
+  academicSessionId: string;
+  classOfferingId: string;
+  sectionOfferingId: string;
+  runNumber: number;
+  status: ExamRunStatus;
+  inputHash: string;
+  rulesId: string;
+  rulesVersion: number;
+  calculatedAt: Date;
+  calculatedBy: string;
+  approvedAt: Date | null;
+  approvedBy: string | null;
+  counts: ExamRunCountsDTO;
+  /** Students whose result differs from the run before. */
+  changedStudentIds: string[];
+  /** Students whose report card matches this run (built now, or unchanged from an earlier card). */
+  cardsBuiltFor: string[];
+}
+
+const runSchema = new Schema<ExamResultRunDoc>(
+  {
+    ...ids,
+    examId: { type: String, required: true, immutable: true },
+    locationId: { type: String, required: true, immutable: true },
+    academicSessionId: { type: String, required: true, immutable: true },
+    classOfferingId: { type: String, required: true, immutable: true },
+    sectionOfferingId: { type: String, required: true, immutable: true },
+    runNumber: { type: Number, required: true, immutable: true },
+    status: { type: String, enum: EXAM_RUN_STATUSES, required: true },
+    inputHash: { type: String, required: true, immutable: true },
+    rulesId: { type: String, required: true, immutable: true },
+    rulesVersion: { type: Number, required: true, immutable: true },
+    calculatedAt: { type: Date, required: true, immutable: true },
+    calculatedBy: { type: String, required: true, immutable: true },
+    approvedAt: { type: Date, default: null },
+    approvedBy: { type: String, default: null },
+    counts: { type: Schema.Types.Mixed, required: true },
+    changedStudentIds: { type: [String], default: [] },
+    cardsBuiltFor: { type: [String], default: [] },
+    ...auditFields,
+  },
+  { ...baseSchemaOptions('exam_result_runs'), minimize: false },
+);
+runSchema.index({ tenantId: 1, examId: 1, sectionOfferingId: 1, runNumber: 1 }, { unique: true, name: 'one_run_number' });
+runSchema.index({ tenantId: 1, examId: 1, sectionOfferingId: 1, status: 1 });
+runSchema.plugin(tenantScopePlugin);
+export const ExamResultRun = model<ExamResultRunDoc>('ExamResultRun', runSchema);
+
+/** What one subject result keeps: the words and numbers shown, and every step of how it was made. */
+export interface StoredSubjectResult extends Omit<ExamResultSubjectDTO, 'subjectName'> {
+  /** Exact numbers as fractions "n/d" for the exam total, so nothing is rounded twice. */
+  exact: { total: string; outOf: string } | null;
+}
+
+export interface ExamResultDoc extends Scoped {
+  examId: string;
+  runId: string;
+  sectionOfferingId: string;
+  studentId: string;
+  rollNumber: string | null;
+  subjects: StoredSubjectResult[];
+  total: string | null;
+  outOf: string | null;
+  percent: string | null;
+  /** The exact percent as "n/d" (for the year's outcome). */
+  exactPercent: string | null;
+  grade: string | null;
+  outcome: ExamOutcome;
+  reasons: string[];
+  /** A fingerprint of this student's result, to tell what changed between runs. */
+  resultHash: string;
+}
+
+const resultSchema = new Schema<ExamResultDoc>(
+  {
+    ...ids,
+    examId: { type: String, required: true, immutable: true },
+    runId: { type: String, required: true, immutable: true },
+    sectionOfferingId: { type: String, required: true, immutable: true },
+    studentId: { type: String, required: true, immutable: true },
+    rollNumber: { type: String, default: null, immutable: true },
+    subjects: { type: Schema.Types.Mixed, default: [], immutable: true },
+    total: { type: String, default: null, immutable: true },
+    outOf: { type: String, default: null, immutable: true },
+    percent: { type: String, default: null, immutable: true },
+    exactPercent: { type: String, default: null, immutable: true },
+    grade: { type: String, default: null, immutable: true },
+    outcome: { type: String, enum: EXAM_OUTCOMES, required: true, immutable: true },
+    reasons: { type: [String], default: [], immutable: true },
+    resultHash: { type: String, required: true, immutable: true },
+  },
+  { ...baseSchemaOptions('exam_results'), minimize: false },
+);
+resultSchema.index({ tenantId: 1, runId: 1, studentId: 1 }, { unique: true, name: 'one_result_per_run_student' });
+resultSchema.index({ tenantId: 1, examId: 1, studentId: 1 });
+resultSchema.plugin(tenantScopePlugin);
+export const ExamResult = model<ExamResultDoc>('ExamResult', resultSchema);
+
+/** Grace marks: added to a subject total when approved by someone else. The raw marks never change. */
+export interface ExamGraceDoc extends Scoped {
+  examId: string;
+  locationId: string;
+  sectionOfferingId: string;
+  studentId: string;
+  subjectId: string;
+  /** Whole hundredths. */
+  amount: number;
+  reason: string;
+  status: ExamDecisionStatus;
+  proposedBy: string;
+  decidedBy: string | null;
+  decidedAt: Date | null;
+  note: string | null;
+}
+
+const graceSchema = new Schema<ExamGraceDoc>(
+  {
+    ...ids,
+    examId: { type: String, required: true, immutable: true },
+    locationId: { type: String, required: true, immutable: true },
+    sectionOfferingId: { type: String, required: true, immutable: true },
+    studentId: { type: String, required: true, immutable: true },
+    subjectId: { type: String, required: true, immutable: true },
+    amount: { type: Number, required: true, immutable: true },
+    reason: { type: String, required: true, maxlength: 300, immutable: true },
+    status: { type: String, enum: EXAM_DECISION_STATUSES, default: 'PENDING' },
+    proposedBy: { type: String, required: true, immutable: true },
+    decidedBy: { type: String, default: null },
+    decidedAt: { type: Date, default: null },
+    note: { type: String, default: null, maxlength: 300 },
+    ...auditFields,
+  },
+  baseSchemaOptions('exam_grace'),
+);
+graceSchema.index({ tenantId: 1, examId: 1, studentId: 1, subjectId: 1 });
+graceSchema.plugin(tenantScopePlugin);
+export const ExamGrace = model<ExamGraceDoc>('ExamGrace', graceSchema);
+
+/**
+ * A frozen report card. Versions of one student's card for one exam go up 1, 2, 3; `current` marks the one parents see (set only by a
+ * release). A new version stays READY, and the older one stays current, until the new one is released.
+ */
+export interface ExamReportCardDoc extends Scoped {
+  examId: string;
+  locationId: string;
+  academicSessionId: string;
+  sectionOfferingId: string;
+  studentId: string;
+  runId: string;
+  resultId: string;
+  layoutId: string | null;
+  versionNumber: number;
+  status: ExamCardStatus;
+  current: boolean;
+  content: ExamReportCardContent;
+  contentHash: string;
+  builtAt: Date;
+  builtBy: string;
+  releasedAt: Date | null;
+  releaseId: string | null;
+  replacedAt: Date | null;
+}
+
+const cardSchema = new Schema<ExamReportCardDoc>(
+  {
+    ...ids,
+    examId: { type: String, required: true, immutable: true },
+    locationId: { type: String, required: true, immutable: true },
+    academicSessionId: { type: String, required: true, immutable: true },
+    sectionOfferingId: { type: String, required: true, immutable: true },
+    studentId: { type: String, required: true, immutable: true },
+    runId: { type: String, required: true, immutable: true },
+    resultId: { type: String, required: true, immutable: true },
+    layoutId: { type: String, default: null, immutable: true },
+    versionNumber: { type: Number, required: true, immutable: true },
+    status: { type: String, enum: EXAM_CARD_STATUSES, default: 'READY' },
+    current: { type: Boolean, default: false },
+    content: { type: Schema.Types.Mixed, required: true, immutable: true },
+    contentHash: { type: String, required: true, immutable: true },
+    builtAt: { type: Date, required: true, immutable: true },
+    builtBy: { type: String, required: true, immutable: true },
+    releasedAt: { type: Date, default: null },
+    releaseId: { type: String, default: null },
+    replacedAt: { type: Date, default: null },
+    ...auditFields,
+  },
+  { ...baseSchemaOptions('exam_report_cards'), minimize: false },
+);
+cardSchema.index({ tenantId: 1, examId: 1, studentId: 1, versionNumber: 1 }, { unique: true, name: 'one_card_version' });
+cardSchema.index({ tenantId: 1, examId: 1, studentId: 1 }, { unique: true, partialFilterExpression: { current: true }, name: 'one_current_card' });
+cardSchema.index({ tenantId: 1, studentId: 1, status: 1 });
+cardSchema.plugin(tenantScopePlugin);
+export const ExamReportCard = model<ExamReportCardDoc>('ExamReportCard', cardSchema);
+
+/** One press of Release Now. The Idempotency-Key makes a retry the same release. */
+export interface ExamReleaseDoc extends Scoped {
+  examId: string;
+  locationId: string;
+  releaseNumber: number;
+  idempotencyKey: string;
+  sectionIds: string[];
+  studentIds: string[];
+  cardIds: string[];
+  updates: number;
+  releasedAt: Date;
+  releasedBy: string;
+}
+
+const releaseSchema = new Schema<ExamReleaseDoc>(
+  {
+    ...ids,
+    examId: { type: String, required: true, immutable: true },
+    locationId: { type: String, required: true, immutable: true },
+    releaseNumber: { type: Number, required: true, immutable: true },
+    idempotencyKey: { type: String, required: true, immutable: true },
+    sectionIds: { type: [String], default: [], immutable: true },
+    studentIds: { type: [String], default: [], immutable: true },
+    cardIds: { type: [String], default: [], immutable: true },
+    updates: { type: Number, default: 0, immutable: true },
+    releasedAt: { type: Date, required: true, immutable: true },
+    releasedBy: { type: String, required: true, immutable: true },
+  },
+  baseSchemaOptions('exam_releases'),
+);
+releaseSchema.index({ tenantId: 1, examId: 1, idempotencyKey: 1 }, { unique: true, name: 'one_release_per_key' });
+releaseSchema.index({ tenantId: 1, examId: 1, releaseNumber: 1 }, { unique: true, name: 'one_release_number' });
+releaseSchema.plugin(tenantScopePlugin);
+export const ExamRelease = model<ExamReleaseDoc>('ExamRelease', releaseSchema);
+
+/** A student whose results are held back: the parent sees "Results not yet released". The reason is private. */
+export interface ExamHoldDoc extends Scoped {
+  examId: string;
+  studentId: string;
+  sectionOfferingId: string;
+  reason: string;
+  heldBy: string;
+  heldAt: Date;
+  liftedAt: Date | null;
+  liftedBy: string | null;
+}
+
+const holdSchema = new Schema<ExamHoldDoc>(
+  {
+    ...ids,
+    examId: { type: String, required: true, immutable: true },
+    studentId: { type: String, required: true, immutable: true },
+    sectionOfferingId: { type: String, required: true, immutable: true },
+    reason: { type: String, required: true, maxlength: 300, immutable: true },
+    heldBy: { type: String, required: true, immutable: true },
+    heldAt: { type: Date, required: true, immutable: true },
+    liftedAt: { type: Date, default: null },
+    liftedBy: { type: String, default: null },
+    ...auditFields,
+  },
+  baseSchemaOptions('exam_holds'),
+);
+holdSchema.index({ tenantId: 1, examId: 1, studentId: 1 }, { unique: true, partialFilterExpression: { liftedAt: null }, name: 'one_live_hold' });
+holdSchema.plugin(tenantScopePlugin);
+export const ExamHold = model<ExamHoldDoc>('ExamHold', holdSchema);
+
+/** A change to an approved mark. Approved by someone else; the old value stays in the mark's history. */
+export interface ExamCorrectionDoc extends Scoped {
+  examId: string;
+  locationId: string;
+  academicSessionId: string;
+  sheetId: string;
+  sectionOfferingId: string;
+  studentId: string;
+  partKey: string;
+  before: StoredCell;
+  /** The mark's version when asked: a mark changed meanwhile makes the correction stale. */
+  beforeVersion: number;
+  after: StoredCell;
+  reason: string;
+  status: ExamDecisionStatus;
+  impact: ExamCorrectionImpactDTO;
+  requestedBy: string;
+  decidedBy: string | null;
+  decidedAt: Date | null;
+  note: string | null;
+  queryId: string | null;
+  runId: string | null;
+}
+
+const correctionSchema = new Schema<ExamCorrectionDoc>(
+  {
+    ...ids,
+    examId: { type: String, required: true, immutable: true },
+    locationId: { type: String, required: true, immutable: true },
+    academicSessionId: { type: String, required: true, immutable: true },
+    sheetId: { type: String, required: true, immutable: true },
+    sectionOfferingId: { type: String, required: true, immutable: true },
+    studentId: { type: String, required: true, immutable: true },
+    partKey: { type: String, required: true, immutable: true },
+    before: { type: Schema.Types.Mixed, required: true, immutable: true },
+    beforeVersion: { type: Number, required: true, immutable: true },
+    after: { type: Schema.Types.Mixed, required: true, immutable: true },
+    reason: { type: String, required: true, maxlength: 500, immutable: true },
+    status: { type: String, enum: EXAM_DECISION_STATUSES, default: 'PENDING' },
+    impact: { type: Schema.Types.Mixed, required: true },
+    requestedBy: { type: String, required: true, immutable: true },
+    decidedBy: { type: String, default: null },
+    decidedAt: { type: Date, default: null },
+    note: { type: String, default: null, maxlength: 300 },
+    queryId: { type: String, default: null },
+    runId: { type: String, default: null },
+    ...auditFields,
+  },
+  { ...baseSchemaOptions('exam_corrections'), minimize: false },
+);
+correctionSchema.index({ tenantId: 1, locationId: 1, academicSessionId: 1, status: 1 });
+correctionSchema.index({ tenantId: 1, examId: 1, studentId: 1 });
+correctionSchema.plugin(tenantScopePlugin);
+export const ExamCorrection = model<ExamCorrectionDoc>('ExamCorrection', correctionSchema);
+
+/** A parent's question about a released result. The message is the parent's own words (personal). */
+export interface ExamQueryDoc extends Scoped {
+  examId: string;
+  locationId: string;
+  academicSessionId: string;
+  studentId: string;
+  sectionOfferingId: string;
+  reportCardId: string;
+  askedByUserId: string;
+  subjectId: string | null;
+  category: ExamQueryCategory;
+  message: string;
+  status: ExamQueryStatus;
+  decision: ExamQueryDecision | null;
+  answer: string | null;
+  decidedBy: string | null;
+  decidedAt: Date | null;
+  correctionId: string | null;
+}
+
+const querySchema = new Schema<ExamQueryDoc>(
+  {
+    ...ids,
+    examId: { type: String, required: true, immutable: true },
+    locationId: { type: String, required: true, immutable: true },
+    academicSessionId: { type: String, required: true, immutable: true },
+    studentId: { type: String, required: true, immutable: true },
+    sectionOfferingId: { type: String, required: true, immutable: true },
+    reportCardId: { type: String, required: true, immutable: true },
+    askedByUserId: { type: String, required: true, immutable: true },
+    subjectId: { type: String, default: null, immutable: true },
+    category: { type: String, enum: EXAM_QUERY_CATEGORIES, required: true, immutable: true },
+    message: { type: String, required: true, maxlength: 1000, immutable: true },
+    status: { type: String, enum: EXAM_QUERY_STATUSES, default: 'OPEN' },
+    decision: { type: String, enum: [...EXAM_QUERY_DECISIONS, null], default: null },
+    answer: { type: String, default: null, maxlength: 1000 },
+    decidedBy: { type: String, default: null },
+    decidedAt: { type: Date, default: null },
+    correctionId: { type: String, default: null },
+    ...auditFields,
+  },
+  baseSchemaOptions('exam_queries'),
+);
+querySchema.index({ tenantId: 1, locationId: 1, academicSessionId: 1, status: 1 });
+querySchema.index({ tenantId: 1, studentId: 1 });
+querySchema.plugin(tenantScopePlugin);
+export const ExamQuery = model<ExamQueryDoc>('ExamQuery', querySchema);
+
 /** Every model of the module, for the seed wipe and the data-classification test. */
-export const EXAM_MODELS = { ExamRules, ExamLayout, Exam, ExamSitting, ExamDateSheetVersion, ExamCandidate, ExamSeat, ExamDuty, ExamGrant, ExamPresence, ExamIncident, ExamMarkSheet, ExamMark, ExamMarkHistory, ExamSheetSnapshot };
+export const EXAM_MODELS = {
+  ExamRules,
+  ExamLayout,
+  Exam,
+  ExamSitting,
+  ExamDateSheetVersion,
+  ExamCandidate,
+  ExamSeat,
+  ExamDuty,
+  ExamGrant,
+  ExamPresence,
+  ExamIncident,
+  ExamMarkSheet,
+  ExamMark,
+  ExamMarkHistory,
+  ExamSheetSnapshot,
+  ExamResultRun,
+  ExamResult,
+  ExamGrace,
+  ExamReportCard,
+  ExamRelease,
+  ExamHold,
+  ExamCorrection,
+  ExamQuery,
+};

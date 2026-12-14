@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  EXAM_MARKS_STATUSES,
   EXAM_SHEET_STATE_LABELS,
   type ExamMarkSheetDTO,
   type ExamPresenceStatus,
@@ -74,7 +75,7 @@ export async function loadSheet(ctx: ServiceContext, sheetId: string): Promise<{
 
 /** Why the caller cannot type in this sheet right now, in words; null when they can. */
 export function whyLocked(caller: Caller, exam: ExamDoc, sheet: ExamMarkSheetDoc, assignedName: string | null): string | null {
-  if (exam.status !== 'OPEN') return exam.status === 'CANCELLED' ? 'This exam was cancelled.' : 'Marks entry is not open for this exam.';
+  if (!EXAM_MARKS_STATUSES.includes(exam.status)) return exam.status === 'CANCELLED' ? 'This exam was cancelled.' : 'Marks entry is not open for this exam.';
   if (sheet.status === 'APPROVED') return 'Approved. A change now needs a correction.';
   if (sheet.status === 'SUBMITTED') return 'Submitted. It is waiting for review.';
   if (!mayEnter(caller, sheet)) return sheet.assignedEmployeeId ? `Only ${assignedName ?? 'the teacher of this sheet'} can enter marks on this sheet.` : 'No teacher is given this sheet yet. The exam office can hand it to someone.';

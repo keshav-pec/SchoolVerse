@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { CircleCheck, Lock, LockOpen, TriangleAlert } from 'lucide-react';
-import type { OpeningPreviewDTO } from '@shared';
+import { Lock, LockOpen } from 'lucide-react';
+import type { CloseReadinessDTO, OpeningPreviewDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { InfoTip } from '@/components/ui/tooltip';
 import { Can } from '@/components/sv/can';
 import { CsvFileField } from '@/components/sv/csv-import';
+import { DoneFold } from '@/components/sv/done-fold';
 import { ErrorState } from '@/components/sv/error-state';
 import { HelpHeading, TabIntro } from '@/components/sv/help';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
@@ -89,6 +90,21 @@ function OpeningBalances() {
   );
 }
 
+function CheckRow({ c }: { c: CloseReadinessDTO['checks'][number] }) {
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+      <Badge tone={c.count === 0 ? 'success' : LEVEL[c.level]!.tone}>{c.count === 0 ? 'Done' : LEVEL[c.level]!.label}</Badge>
+      <b>{c.title}</b>
+      <span className="min-w-0 flex-1 text-muted">{c.sentence}</span>
+      {c.count > 0 && c.fix && (
+        <Button asChild size="sm" variant="outline">
+          <Link to={c.fix.path}>Fix</Link>
+        </Button>
+      )}
+    </li>
+  );
+}
+
 /** Close tab (FUX-13): pick a month; the readiness card lists each item with its level and a Fix button. Closing needs a second person. */
 export function CloseTab() {
   const { year } = useFinanceYear();
@@ -118,7 +134,7 @@ export function CloseTab() {
         <Card aria-label="Close readiness">
           <CardHeader>
             <CardTitle className="flex flex-wrap items-center gap-2">
-              {d.blockers ? <TriangleAlert className="size-5 text-warning" aria-hidden="true" /> : <CircleCheck className="size-5 text-success" aria-hidden="true" />} Close readiness <FinanceStatusPill status={d.state} />
+              Close readiness <FinanceStatusPill status={d.state} />
             </CardTitle>
           </CardHeader>
           <p className="mb-3 text-[15px] font-semibold" data-testid="close-headline">
@@ -130,20 +146,20 @@ export function CloseTab() {
               {d.closedAt ? ` on ${formatDateTime(d.closedAt)}` : ''}.
             </p>
           )}
-          <ul className="divide-y divide-line" aria-label="Close checks">
-            {d.checks.map((c) => (
-              <li key={c.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
-                <Badge tone={c.count === 0 ? 'success' : LEVEL[c.level]!.tone}>{c.count === 0 ? 'Done' : LEVEL[c.level]!.label}</Badge>
-                <b>{c.title}</b>
-                <span className="min-w-0 flex-1 text-muted">{c.sentence}</span>
-                {c.count > 0 && c.fix && (
-                  <Button asChild size="sm" variant="outline">
-                    <Link to={c.fix.path}>Fix</Link>
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
+          {d.checks.some((c) => c.count > 0) && (
+            <ul className="divide-y divide-line" aria-label="Close checks">
+              {d.checks.filter((c) => c.count > 0).map((c) => (
+                <CheckRow key={c.key} c={c} />
+              ))}
+            </ul>
+          )}
+          <DoneFold count={d.checks.filter((c) => c.count === 0).length}>
+            <ul className="divide-y divide-line" aria-label="Checks done">
+              {d.checks.filter((c) => c.count === 0).map((c) => (
+                <CheckRow key={c.key} c={c} />
+              ))}
+            </ul>
+          </DoneFold>
           <Can permission="finance:period:close">
             <div className="mt-4 space-y-3 border-t border-line pt-3">
               {d.state === 'OPEN' && (

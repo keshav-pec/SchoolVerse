@@ -41,7 +41,8 @@ export interface ExamPlan {
   subjectNames: Map<string, string>;
 }
 
-export async function examPlan(ctx: ServiceContext, exam: Pick<ExamDoc, 'rulesId' | 'classOfferingIds' | 'subjectIds'>): Promise<ExamPlan> {
+/** A supplementary exam covers only the sections its chosen students are in: no empty lists to confirm, no empty sheets. */
+export async function examPlan(ctx: ServiceContext, exam: Pick<ExamDoc, 'rulesId' | 'classOfferingIds' | 'subjectIds'> & Partial<Pick<ExamDoc, 'supplementaryStudents'>>): Promise<ExamPlan> {
   const rules = await ExamRules.findOne({ _id: exam.rulesId, tenantId: ctx.tenantId }).lean<ExamRulesDoc>();
   if (!rules) throw AppError.notFound('The Exam Rules of this exam were not found.');
   const [facts, offerings, sections] = await Promise.all([
@@ -65,7 +66,7 @@ export async function examPlan(ctx: ServiceContext, exam: Pick<ExamDoc, 'rulesId
     classCodes: new Map([...facts].map(([id, f]) => [id, f.code])),
     classOrder: new Map([...facts].map(([id, f]) => [id, f.sequence])),
     classes,
-    sections,
+    sections: exam.supplementaryStudents?.length ? sections.filter((s) => exam.supplementaryStudents!.some((x) => x.sectionOfferingId === s.sectionOfferingId)) : sections,
     subjectNames: names,
   };
 }
@@ -91,7 +92,7 @@ export interface LiveRow {
  * Who is in a section for the exam, worked out live: everyone placed there on the first or the last day of the exam (a student who joins
  * or leaves during the exam is flagged). Subjects come from the student's own choices: a subject they do not study is NA, never 0.
  */
-export async function liveList(ctx: ServiceContext, exam: Pick<ExamDoc, 'startDate' | 'endDate'>, plan: ExamPlan, section: SectionFact): Promise<LiveRow[]> {
+export async function liveList(ctx: ServiceContext, exam: Pick<ExamDoc, 'startDate' | 'endDate'> & Partial<Pick<ExamDoc, 'supplementaryStudents'>>, plan: ExamPlan, section: SectionFact): Promise<LiveRow[]> {
   const [first, last] = await Promise.all([studentService.listStudentsForSection(ctx, section.sectionOfferingId, exam.startDate), studentService.listStudentsForSection(ctx, section.sectionOfferingId, exam.endDate)]);
   const atStart = new Set(first.map((r) => r.studentId));
   const atEnd = new Set(last.map((r) => r.studentId));
@@ -99,14 +100,16 @@ export async function liveList(ctx: ServiceContext, exam: Pick<ExamDoc, 'startDa
   const ids = [...byId.keys()];
   const [startChoices, endChoices] = await Promise.all([studentService.listSubjectChoices(ctx, ids, exam.startDate), studentService.listSubjectChoices(ctx, ids, exam.endDate)]);
   const subjects = plan.classes.get(section.classOfferingId)?.subjects ?? [];
-  return [...byId.values()].map((r) => ({
+  // A supplementary exam is only for the students and subjects chosen when it was made.
+  const only = exam.supplementaryStudents?.length ? new Map(exam.supplementaryStudents.map((s) => [s.studentId, new Set(s.subjectIds)])) : null;
+  return [...byId.values()].filter((r) => !only || only.has(r.studentId)).map((r) => ({
     studentId: r.studentId,
     fullName: r.fullName,
     rollNumber: r.rollNumber,
     admissionNumber: r.admissionNumber,
     joinedDuring: !atStart.has(r.studentId) && atEnd.has(r.studentId),
     leftDuring: atStart.has(r.studentId) && !atEnd.has(r.studentId),
-    subjects: subjects.map((s) => ({ subjectId: s.subjectId, subjectOfferingId: s.subjectOfferingId, taking: Boolean(startChoices.get(r.studentId)?.has(s.subjectOfferingId) || endChoices.get(r.studentId)?.has(s.subjectOfferingId)) })),
+    subjects: subjects.map((s) => ({ subjectId: s.subjectId, subjectOfferingId: s.subjectOfferingId, taking: Boolean(startChoices.get(r.studentId)?.has(s.subjectOfferingId) || endChoices.get(r.studentId)?.has(s.subjectOfferingId)) && (!only || only.get(r.studentId)!.has(s.subjectId)) })),
   }));
 }
 

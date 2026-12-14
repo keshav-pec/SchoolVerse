@@ -8,6 +8,7 @@ import { TextareaField } from '@/components/ui/field';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Can } from '@/components/sv/can';
 import { ConfirmDialog } from '@/components/sv/confirm-dialog';
+import { DoneFold } from '@/components/sv/done-fold';
 import { ErrorState } from '@/components/sv/error-state';
 import { HelpHeading, TabIntro } from '@/components/sv/help';
 import { api } from '@/lib/api';
@@ -52,6 +53,18 @@ function MovementHistory({ studentId }: { studentId: string }) {
 
 // ───────────────────────────────────────────────────────────── withdrawal
 
+function ExitCheck({ c }: { c: WithdrawalDTO['checklist'][number] }) {
+  return (
+    <li className="flex items-start gap-2 text-sm">
+      {c.done ? <CircleCheck className="mt-0.5 size-4 text-success" aria-label="Done" /> : <CircleDashed className="mt-0.5 size-4 text-warning" aria-label="Pending" />}
+      <span>
+        <span className="font-semibold">{c.label}</span>
+        {c.detail && <span className="text-muted"> · {c.detail}</span>}
+      </span>
+    </li>
+  );
+}
+
 function WithdrawalPanel({ student, withdrawal, onDialog, readOnly }: { student: StudentAdminProfileDTO; withdrawal: WithdrawalDTO; onDialog: (d: Dialog) => void; readOnly: boolean }) {
   const inProgress = student.status === 'WITHDRAWAL_INITIATED';
   return (
@@ -72,17 +85,24 @@ function WithdrawalPanel({ student, withdrawal, onDialog, readOnly }: { student:
       </dl>
       {inProgress && (
         <>
-          <ul className="space-y-1.5" aria-label="Before the student leaves">
-            {withdrawal.checklist.map((c) => (
-              <li key={c.key} className="flex items-start gap-2 text-sm">
-                {c.done ? <CircleCheck className="mt-0.5 size-4 text-success" aria-label="Done" /> : <CircleDashed className="mt-0.5 size-4 text-warning" aria-label="Pending" />}
-                <span>
-                  <span className="font-semibold">{c.label}</span>
-                  {c.detail && <span className="text-muted"> · {c.detail}</span>}
-                </span>
-              </li>
-            ))}
-          </ul>
+          {withdrawal.checklist.some((c) => !c.done) && (
+            <ul className="space-y-1.5" aria-label="Before the student leaves">
+              {withdrawal.checklist
+                .filter((c) => !c.done)
+                .map((c) => (
+                  <ExitCheck key={c.key} c={c} />
+                ))}
+            </ul>
+          )}
+          <DoneFold count={withdrawal.checklist.filter((c) => c.done).length} className="mt-0">
+            <ul className="space-y-1.5" aria-label="Done before leaving">
+              {withdrawal.checklist
+                .filter((c) => c.done)
+                .map((c) => (
+                  <ExitCheck key={c.key} c={c} />
+                ))}
+            </ul>
+          </DoneFold>
           {!readOnly && (
             <Can permission="student:lifecycle">
               <div className="flex flex-wrap items-center gap-2">

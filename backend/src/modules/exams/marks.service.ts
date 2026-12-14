@@ -1,4 +1,5 @@
 import type { ClientSession } from 'mongoose';
+import { EXAM_MARKS_STATUSES } from '@shared';
 import type {
   AssignExamSheetData,
   ExamCellConflictDTO,
@@ -75,7 +76,7 @@ export async function openMarks(ctx: ServiceContext, examId: string, data: OpenM
 /** After an accepted list change on an open exam: a section or subject that now has students gets its sheet. */
 export async function addMissingSheets(ctx: ServiceContext, examId: string): Promise<void> {
   const exam = await loadExam(ctx, examId);
-  if (exam.status !== 'OPEN') return;
+  if (!EXAM_MARKS_STATUSES.includes(exam.status)) return;
   await withTransaction(async (db) => {
     const added = await syncSheets(ctx, exam, db);
     if (added) await recordExamAudit(ctx, db, { entityType: 'exam', entityId: exam._id, action: 'exam.mark_sheets_added', locationId: exam.locationId, metadata: { sheets: added } });
@@ -118,7 +119,7 @@ export async function cellHistory(ctx: ServiceContext, sheetId: string, studentI
 async function editableSheet(ctx: ServiceContext, sheetId: string) {
   const { sheet, exam, caller } = await loadSheet(ctx, sheetId);
   if (!mayEnter(caller, sheet)) throw new AppError('FORBIDDEN', 'Only the teacher this sheet is given to can change its marks.', { required: ['exam:marks:enter'] });
-  if (exam.status !== 'OPEN') throw new AppError('EXAM_MARKS_NOT_OPEN');
+  if (!EXAM_MARKS_STATUSES.includes(exam.status)) throw new AppError('EXAM_MARKS_NOT_OPEN');
   const locked = whyLocked(caller, exam, sheet, null);
   if (locked) throw new AppError('EXAM_SHEET_LOCKED', locked);
   const { f, shape } = await shapeFor(ctx, exam, sheet);
@@ -429,7 +430,7 @@ export async function submitSheet(ctx: ServiceContext, sheetId: string, data: Su
     if (sheet.submitKey === key) return receipt(ctx, sheet, true, caller);
     throw new AppError('EXAM_SHEET_SUBMITTED', sheet.status === 'APPROVED' ? 'This marks sheet is already approved.' : undefined, { receipt: await receipt(ctx, sheet, true, caller) });
   }
-  if (exam.status !== 'OPEN') throw new AppError('EXAM_MARKS_NOT_OPEN');
+  if (!EXAM_MARKS_STATUSES.includes(exam.status)) throw new AppError('EXAM_MARKS_NOT_OPEN');
   const { shape } = await shapeFor(ctx, exam, sheet);
   if (data.rowsHash !== shape.rowsHash) throw new AppError('EXAM_LIST_CHANGED', 'The student list of this sheet changed. We loaded the latest list: check the new rows, then submit.', { rowsHash: shape.rowsHash });
   if (data.revision !== sheet.revision) throw new AppError('STALE_VERSION', 'There are saved changes you have not seen yet. We loaded the latest marks: check them, then submit.', { revision: sheet.revision });
@@ -562,7 +563,7 @@ export async function assignSheet(ctx: ServiceContext, sheetId: string, data: As
     throw AppError.notFound('Marks sheet not found.');
   });
   if (sheet.status === 'APPROVED') throw new AppError('EXAM_SHEET_LOCKED', 'Approved. A change now needs a correction.');
-  if (exam.status !== 'OPEN') throw new AppError('EXAM_MARKS_NOT_OPEN');
+  if (!EXAM_MARKS_STATUSES.includes(exam.status)) throw new AppError('EXAM_MARKS_NOT_OPEN');
   const summaryNow = async () => (await summaries(ctx, [(await ExamMarkSheet.findOne({ _id: sheetId, tenantId: ctx.tenantId }).lean<ExamMarkSheetDoc>())!]))[0]!.summary;
   if (sheet.assignedEmployeeId === data.employeeId) return summaryNow();
   const summary = await employeeService.assertEmployeeUsable(ctx, data.employeeId, { purpose: 'NEW_ASSIGNMENT' });

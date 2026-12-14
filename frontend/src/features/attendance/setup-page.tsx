@@ -10,11 +10,13 @@ import {
   WEEKDAY_LABELS,
   WEEKDAYS,
   attendanceSettingsSchema,
+  type AttendanceReadinessDTO,
   type AttendanceRulesDTO,
   type AttendanceSettings,
   type AttendanceStatus,
   type Weekday,
 } from '@shared';
+import { ChecklistHeading, DoneFold } from '@/components/sv/done-fold';
 import { ErrorState } from '@/components/sv/error-state';
 import { HelpHeading, TabIntro } from '@/components/sv/help';
 import { Modal } from '@/components/sv/modal';
@@ -61,37 +63,57 @@ function ReadinessCard({ locationId, sessionId }: { locationId: string; sessionI
   if (q.isLoading) return <Skeleton className="h-28 rounded-card" />;
   if (!q.data) return null;
   const todo = q.data.items.filter((i) => !i.ok);
+  const blockers = todo.filter((i) => i.severity === 'BLOCKER').length;
   return (
     <Card aria-label="Before you start">
-      <HelpHeading
-        title={q.data.ready ? 'Ready for attendance' : `Attendance needs ${todo.filter((i) => i.severity === 'BLOCKER').length} more step${todo.filter((i) => i.severity === 'BLOCKER').length === 1 ? '' : 's'}`}
+      <ChecklistHeading
+        title="Before you start"
         help={<p>What must be in place before teachers can take attendance. Warnings don’t stop anything; they just need a look.</p>}
         helpLabel="About readiness"
+        left={blockers}
+        toCheck={todo.length - blockers}
       />
-      <ul className="mt-2 space-y-2">
-        {q.data.items.map((i) => (
-          <li key={i.key} className="flex flex-col gap-1.5 rounded-xl bg-canvas px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
-            <span className="flex items-start gap-2 text-sm">
-              {i.ok ? (
-                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-label="Done" />
-              ) : i.severity === 'BLOCKER' ? (
-                <CircleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-label="Needed" />
-              ) : (
-                <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-label="Check" />
-              )}
-              <span>
-                <b className="font-semibold">{i.title}:</b> {i.message}
-              </span>
-            </span>
-            {i.fix && (
-              <Button asChild size="sm" variant="outline">
-                <Link to={i.fix.href}>{i.fix.label}</Link>
-              </Button>
-            )}
-          </li>
-        ))}
-      </ul>
+      {todo.length > 0 && (
+        <ul className="mt-2 space-y-2">
+          {todo.map((i) => (
+            <ReadinessRow key={i.key} i={i} />
+          ))}
+        </ul>
+      )}
+      <DoneFold count={q.data.items.length - todo.length}>
+        <ul className="space-y-2">
+          {q.data.items
+            .filter((i) => i.ok)
+            .map((i) => (
+              <ReadinessRow key={i.key} i={i} />
+            ))}
+        </ul>
+      </DoneFold>
     </Card>
+  );
+}
+
+function ReadinessRow({ i }: { i: AttendanceReadinessDTO['items'][number] }) {
+  return (
+    <li className="flex flex-col gap-1.5 rounded-xl bg-canvas px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+      <span className="flex items-start gap-2 text-sm">
+        {i.ok ? (
+          <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-label="Done" />
+        ) : i.severity === 'BLOCKER' ? (
+          <CircleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-label="Needed" />
+        ) : (
+          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-label="Check" />
+        )}
+        <span>
+          <b className="font-semibold">{i.title}:</b> {i.message}
+        </span>
+      </span>
+      {i.fix && !i.ok && (
+        <Button asChild size="sm" variant="outline">
+          <Link to={i.fix.href}>{i.fix.label}</Link>
+        </Button>
+      )}
+    </li>
   );
 }
 

@@ -4,6 +4,8 @@ import {
   EXAM_BUNDLES,
   EXAM_INCIDENT_KINDS,
   EXAM_PRESENCE_STATUSES,
+  EXAM_QUERY_CATEGORIES,
+  EXAM_REPORT_TYPES,
   EXAM_LAYOUT_BLOCKS,
   EXAM_LAYOUT_STARTERS,
   EXAM_PART_KINDS,
@@ -329,3 +331,95 @@ export const createExamIncidentSchema = z
   .object({ roomId: uuidSchema.nullable().optional(), studentId: uuidSchema.nullable().optional(), kind: z.enum(EXAM_INCIDENT_KINDS, { message: 'Choose what happened.' }), note: requiredText('Note', 500) })
   .strict();
 export type CreateExamIncidentData = z.output<typeof createExamIncidentSchema>;
+
+// ═════════════════════════════════════════════════════════════ Part 5 — results, report cards, release, corrections and parents
+
+const sectionIds = z.array(uuidSchema).min(1, { message: 'Choose at least one section.' }).max(100);
+
+/** Work out the results of these sections from approved sheets. */
+export const calculateResultsSchema = z.object({ sectionIds }).strict();
+export type CalculateResultsData = z.output<typeof calculateResultsSchema>;
+
+export const resultsSectionQuerySchema = z.object({ sectionId: uuidSchema });
+export const examExplainQuerySchema = z.object({ subjectId: uuidSchema });
+
+
+/** Grace marks for one student and subject: added to the subject total, never to the raw marks. */
+export const proposeGraceSchema = z.object({ studentId: uuidSchema, subjectId: uuidSchema, amount: amount('Grace marks', 0.01, 100), reason: requiredText('Reason', 300) }).strict();
+export type ProposeGraceData = z.output<typeof proposeGraceSchema>;
+
+export const examDecideSchema = z.object({ note: z.string().trim().max(300, { message: 'Use at most 300 characters.' }).nullable().optional() }).strict();
+export type ExamDecideData = z.output<typeof examDecideSchema>;
+export const examRejectSchema = z.object({ note: requiredText('Reason', 300) }).strict();
+export type ExamRejectData = z.output<typeof examRejectSchema>;
+
+/** Build report cards for some students of an approved run (default: everyone, e.g. Try Again for the ones that failed). */
+export const buildReportCardsSchema = z.object({ studentIds: z.array(uuidSchema).min(1).max(500).optional() }).strict();
+export type BuildReportCardsData = z.output<typeof buildReportCardsSchema>;
+
+/** Who to release: whole sections, or chosen students. */
+export const releaseScopeSchema = z
+  .object({ sectionIds: z.array(uuidSchema).max(100).optional(), studentIds: z.array(uuidSchema).max(1000).optional() })
+  .strict()
+  .refine((b) => (b.sectionIds?.length ?? 0) + (b.studentIds?.length ?? 0) > 0, { message: 'Choose sections or students to release.', path: ['sectionIds'] });
+export type ReleaseScopeData = z.output<typeof releaseScopeSchema>;
+
+export const holdStudentSchema = z.object({ studentId: uuidSchema, reason: requiredText('Reason', 300) }).strict();
+export type HoldStudentData = z.output<typeof holdStudentSchema>;
+
+/** A change to an approved (or released) mark: the new value is typed like a marks sheet cell. */
+export const requestCorrectionSchema = z
+  .object({
+    sheetId: uuidSchema,
+    studentId: uuidSchema,
+    partKey,
+    value: z.string().max(2000),
+    /** Why Exempt, when the new value is EX. */
+    cellReason: z.string().trim().max(300).nullable().optional(),
+    reason: requiredText('Reason', 500),
+    queryId: uuidSchema.nullable().optional(),
+  })
+  .strict();
+export type RequestCorrectionData = z.output<typeof requestCorrectionSchema>;
+
+export const correctionListQuerySchema = z.object({ locationId: uuidSchema, academicSessionId: uuidSchema, examId: uuidSchema.optional(), status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'ALL']).default('PENDING') });
+export type CorrectionListQuery = z.output<typeof correctionListQuerySchema>;
+
+/** A second attempt for chosen students and subjects of a released exam. */
+export const createSupplementarySchema = z
+  .object({
+    name: z.string().trim().min(1).max(80).optional(),
+    students: z.array(z.object({ studentId: uuidSchema, subjectIds: z.array(uuidSchema).min(1).max(30) }).strict()).min(1, { message: 'Choose at least one student.' }).max(500),
+    startDate: requiredDateSchema,
+    endDate: requiredDateSchema,
+    marksDueDate: requiredDateSchema,
+    instructions: z.string().trim().max(1000).optional(),
+  })
+  .strict();
+export type CreateSupplementaryData = z.output<typeof createSupplementarySchema>;
+
+/** A parent asks the school to check a released result. */
+export const createExamQuerySchema = z
+  .object({ reportCardId: uuidSchema, subjectId: uuidSchema.nullable().optional(), category: z.enum(EXAM_QUERY_CATEGORIES, { message: 'Choose what looks wrong.' }), message: requiredText('Message', 1000) })
+  .strict();
+export type CreateExamQueryData = z.output<typeof createExamQuerySchema>;
+
+export const examQueryListQuerySchema = z.object({ locationId: uuidSchema, academicSessionId: uuidSchema, status: z.enum(['OPEN', 'UNDER_REVIEW', 'DECIDED', 'CLOSED', 'ACTIVE', 'ALL']).default('ACTIVE') });
+export type ExamQueryListQuery = z.output<typeof examQueryListQuerySchema>;
+
+/** No Change (the answer goes to the parent) or Raise Correction (a correction for someone else to approve). */
+export const decideExamQuerySchema = z.discriminatedUnion('decision', [
+  z.object({ decision: z.literal('NO_CHANGE'), answer: requiredText('Answer', 1000) }).strict(),
+  z.object({ decision: z.literal('CORRECTION'), answer: z.string().trim().max(1000).optional(), correction: requestCorrectionSchema.omit({ queryId: true }) }).strict(),
+]);
+export type DecideExamQueryData = z.output<typeof decideExamQuerySchema>;
+
+export const examReportParamsSchema = z.object({ type: z.enum(EXAM_REPORT_TYPES) });
+export const examReportQuerySchema = z.object({
+  locationId: uuidSchema,
+  academicSessionId: uuidSchema,
+  examId: uuidSchema.optional(),
+  sectionId: uuidSchema.optional(),
+  format: z.enum(['json', 'csv']).default('json'),
+});
+export type ExamReportQuery = z.output<typeof examReportQuerySchema>;

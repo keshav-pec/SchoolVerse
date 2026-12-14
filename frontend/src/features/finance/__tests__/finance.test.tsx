@@ -180,11 +180,14 @@ describe('finance settings (FIN-01 to 07, TAX-01 to 03, FUX-01)', () => {
     renderFinance('/finance/settings', { [`GET ${F}/readiness`]: { data: readiness(items) } });
     expect(await screen.findByTestId('readiness-headline')).toHaveTextContent('2 of 4 ready. Next: add a bank account.');
     const list = screen.getByRole('list', { name: 'Setup checklist' });
-    const rows = within(list).getAllByRole('listitem');
-    expect(rows).toHaveLength(4);
+    // only what needs attention shows; the rest folds away behind "Show what is done"
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
     expect(within(list).getAllByRole('link', { name: /^Fix:/ })).toHaveLength(2);
-    expect(within(rows[0]!).queryByRole('link')).toBeNull();
     expect(within(list).getByRole('link', { name: 'Fix: Bank account' })).toHaveAttribute('href', '/finance/settings?tab=bank');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Show what is done (2)' }));
+    const done = screen.getByRole('list', { name: 'Setup steps done' });
+    expect(within(done).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(done).queryByRole('link')).toBeNull();
     // the intro says what is required and what can be skipped
     expect(screen.getByLabelText('About Setup Checklist')).toHaveTextContent(/GST is optional/i);
   });

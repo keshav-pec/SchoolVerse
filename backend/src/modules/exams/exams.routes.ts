@@ -41,6 +41,7 @@ import * as exams from './exam.service';
 import * as tickets from './hallticket.service';
 import * as layouts from './layout.service';
 import { registerMarkRoutes } from './marks.routes';
+import { registerResultRoutes } from './results.routes';
 import * as readiness from './readiness.service';
 import * as rules from './rules.service';
 import * as seating from './seating.service';
@@ -92,6 +93,10 @@ examRouter.put('/exams/access/:userId', requirePermission('user:manage'), valida
 // ───────────────────────────────────────────────────────────── marks entry, review and exam-day registers (Part 3)
 
 registerMarkRoutes(examRouter);
+
+// ───────────────────────────────────────────────────────────── results, report cards, release, corrections and parents (Part 5)
+
+registerResultRoutes(examRouter);
 
 // ───────────────────────────────────────────────────────────── readiness
 

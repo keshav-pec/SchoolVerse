@@ -7,7 +7,7 @@ import {
   seededSchool, setupSchool, auditFor, expectError, today, type Agent,
 } from './helpers';
 import { Location } from '../src/modules/locations/location.model';
-import type { AttendanceAttentionDTO, ExamDTO, ExamReadinessDTO, ExpectedRegistersDTO, FinanceAttentionDTO, FinanceReadinessDTO, MasterLocationDTO, SetupStatusDTO, SpaceAttentionDTO, StudentAttentionDTO, TrialBalanceDTO } from '@shared';
+import type { AttendanceAttentionDTO, ExamDTO, ExamReadinessDTO, ExamResultsReadinessDTO, ExpectedRegistersDTO, FinanceAttentionDTO, FinanceReadinessDTO, MasterLocationDTO, SetupStatusDTO, SpaceAttentionDTO, StudentAttentionDTO, TrialBalanceDTO } from '@shared';
 import { School } from '../src/modules/school/school.model';
 import { masterService } from '../src/modules/master/master.service';
 import { listLocationDependencies, unregisterLocationDependency } from '../src/modules/dependencies/registry';
@@ -1038,12 +1038,15 @@ describe('the clean demo (npm run seed)', () => {
     expect(attendance.pulse).toMatchObject({ missing: 0, pending: 0, alerts: 0 });
     expect((await read<ExpectedRegistersDTO>(`/attendance/registers/expected?${scope}`)).rows.every((r) => r.state === 'SUBMITTED')).toBe(true);
 
-    // Exams at Mohali: rules in use and Unit Test 2 planned, with nothing left to fix on either readiness list.
+    // Exams at Mohali: rules in use, Unit Test 1 released with nothing waiting, Unit Test 2 planned with nothing left to fix.
     const examsReady = await read<ExamReadinessDTO>(`/exams/readiness?${scope}`);
     expect(examsReady.items.filter((i) => !i.ok).map((i) => i.message)).toEqual([]);
     const exams = await read<ExamDTO[]>(`/exams?${scope}`);
-    expect(exams.map((e) => `${e.name}: ${e.status}`)).toEqual(['Unit Test 2: PLANNED']);
-    const unitTest = await read<ExamReadinessDTO>(`/exams/${exams[0]!.examId}/readiness`);
+    expect(exams.map((e) => `${e.name}: ${e.status}`)).toEqual(['Unit Test 1: RELEASED', 'Unit Test 2: PLANNED']);
+    const results = await read<ExamResultsReadinessDTO>(`/exams/${exams[0]!.examId}/results/readiness`);
+    expect(results).toMatchObject({ step: 'DONE', rows: [], counts: { blocked: 0, held: 0 } });
+    expect(results.counts.released).toBe(results.counts.students);
+    const unitTest = await read<ExamReadinessDTO>(`/exams/${exams[1]!.examId}/readiness`);
     expect(unitTest.items.filter((i) => !i.ok).map((i) => i.message)).toEqual([]);
   }, 180_000);
 });
