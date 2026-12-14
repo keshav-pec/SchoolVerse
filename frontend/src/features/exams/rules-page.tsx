@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { TextField, TextareaField } from '@/components/ui/field';
+import { InfoTip } from '@/components/ui/tooltip';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ApiError } from '@/lib/api';
@@ -27,17 +28,17 @@ import { ProblemList, RulesStatusBadge, TickChips } from './bits';
 import { COPY } from './help-copy';
 import { LayoutTab } from './layout-tab';
 import { CombineTab, GradesTab, PassMarksTab, SpecialCasesTab, SubjectsTab, type EditorProps } from './rules-editor';
-import { TryIt } from './try-it';
 
 const TABS = [
-  { key: 'subjects', label: 'Subjects & Parts' },
-  { key: 'grades', label: 'Grades' },
-  { key: 'pass', label: 'Pass Marks' },
-  { key: 'combine', label: 'How Exams Add Up' },
-  { key: 'special', label: 'Special Cases' },
-  { key: 'layout', label: 'Report Card Layout' },
+  { key: 'subjects', label: 'Subjects & Marks' },
+  { key: 'grades', label: 'Grades & Pass Marks' },
+  { key: 'more', label: 'Other Settings' },
+  { key: 'layout', label: 'Report Card' },
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
+/** Links made before the tabs were merged still open the right one. */
+const OLD_TABS: Record<string, TabKey> = { pass: 'grades', combine: 'more', special: 'more' };
+const tabOf = (raw: string | null): TabKey => (raw && TABS.some((t) => t.key === raw) ? (raw as TabKey) : raw && OLD_TABS[raw] ? OLD_TABS[raw] : 'subjects');
 
 /** Only the rules' own fields go back to the server (the schema is strict). */
 export function contentOf(r: ExamRulesDTO): ExamRulesContent {
@@ -120,15 +121,58 @@ function StartRules({ overview }: { overview: ExamRulesOverviewDTO }) {
 
 // ───────────────────────────────────────────────────────────── the rules
 
-function StatusBanner({ shown, overview }: { shown: ExamRulesDTO; overview: ExamRulesOverviewDTO }) {
+/** One card that says where the rules are and what to do next, with the board check. */
+function StatusCard({ shown, overview, content, setContent, editable, canApprove, canSetup }: { shown: ExamRulesDTO; overview: ExamRulesOverviewDTO; content: ExamRulesContent; setContent: (c: ExamRulesContent) => void; editable: boolean; canApprove: boolean; canSetup: boolean }) {
   const active = overview.active;
+  const next =
+    shown.status === 'DRAFT'
+      ? editable
+        ? 'Go through the tabs below, fill in “Checked by”, then press Send For Approval.'
+        : 'These rules are still being prepared.'
+      : shown.status === 'PENDING_APPROVAL'
+        ? canApprove
+          ? 'Look through the tabs, then press Approve or Send Back at the bottom. The person who made the rules cannot approve them.'
+          : COPY.approverHelp
+        : shown.status === 'APPROVED'
+          ? canSetup
+            ? 'Approved. Press Put In Use when you are ready. Exams already planned keep the rules they started with.'
+            : 'Approved. The School Admin puts them in use.'
+          : `New exams use these rules${shown.activatedAt ? ` (in use since ${formatDateOnly(shown.activatedAt)})` : ''}.${canSetup ? ' To change them, press Change Rules: the ones in use stay until the new version is approved.' : ''}`;
   return (
-    <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="rules-status">
-      <RulesStatusBadge status={shown.status} version={shown.versionNumber || undefined} />
-      {shown.needsBoardCheck && <Badge tone="warning">{BOARD_CHECK_NOTE}</Badge>}
-      {shown.status !== 'ACTIVE' && active && <span className="text-muted">Version {active.versionNumber} stays in use until this one is put in use.</span>}
-      {shown.status === 'ACTIVE' && shown.activatedAt && <span className="text-muted">In use since {formatDateOnly(shown.activatedAt)}.</span>}
-    </div>
+    <Card aria-label="Where you are" className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="rules-status">
+        <RulesStatusBadge status={shown.status} version={shown.versionNumber || undefined} />
+        {shown.needsBoardCheck && <Badge tone="warning">{BOARD_CHECK_NOTE}</Badge>}
+      </div>
+      <p className="text-sm">
+        {next}
+        {shown.status !== 'ACTIVE' && active ? <span className="text-muted"> Version {active.versionNumber} stays in use until then.</span> : null}
+      </p>
+      {shown.sentBackNote && shown.status === 'DRAFT' && <p className="text-sm font-semibold text-warning">Sent back: “{shown.sentBackNote}”</p>}
+      {editable ? (
+        <div className="grid gap-3 border-t border-line pt-3 sm:grid-cols-2">
+          <TextField
+            label="Checked by"
+            value={content.checkedBy ?? ''}
+            maxLength={80}
+            placeholder="Anita Kapoor (Principal)"
+            onChange={(e) => setContent({ ...content, checkedBy: e.target.value })}
+            hint="Who checked these rules with your board."
+            labelAside={
+              <InfoTip label="About the board check">
+                <p>{COPY.boardCheck}</p>
+              </InfoTip>
+            }
+          />
+          <TextField label="Checked on" type="date" value={content.checkedOn ?? ''} onChange={(e) => setContent({ ...content, checkedOn: e.target.value || null })} hint="Optional." />
+        </div>
+      ) : content.checkedBy ? (
+        <p className="text-[13px] text-muted">
+          Checked with the board by {content.checkedBy}
+          {content.checkedOn ? ` on ${formatDateOnly(content.checkedOn)}` : ''}.
+        </p>
+      ) : null}
+    </Card>
   );
 }
 
@@ -166,7 +210,7 @@ function RulesView({ shown, overview }: { shown: ExamRulesDTO; overview: ExamRul
   const { can } = useAuth();
   const session = useSession();
   const [params, setParams] = useSearchParams();
-  const tab = (TABS.some((t) => t.key === params.get('tab')) ? params.get('tab') : 'subjects') as TabKey;
+  const tab = tabOf(params.get('tab'));
   const canSetup = can('exam:setup');
   const canApprove = canSetup || can('exam:result:approve');
   const editable = canSetup && shown.status === 'DRAFT';
@@ -232,38 +276,8 @@ function RulesView({ shown, overview }: { shown: ExamRulesDTO; overview: ExamRul
 
   return (
     <div className="space-y-4">
-      <StatusBanner shown={shown} overview={overview} />
-      {shown.sentBackNote && shown.status === 'DRAFT' && (
-        <Alert tone="warning" title="Sent back for changes">
-          {shown.sentBackNote}
-        </Alert>
-      )}
-      {shown.status === 'PENDING_APPROVAL' && (
-        <Alert tone="info" title="Waiting for approval">
-          {COPY.approverHelp}
-        </Alert>
-      )}
-      {shown.status === 'APPROVED' && (
-        <Alert tone="success" title={`Approved as version ${shown.versionNumber}`}>
-          Put it in use when you are ready. New exams then use it; exams already planned keep the version they started with.
-        </Alert>
-      )}
-      {error && (
-        <Alert tone="danger" title="That did not work">
-          {error}
-        </Alert>
-      )}
-
-      <Card aria-label="Board check">
-        <HelpHeading title="Checked with the board" help={<p>{COPY.boardCheck}</p>} helpLabel="About the board check" className="text-base font-bold" />
-        <div className="mt-2 grid gap-3 sm:grid-cols-2">
-          <TextField label="Checked by" value={content.checkedBy ?? ''} maxLength={80} disabled={!editable} placeholder="Anita Kapoor (Principal)" onChange={(e) => setContent({ ...content, checkedBy: e.target.value })} hint={content.checkedBy?.trim() ? undefined : 'Until this is filled, the rules say “Example: check with your board”.'} />
-          <TextField label="Checked on" type="date" value={content.checkedOn ?? ''} disabled={!editable} onChange={(e) => setContent({ ...content, checkedOn: e.target.value || null })} hint="Optional." />
-        </div>
-      </Card>
-
+      <StatusCard shown={shown} overview={overview} content={content} setContent={setContent} editable={editable} canApprove={canApprove} canSetup={canSetup} />
       {!dirty && <ProblemList problems={shown.problems} />}
-      {dirty && <p className="text-[13px] text-muted">You have changes that are not saved yet. Saving checks the rules again.</p>}
 
       {editable && missing.length > 0 && (
         <Card aria-label="Classes without rules" className="border-warning/30">
@@ -287,16 +301,12 @@ function RulesView({ shown, overview }: { shown: ExamRulesDTO; overview: ExamRul
         <TabsContent value="subjects">
           <SubjectsTab {...editorProps} onStarterForClasses={(ids) => setAddFor(ids)} />
         </TabsContent>
-        <TabsContent value="grades">
+        <TabsContent value="grades" className="space-y-4">
           <GradesTab {...editorProps} />
-        </TabsContent>
-        <TabsContent value="pass">
           <PassMarksTab {...editorProps} />
         </TabsContent>
-        <TabsContent value="combine">
+        <TabsContent value="more" className="space-y-4">
           <CombineTab {...editorProps} />
-        </TabsContent>
-        <TabsContent value="special">
           <SpecialCasesTab {...editorProps} />
         </TabsContent>
         <TabsContent value="layout">
@@ -304,46 +314,57 @@ function RulesView({ shown, overview }: { shown: ExamRulesDTO; overview: ExamRul
         </TabsContent>
       </Tabs>
 
-      {tab !== 'layout' && (
-        <>
-          <TryIt rulesId={shown.rulesId} content={content} names={names} dirty={dirty} onSaveFirst={async () => (await saveDraft(true)) !== null} />
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
-            {editable && (
-              <>
-                <Button variant="ghost" className="sm:mr-auto" onClick={() => setDiscard(true)}>
-                  <Trash2 aria-hidden="true" /> Discard Draft
-                </Button>
-                {!dirty && errors.length > 0 && <p className="text-sm text-danger">Fix the problems above before sending for approval.</p>}
-                <Button variant="outline" onClick={() => void saveDraft()} loading={busy === 'save'} loadingText="Saving…" disabled={!dirty}>
-                  <Save aria-hidden="true" /> Save Draft
-                </Button>
-                <Button onClick={() => void submit()} loading={busy === 'submit'} loadingText="Sending…" disabled={!dirty && errors.length > 0}>
-                  <Send aria-hidden="true" /> Send For Approval
-                </Button>
-              </>
+      {tab !== 'layout' && (editable || (shown.status === 'PENDING_APPROVAL' && canApprove) || (shown.status === 'APPROVED' && canSetup) || (shown.status === 'ACTIVE' && canSetup && !overview.working)) && (
+        <div className="sticky bottom-0 z-20 -mx-1 bg-canvas/95 px-1 pt-2 pb-1 backdrop-blur">
+          <Card className="space-y-2 p-3" aria-label="Actions">
+            {error && (
+              <Alert tone="danger" title="That did not work">
+                {error}
+              </Alert>
             )}
-            {shown.status === 'PENDING_APPROVAL' && canApprove && (
-              <>
-                <Button variant="outline" onClick={() => setSendBack(true)}>
-                  <Undo2 aria-hidden="true" /> Send Back
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+              {editable && (
+                <>
+                  <Button variant="ghost" className="sm:mr-auto" onClick={() => setDiscard(true)}>
+                    <Trash2 aria-hidden="true" /> Discard Draft
+                  </Button>
+                  {dirty ? <p className="text-[13px] text-muted">You have changes that are not saved yet.</p> : errors.length > 0 && <p className="text-sm text-danger">Fix the problems above before sending for approval.</p>}
+                  <Button variant="outline" onClick={() => void saveDraft()} loading={busy === 'save'} loadingText="Saving…" disabled={!dirty}>
+                    <Save aria-hidden="true" /> Save Draft
+                  </Button>
+                  <Button onClick={() => void submit()} loading={busy === 'submit'} loadingText="Sending…" disabled={!dirty && errors.length > 0}>
+                    <Send aria-hidden="true" /> Send For Approval
+                  </Button>
+                </>
+              )}
+              {shown.status === 'PENDING_APPROVAL' && canApprove && (
+                <>
+                  <Button variant="outline" onClick={() => setSendBack(true)}>
+                    <Undo2 aria-hidden="true" /> Send Back
+                  </Button>
+                  <Button onClick={() => void step('approve', () => examApi.approveRules(shown.rulesId, shown.revision), 'Rules approved.')} loading={busy === 'approve'} loadingText="Approving…">
+                    <CheckCircle2 aria-hidden="true" /> Approve
+                  </Button>
+                </>
+              )}
+              {shown.status === 'APPROVED' && canSetup && (
+                <Button onClick={() => void step('activate', () => examApi.activateRules(shown.rulesId, shown.revision), `Version ${shown.versionNumber} is now in use.`)} loading={busy === 'activate'} loadingText="Putting in use…">
+                  <Play aria-hidden="true" /> Put In Use
                 </Button>
-                <Button onClick={() => void step('approve', () => examApi.approveRules(shown.rulesId, shown.revision), 'Rules approved.')} loading={busy === 'approve'} loadingText="Approving…">
-                  <CheckCircle2 aria-hidden="true" /> Approve
+              )}
+              {shown.status === 'ACTIVE' && canSetup && !overview.working && (
+                <Button variant="outline" onClick={() => void step('change', () => examApi.createRules({ locationId: overview.locationId, academicSessionId: overview.academicSessionId, from: 'COPY', copyFromRulesId: shown.rulesId }), 'A new draft was made from the rules in use.')} loading={busy === 'change'} loadingText="Starting…">
+                  <Copy aria-hidden="true" /> Change Rules
                 </Button>
-              </>
-            )}
-            {shown.status === 'APPROVED' && canSetup && (
-              <Button onClick={() => void step('activate', () => examApi.activateRules(shown.rulesId, shown.revision), `Version ${shown.versionNumber} is now in use.`)} loading={busy === 'activate'} loadingText="Putting in use…">
-                <Play aria-hidden="true" /> Put In Use
-              </Button>
-            )}
-            {shown.status === 'ACTIVE' && canSetup && !overview.working && (
-              <Button variant="outline" onClick={() => void step('change', () => examApi.createRules({ locationId: overview.locationId, academicSessionId: overview.academicSessionId, from: 'COPY', copyFromRulesId: shown.rulesId }), 'A new draft was made from the rules in use.')} loading={busy === 'change'} loadingText="Starting…">
-                <Copy aria-hidden="true" /> Change Rules
-              </Button>
-            )}
-          </div>
-        </>
+              )}
+            </div>
+          </Card>
+        </div>
+      )}
+      {tab === 'layout' && error && (
+        <Alert tone="danger" title="That did not work">
+          {error}
+        </Alert>
       )}
 
       <Modal
@@ -429,7 +450,7 @@ function RulesBody() {
         </p>
       </div>
     );
-  // Keyed by version and state, not revision: a save keeps the screen (and Try It) as it is; the next state starts fresh.
+  // Keyed by version and state, not revision: a save keeps the screen as it is; the next state starts fresh.
   return <RulesView key={`${shown.rulesId}:${shown.status}`} shown={shown} overview={overview} />;
 }
 

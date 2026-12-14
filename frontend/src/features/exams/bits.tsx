@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { CheckCircle2, CircleAlert, TriangleAlert } from 'lucide-react';
 import { EXAM_RULES_STATUS_LABELS, EXAM_STATUS_LABELS, type ExamReadinessDTO, type ExamRuleProblemDTO, type ExamRulesStatus, type ExamStatus } from '@shared';
@@ -11,38 +11,63 @@ import { cn } from '@/lib/utils';
 import { EXAM_STATUS_TONES } from './help-copy';
 
 /** The readiness list: what is done, what is missing (red) and what to look at (amber), each with a Fix button. */
+function ReadinessItem({ i, onFix }: { i: ExamReadinessDTO['items'][number]; onFix?: (to: string) => boolean }) {
+  return (
+    <li className="flex flex-col gap-1.5 rounded-xl bg-canvas px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+      <span className="flex items-start gap-2 text-sm">
+        {i.ok ? (
+          <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-label="Done" />
+        ) : i.severity === 'BLOCKER' ? (
+          <CircleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-label="Needed" />
+        ) : (
+          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-label="Check" />
+        )}
+        <span>{i.message}</span>
+      </span>
+      {i.fix && !i.ok && (
+        <Button asChild size="sm" variant="outline">
+          <Link to={i.fix.to} onClick={(e) => onFix?.(i.fix!.to) && e.preventDefault()}>
+            {i.fix.label}
+          </Link>
+        </Button>
+      )}
+    </li>
+  );
+}
+
+/** What is still to do comes first; finished items fold away behind one small button. */
 export function ReadinessCard({ data, loading, title, help, onFix }: { data: ExamReadinessDTO | undefined; loading?: boolean; title: string; help: ReactNode; onFix?: (to: string) => boolean }) {
+  const [showDone, setShowDone] = useState(false);
   if (loading) return <Skeleton className="h-28 rounded-card" />;
   if (!data) return null;
   const blockers = data.items.filter((i) => !i.ok && i.severity === 'BLOCKER').length;
   const todo = data.items.filter((i) => !i.ok);
+  const done = data.items.filter((i) => i.ok);
   return (
     <Card aria-label={title}>
       <HelpHeading title={data.ready ? `${title}: all set` : `${title}: ${blockers} step${blockers === 1 ? '' : 's'} left`} help={help} helpLabel={`About ${title.toLowerCase()}`} />
       {todo.length === 0 && <p className="mt-1 text-sm text-muted">Everything needed is in place.</p>}
-      <ul className="mt-2 space-y-2">
-        {[...todo, ...data.items.filter((i) => i.ok)].map((i) => (
-          <li key={i.key} className="flex flex-col gap-1.5 rounded-xl bg-canvas px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
-            <span className="flex items-start gap-2 text-sm">
-              {i.ok ? (
-                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-label="Done" />
-              ) : i.severity === 'BLOCKER' ? (
-                <CircleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-label="Needed" />
-              ) : (
-                <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-label="Check" />
-              )}
-              <span>{i.message}</span>
-            </span>
-            {i.fix && (
-              <Button asChild size="sm" variant="outline">
-                <Link to={i.fix.to} onClick={(e) => onFix?.(i.fix!.to) && e.preventDefault()}>
-                  {i.fix.label}
-                </Link>
-              </Button>
-            )}
-          </li>
-        ))}
-      </ul>
+      {todo.length > 0 && (
+        <ul className="mt-2 space-y-2">
+          {todo.map((i) => (
+            <ReadinessItem key={i.key} i={i} onFix={onFix} />
+          ))}
+        </ul>
+      )}
+      {done.length > 0 && (
+        <>
+          <Button size="sm" variant="ghost" className="mt-2" aria-expanded={showDone} onClick={() => setShowDone((v) => !v)}>
+            <CheckCircle2 aria-hidden="true" className="text-success" /> {showDone ? 'Hide what is done' : `Show what is done (${done.length})`}
+          </Button>
+          {showDone && (
+            <ul className="mt-1 space-y-2">
+              {done.map((i) => (
+                <ReadinessItem key={i.key} i={i} />
+              ))}
+            </ul>
+          )}
+        </>
+      )}
     </Card>
   );
 }

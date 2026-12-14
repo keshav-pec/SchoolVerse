@@ -28,7 +28,6 @@ import type {
   ExamRulesDTO,
   ExamRulesOverviewDTO,
   ExamSheetSummaryDTO,
-  ExamSimulationDTO,
   ExamSittingRegistersDTO,
   ExamSlotDTO,
   ExamStarter,
@@ -151,7 +150,6 @@ export const examApi = {
   approveRules: (id: string, revision: number) => api.post<ExamRulesDTO>(`/exams/rules/${id}/approve`, { revision }),
   sendBackRules: (id: string, revision: number, note: string) => api.post<ExamRulesDTO>(`/exams/rules/${id}/send-back`, { revision, note }),
   activateRules: (id: string, revision: number) => api.post<ExamRulesDTO>(`/exams/rules/${id}/activate`, { revision }),
-  simulate: (id: string, body: { classOfferingId: string; subjectId: string }) => api.post<ExamSimulationDTO>(`/exams/rules/${id}/simulate`, body),
 
   createLayout: (body: { locationId: string; academicSessionId: string; starter: ExamLayoutStarter }) => api.post<ExamLayoutDTO>('/exams/layouts', body),
   saveLayout: (id: string, revision: number, content: ExamLayoutContent) => api.put<ExamLayoutDTO>(`/exams/layouts/${id}`, { revision, ...content }),

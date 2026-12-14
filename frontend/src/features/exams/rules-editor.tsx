@@ -17,6 +17,7 @@ import {
   type ExamSubjectRulesDTO,
 } from '@shared';
 import { HelpHeading } from '@/components/sv/help';
+import { cn } from '@/lib/utils';
 import { Modal } from '@/components/sv/modal';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -79,11 +80,28 @@ const newPart = (used: string[]): ExamPartDTO => ({ key: nextKey(used, 'P'), nam
 
 // ───────────────────────────────────────────────────────────── Subjects & Parts
 
+const PART_GRID = 'sm:grid-cols-[1.3fr_1.2fr_0.7fr_0.7fr_auto_auto_auto]';
+
+/** Column names over the part rows (wide screens; each box also says what it is to screen readers). */
+function PartHeadings({ weighted }: { weighted: boolean }) {
+  return (
+    <div aria-hidden="true" className={cn('hidden gap-2 px-2.5 text-[12px] font-semibold text-muted sm:grid', PART_GRID)}>
+      <span>Part</span>
+      <span>What it holds</span>
+      <span>Out of</span>
+      <span>{weighted ? 'Share of 100' : ''}</span>
+      <span>Exam day</span>
+      <span>Total</span>
+      <span className="w-8" />
+    </div>
+  );
+}
+
 function PartRow({ part, weighted, readOnly, levelOptions, onChange, onRemove, subject }: { part: ExamPartDTO; weighted: boolean; readOnly: boolean; levelOptions: { value: string; label: string }[]; onChange: (p: ExamPartDTO) => void; onRemove: () => void; subject: string }) {
   const label = `${subject} ${part.name}`;
   return (
-    <div className="grid grid-cols-2 items-center gap-2 rounded-xl bg-canvas px-2.5 py-2 sm:grid-cols-[1.3fr_1.2fr_0.7fr_0.7fr_auto_auto_auto]">
-      <Input aria-label={`Part name: ${label}`} className="h-9" value={part.name} maxLength={40} disabled={readOnly} onChange={(e) => onChange({ ...part, name: e.target.value })} />
+    <div className={cn("grid grid-cols-2 items-center gap-2 rounded-xl bg-canvas px-2.5 py-2", PART_GRID)}>
+      <Input aria-label={`Part name: ${label}`} placeholder="Part name" className="h-9" value={part.name} maxLength={40} disabled={readOnly} onChange={(e) => onChange({ ...part, name: e.target.value })} />
       <Combobox
         aria-label={`What ${label} holds`}
         className="h-9"
@@ -108,13 +126,13 @@ function PartRow({ part, weighted, readOnly, levelOptions, onChange, onRemove, s
       ) : (
         <span className="hidden sm:block" />
       )}
-      <label className="flex items-center gap-1.5 text-[13px]" title="This part is written on a date in an exam room.">
+      <label className="flex items-center gap-1.5 text-[13px]" title="Students write this part on a set day in an exam room. Leave it off for class work like projects.">
         <input type="checkbox" className="size-4 accent-[var(--color-brand)]" checked={part.needsSitting} disabled={readOnly} onChange={(e) => onChange({ ...part, needsSitting: e.target.checked })} />
         Has a paper
       </label>
-      <label className="flex items-center gap-1.5 text-[13px]" title="Added into the subject total.">
+      <label className="flex items-center gap-1.5 text-[13px]" title="Tick to add this part's marks into the subject total.">
         <input type="checkbox" className="size-4 accent-[var(--color-brand)]" checked={part.countsInTotal} disabled={readOnly || part.kind !== 'MARKS'} onChange={(e) => onChange({ ...part, countsInTotal: e.target.checked })} />
-        In total
+        Add to total
       </label>
       {!readOnly ? (
         <Button size="icon-sm" variant="ghost" aria-label={`Remove ${label}`} onClick={onRemove}>
@@ -165,6 +183,7 @@ function SubjectCard({ subject, gi, si, p }: { subject: ExamSubjectRulesDTO; gi:
         </div>
       </div>
       <div className="mt-2 space-y-1.5">
+        {subject.parts.length > 0 && <PartHeadings weighted={weighted} />}
         {subject.parts.map((part, pi) => (
           <PartRow
             key={part.key}

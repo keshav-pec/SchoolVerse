@@ -14,8 +14,6 @@ export const COPY = {
   boardCheck: 'These rules are an example. Check them with your board, then fill in Checked by.',
   starterHelp: 'Start from an example and change what your school does differently. You can add more classes later.',
   copyHelp: 'Brings last year’s rules for the same classes. Exams, students and marks are never copied.',
-  zeroVsBlank: '0 is a mark: the student scored zero. A blank cell means “Not entered” and keeps the result incomplete until someone fills it.',
-  tryItHelp: 'Sample students run through these rules, so you can see what each case gives before any real marks exist.',
   approverHelp: 'A second person must approve the rules. The person who made the changes cannot approve them.',
   weightingRaw: 'Add the marks (64/80 + 18/20 = 82/100).',
   weightingWeighted: 'Each part is worth a share of 100 (shares must add up to exactly 100).',

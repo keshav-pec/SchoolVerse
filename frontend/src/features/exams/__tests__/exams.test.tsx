@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Route, Routes } from 'react-router';
 import { Toaster } from 'sonner';
-import type { ExamCellDTO, ExamCellSaveResultDTO, ExamMarkSheetDTO, ExamPastePreviewDTO, ExamSittingRegistersDTO, ExamDTO, ExamDateSheetDTO, ExamReadinessDTO, ExamRulesDTO, ExamRulesOverviewDTO, ExamSimulationDTO, ExamSittingDTO, ExamStudentListDTO, Role } from '@shared';
+import type { ExamCellDTO, ExamCellSaveResultDTO, ExamMarkSheetDTO, ExamPastePreviewDTO, ExamSittingRegistersDTO, ExamDTO, ExamDateSheetDTO, ExamReadinessDTO, ExamRulesDTO, ExamRulesOverviewDTO, ExamSittingDTO, ExamStudentListDTO, Role } from '@shared';
 import { CLASS_OFFERING_ID, LOCATION_ID, SECTION_A_ID, SECTION_B_ID, SESSION_ID, academicSession, masterLocation } from '@/test/fixtures';
 import { API, Ready, mockApi, renderWithApp, type Handlers } from '@/test/utils';
 import { MarksSheetPage } from '../marks-sheet-page';
@@ -178,36 +178,6 @@ describe('Exam Rules (Module 10, Part 2)', () => {
     expect(await screen.findByText('Some problems must be fixed before the rules can be sent for approval.')).toBeInTheDocument();
     expect(api.callsTo(`/exams/rules/${RULES_ID}`, 'PUT')).toHaveLength(1);
     expect(api.callsTo('/submit')).toHaveLength(0);
-  });
-
-  it('Try It shows a zero as a mark and a blank as not entered, step by step (EXM-UX-02)', async () => {
-    const user = userEvent.setup();
-    const sim: ExamSimulationDTO = {
-      classOfferingId: CLASS_OFFERING_ID,
-      subjectId: MATHS,
-      subjectName: 'Mathematics',
-      students: [
-        { label: 'Zero', cells: { W: '0', INT: '0' }, result: { state: 'RESULT', total: '0', outOf: '100', percent: '0', grade: 'C', outcome: 'NOT_MET', reasons: ['0% is below the subject pass mark of 33%.'], steps: [{ label: 'Total', detail: '0 + 0 = 0 out of 100.' }] } },
-        { label: 'Blank', cells: { W: '', INT: '18' }, result: { state: 'INCOMPLETE', total: null, outOf: null, percent: null, grade: null, outcome: 'INCOMPLETE', reasons: ['Written is not entered yet.'], steps: [{ label: 'Written', detail: 'Not entered yet. The result waits for it.' }] } },
-      ],
-    };
-    const api = renderExams('/exams/rules', {
-      [`GET ${API}/exams/rules`]: { data: overview(rules()) },
-      [`POST ${API}/exams/rules/${RULES_ID}/simulate`]: { data: sim },
-    });
-    const box = await screen.findByRole('region', { name: 'Try It' });
-    expect(box).toHaveTextContent('0 is a mark: the student scored zero. A blank cell means “Not entered”');
-    await user.click(within(box).getByRole('button', { name: 'Try It' }));
-    const zero = await within(box).findByTestId('try-Zero');
-    expect(zero).toHaveTextContent('0 / 100');
-    expect(zero).toHaveTextContent('Not met');
-    const blank = within(box).getByTestId('try-Blank');
-    expect(blank).toHaveTextContent('blank');
-    expect(blank).toHaveTextContent('Incomplete');
-    expect(blank).toHaveTextContent('Written is not entered yet.');
-    await user.click(within(blank).getByText('Show steps'));
-    expect(within(blank).getByText(/Not entered yet\. The result waits for it\./)).toBeVisible();
-    expect(api.callsTo('/simulate')[0]!.body).toEqual({ classOfferingId: CLASS_OFFERING_ID, subjectId: MATHS });
   });
 
   it('starts the rules from a starter for the chosen classes', async () => {
