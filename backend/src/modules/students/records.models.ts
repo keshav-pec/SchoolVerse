@@ -193,6 +193,8 @@ export interface StudentImportDoc extends BaseDoc, AuditFields {
   mapping: Partial<Record<ImportField, string | null>>;
   rowCount: number;
   committedAt: Date | null;
+  /** Set while a commit request runs, so a second one for the same file waits. Expires on its own if the server stops mid-way. */
+  commitLockUntil: Date | null;
 }
 
 const importSchema = new Schema<StudentImportDoc>(
@@ -210,6 +212,7 @@ const importSchema = new Schema<StudentImportDoc>(
     mapping: { type: Schema.Types.Mixed, default: {} },
     rowCount: { type: Number, default: 0 },
     committedAt: { type: Date, default: null },
+    commitLockUntil: { type: Date, default: null },
     ...auditFields,
   },
   { ...baseSchemaOptions('student_imports'), minimize: false },

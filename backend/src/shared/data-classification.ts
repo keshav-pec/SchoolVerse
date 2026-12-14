@@ -285,6 +285,7 @@ export const DATA_CLASSIFICATION = {
     mapping: 'INTERNAL',
     rowCount: 'INTERNAL',
     committedAt: 'INTERNAL',
+    commitLockUntil: 'INTERNAL',
   },
   /** One row of an uploaded file: the child's name, date of birth and the parent's phone and email. */
   student_import_row: {

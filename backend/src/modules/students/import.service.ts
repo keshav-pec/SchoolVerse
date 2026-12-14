@@ -4,6 +4,7 @@ import {
   IMPORT_BULK_FIELDS,
   IMPORT_FIELD_LABELS,
   IMPORT_FIELDS,
+  IMPORT_COMMIT_BATCH,
   IMPORT_MAX_ROWS,
   IMPORT_REQUIRED_FIELDS,
   normalizePhone,
@@ -634,14 +635,41 @@ export function templateCsv(): string {
 
 // ───────────────────────────────────────────────────────────── commit
 
-/** Imports only the READY rows, one student per transaction. Running it again skips rows already imported and never makes a student twice. */
+/** How long one commit request holds the file. Far longer than a batch takes; if the server stops mid-way, the hold ends on its own. */
+const COMMIT_LOCK_MS = 5 * 60 * 1000;
+
+/**
+ * Imports the next READY rows (at most IMPORT_COMMIT_BATCH), one student per transaction, and says how many are still ready.
+ * The screen calls it again until none are left, so no request runs long enough to be cut off.
+ * Running it again skips rows already imported and never makes a student twice.
+ */
 export async function commitImport(ctx: ServiceContext, importId: string, data: CommitImportData = {}): Promise<ImportCommitResultDTO> {
   const doc = await loadImport(ctx, importId);
   if (doc.status !== 'VALIDATED' && doc.status !== 'COMMITTED') throw new AppError('IMPORT_NOT_READY');
+  // One commit per file at a time. Two at once could flag each other's students as "number already used",
+  // or with automatic admission numbers add the same student twice.
+  const now = new Date();
+  const until = new Date(now.getTime() + COMMIT_LOCK_MS);
+  const held = await StudentImport.updateOne(
+    { _id: importId, tenantId: ctx.tenantId, $or: [{ commitLockUntil: null }, { commitLockUntil: { $lt: now } }] },
+    { $set: { commitLockUntil: until } },
+  );
+  if (held.matchedCount === 0) throw new AppError('IMPORT_IN_PROGRESS');
+  try {
+    return await commitBatch(ctx, doc, data);
+  } finally {
+    // Only our own hold is released: if it ran out and another request took the file, that one keeps it.
+    await StudentImport.updateOne({ _id: importId, tenantId: ctx.tenantId, commitLockUntil: until }, { $set: { commitLockUntil: null } });
+  }
+}
+
+async function commitBatch(ctx: ServiceContext, doc: StudentImportDoc, data: CommitImportData): Promise<ImportCommitResultDTO> {
+  const importId = doc._id;
   const today = await todayFor(ctx);
-  const rows = await StudentImportRow.find({ tenantId: ctx.tenantId, importId, status: 'READY' }).sort({ rowNumber: 1 }).lean<StudentImportRowDoc[]>();
+  const ready = await StudentImportRow.countDocuments({ tenantId: ctx.tenantId, importId, status: 'READY' });
   // The person confirmed an exact number. If the rows changed since, nothing is imported until they look again.
-  if (data.expectedCount !== undefined && data.expectedCount !== rows.length) throw new AppError('IMPORT_PREVIEW_STALE', undefined, { expected: data.expectedCount, actual: rows.length });
+  if (data.expectedCount !== undefined && data.expectedCount !== ready) throw new AppError('IMPORT_PREVIEW_STALE', undefined, { expected: data.expectedCount, actual: ready });
+  const rows = await StudentImportRow.find({ tenantId: ctx.tenantId, importId, status: 'READY' }).sort({ rowNumber: 1 }).limit(IMPORT_COMMIT_BATCH).lean<StudentImportRowDoc[]>();
   const world = await buildWorld(ctx, doc, rows, today);
   const counts = { imported: 0, skipped: 0, failed: 0 };
 
@@ -702,6 +730,7 @@ export async function commitImport(ctx: ServiceContext, importId: string, data: 
     // Who, which file and how many. No student value is written.
     await recordStudentAudit(ctx, db, { entityType: 'import', entityId: importId, action: 'import.committed', studentId: null, metadata: { fileName: doc.fileName, mode: doc.mode, ...counts } });
   });
-  return { ...counts, summary: await summaryOf(ctx, importId, doc.rowCount) };
+  const remaining = await StudentImportRow.countDocuments({ tenantId: ctx.tenantId, importId, status: 'READY' });
+  return { ...counts, remaining, summary: await summaryOf(ctx, importId, doc.rowCount) };
 }
 

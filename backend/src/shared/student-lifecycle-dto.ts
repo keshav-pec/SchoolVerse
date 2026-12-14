@@ -371,6 +371,8 @@ export interface ImportCommitResultDTO {
   imported: number;
   skipped: number;
   failed: number;
+  /** Rows still ready after this request. One request adds at most IMPORT_COMMIT_BATCH students; ask again (with this as expectedCount) until it is 0. */
+  remaining: number;
   summary: ImportSummaryDTO;
 }
 

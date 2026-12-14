@@ -5,7 +5,7 @@ import { Route, Routes } from 'react-router';
 import type { StudentAttentionDTO, StudentSubjectsDTO, AcademicSessionDTO, ImportDTO, ImportRowDTO, MasterLocationDTO, ParentAccessDTO, PromotionReadinessDTO, PromotionRowDTO, TransferCertificateDTO } from '@shared';
 import { RequireStudentAdmin } from '@/routes/guards';
 import { academicSession, CLASS_OFFERING_ID, classOffering, directoryRow, ENROLLMENT_ID, enrollmentDto, guardianLink, LOCATION_ID, masterLocation, SECTION_A_ID, SECTION_B_ID, SESSION_ID, STUDENT_ID, studentProfile } from '@/test/fixtures';
-import { API, Ready, mockApi, pickOption, renderWithApp, type MockResponse, type Handler } from '@/test/utils';
+import { API, Ready, mockApi, pickOption, renderWithApp, type MockResponse, type Handler, type Handlers } from '@/test/utils';
 import { AddStudentDrawer } from '../add-student-drawer';
 import { AttentionPage } from '../attention-page';
 import { StudentContextProvider } from '../context';
@@ -735,7 +735,7 @@ describe('Import review tools (bulk student import)', () => {
     ...overrides,
     studentId: null,
   });
-  const setup = () => {
+  const setup = (extra: Handlers = {}) => {
     const review = importDto({ status: 'VALIDATED', summary: { ...summary, total: 3, ready: 1, needsAttention: 2, excluded: 1, message: '3 rows: 1 ready, 2 need attention, 1 left out' } });
     const api = mockApi('SCHOOL_ADMIN', {
       [`GET ${API}/students/imports/imp1`]: { data: review },
@@ -768,7 +768,8 @@ describe('Import review tools (bulk student import)', () => {
       [`GET ${API}/students/imports/imp1/preview`]: {
         data: { total: 3, eligible: 1, excluded: 1, needsAttention: 1, imported: 0, correctedRows: 1, acceptedWarnings: 0, destination: { locationName: 'Main Campus', sessionName: '2026–27' }, distribution: [{ className: 'Class 8', count: 1 }] },
       },
-      [`POST ${API}/students/imports/imp1/commit`]: { data: { imported: 1, skipped: 0, failed: 0, summary: review.summary } },
+      [`POST ${API}/students/imports/imp1/commit`]: { data: { imported: 1, skipped: 0, failed: 0, remaining: 0, summary: review.summary } },
+      ...extra,
     });
     renderWithApp(
       <Routes>
@@ -829,6 +830,32 @@ describe('Import review tools (bulk student import)', () => {
     await user.click(screen.getByRole('button', { name: 'Import 1 Student' }));
     await waitFor(() => expect(api.callsTo('/commit', 'POST')[0]?.body).toEqual({ expectedCount: 1 }));
     expect(screen.getByRole('link', { name: /download report/i })).toHaveAttribute('href', '/api/v1/students/imports/imp1/report.csv');
+  });
+
+  it('BI-UI-4: a big import is sent in groups until nothing is left, and a stop part-way says how many went in', async () => {
+    const preview = { total: 120, eligible: 120, excluded: 0, needsAttention: 0, imported: 0, correctedRows: 0, acceptedWarnings: 0, destination: { locationName: 'Main Campus', sessionName: '2026–27' }, distribution: [{ className: 'Class 8', count: 120 }] };
+    const batch = (imported: number, remaining: number): MockResponse => ({ data: { imported, skipped: 0, failed: 0, remaining } });
+    const answers: MockResponse[] = [
+      batch(50, 70),
+      batch(50, 20),
+      { status: 409, error: { code: 'IMPORT_IN_PROGRESS', message: 'This file is being imported right now. Wait a few minutes, then reload the page to see the numbers.' } },
+      batch(20, 0),
+    ];
+    const api = setup({
+      [`GET ${API}/students/imports/imp1/preview`]: { data: preview },
+      [`POST ${API}/students/imports/imp1/commit`]: () => answers.shift(),
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /import ready rows/i }));
+    await user.click(await screen.findByRole('button', { name: 'Import 120 Students' }));
+    // Each request sends the number still ready, so rows changed by someone else stop the import.
+    await waitFor(() => expect(api.callsTo('/commit', 'POST').map((c) => c.body)).toEqual([{ expectedCount: 120 }, { expectedCount: 70 }, { expectedCount: 20 }]));
+    expect(await screen.findByText(/100 imported before this stopped\. this file is being imported right now/i)).toBeInTheDocument();
+
+    // Asking again finishes the rest.
+    await user.click(screen.getByRole('button', { name: 'Import 120 Students' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(api.callsTo('/commit', 'POST')).toHaveLength(4);
   });
 });
 

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { IMPORT_COMMIT_BATCH } from '@shared';
 import type { BulkPromotionResultDTO, ImportBulkFixResultDTO, ImportChoicesDTO, ImportCommitResultDTO, ImportDTO, ImportRowsChangedDTO, StudentImportPreviewDTO, ImportIssuesDTO, ImportRowListDTO, LocationTransferResultDTO, LocationTransferValidationDTO, PromotionReadinessDTO, ReadmissionResultDTO, RepeatResultDTO, SignedFileLinkDTO, StudentAdminProfileDTO, StudentAttentionDTO, StudentContextDTO, StudentDocumentsDTO, StudentHistoryDTO, StudentTransfersDTO, TransferCertificateDTO, WithdrawalDTO, BulkInvitationResultDTO, DocumentCompletenessDTO, ParentAccessDTO, ParentChildrenDTO, ParentStudentSummaryDTO, StudentChangeRequestDTO, StudentChangeRequestListDTO, StudentDocumentDTO, StudentExportResultDTO } from '@shared';
 import { addDays } from '../src/core/dates';
 import { ClassOffering } from '../src/modules/academic/offering.model';
 import { AcademicSession } from '../src/modules/academic/session.model';
 import { Student, StudentAdmission, StudentEnrollment, StudentGuardianLink, StudentSectionAssignment, StudentSubjectEnrollment } from '../src/modules/students/student.models';
-import { StudentImportRow, StudentTransferCertificate, StudentChangeRequest, StudentDocument } from '../src/modules/students/records.models';
+import { StudentImport, StudentImportRow, StudentTransferCertificate, StudentChangeRequest, StudentDocument } from '../src/modules/students/records.models';
 import { processDueWithdrawals } from '../src/modules/students/jobs';
 import { studentService } from '../src/modules/students/context.service';
 import { API, activatedParent, addClasses, addStudent, createUserAndLogin, download, expectError, forceStatus, guardianLinks, inviteParent, nextPhone, offer, promotionSchool, serviceContextFor, studentBody, studentSchool, today, useTestDatabase, type Agent, type StudentSchool, EICAR, PASSWORD, PDF, PNG, addEmployee, app, loginAs, outboxLink, teacherWith, tokenFromLink, uploadDocument } from './helpers';
@@ -552,6 +553,32 @@ describe('Importing existing students (Module 4, Part 3 · E)', () => {
     // Importing again creates nobody twice.
     expect(await post<ImportCommitResultDTO>(t.agent, `${base}/${id}/commit`, { expectedCount: 0 })).toMatchObject({ imported: 0 });
   }, 60_000);
+
+  it('BI-10: a big file goes in 50 students per request until none are left, and only one request per file runs at a time', async () => {
+    const { t } = await importScene();
+    const count = IMPORT_COMMIT_BATCH + 5;
+    const lines = Array.from({ length: count }, (_, i) => `Batch Kid ${i + 1},VIII,Batch Parent ${i + 1},+91 98150 ${30000 + i}`);
+    const created = (await upload(t, ['Student Name,Class,Father Name,Father Mobile', ...lines, ''].join('\n'), 'NEW_ADMISSIONS').expect(201)).body.data as ImportDTO;
+    const id = created.importId;
+    expect((await post<ImportDTO>(t.agent, `/students/imports/${id}/validate`)).summary.ready).toBe(count);
+    const before = await Student.countDocuments({ tenantId: t.tenantId });
+
+    // Another request for this file is still running: nothing is added.
+    await StudentImport.updateOne({ _id: id, tenantId: t.tenantId }, { $set: { commitLockUntil: new Date(Date.now() + 60_000) } });
+    expectError(await t.agent.post(`${API}/students/imports/${id}/commit`).send({ expectedCount: count }), 409, 'IMPORT_IN_PROGRESS');
+    expect(await Student.countDocuments({ tenantId: t.tenantId })).toBe(before);
+    // A hold left behind by a server that stopped mid-way runs out on its own.
+    await StudentImport.updateOne({ _id: id, tenantId: t.tenantId }, { $set: { commitLockUntil: new Date(Date.now() - 1000) } });
+
+    expect(await post<ImportCommitResultDTO>(t.agent, `/students/imports/${id}/commit`, { expectedCount: count })).toMatchObject({ imported: IMPORT_COMMIT_BATCH, failed: 0, remaining: 5 });
+    expect(await Student.countDocuments({ tenantId: t.tenantId })).toBe(before + IMPORT_COMMIT_BATCH);
+    // The next request names what is left, so an out-of-date number still stops it.
+    expectError(await t.agent.post(`${API}/students/imports/${id}/commit`).send({ expectedCount: count }), 409, 'IMPORT_PREVIEW_STALE');
+    expect(await post<ImportCommitResultDTO>(t.agent, `/students/imports/${id}/commit`, { expectedCount: 5 })).toMatchObject({ imported: 5, failed: 0, remaining: 0 });
+    expect(await Student.countDocuments({ tenantId: t.tenantId })).toBe(before + count);
+    // The hold is let go after each request.
+    expect((await StudentImport.findOne({ _id: id, tenantId: t.tenantId }).lean())!.commitLockUntil).toBeNull();
+  }, 120_000);
 
   it('columns that are not recognised are matched by hand; the file is checked first; and the file itself is checked', async () => {
     const { t } = await importScene();

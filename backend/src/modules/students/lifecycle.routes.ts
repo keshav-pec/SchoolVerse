@@ -168,7 +168,8 @@ lifecycleRouter.get('/students/imports/:id/report.csv', requirePermission('stude
   csv(res, 'student-import-report.csv', await imports.reportCsv(contextOf(req), req.params.id as string));
 });
 
-lifecycleRouter.post('/students/imports/:id/commit', requirePermission('student:import'), limiter(10), validate({ params: importParams, body: commitImportSchema }), async (req, res) => {
+// The screen sends one request per batch of IMPORT_COMMIT_BATCH students: a full 2,000-row file is 40 requests.
+lifecycleRouter.post('/students/imports/:id/commit', requirePermission('student:import'), limiter(100), validate({ params: importParams, body: commitImportSchema }), async (req, res) => {
   ok(res, await imports.commitImport(contextOf(req), req.params.id as string, req.body));
 });
 

@@ -905,6 +905,8 @@ export const IMPORT_BULK_FIELDS = ['className', 'sectionName', 'gender', 'guardi
 
 export const IMPORT_MAX_BYTES = 2 * 1024 * 1024;
 export const IMPORT_MAX_ROWS = 2000;
+/** Students added per commit request. The screen asks again until none are left, so no single request runs long enough to be cut off. */
+export const IMPORT_COMMIT_BATCH = 50;
 
 export const STUDENT_EXPORT_PURPOSES = ['DIRECTORY', 'ACADEMIC', 'GUARDIAN_CONTACTS'] as const;
 export type StudentExportPurpose = (typeof STUDENT_EXPORT_PURPOSES)[number];

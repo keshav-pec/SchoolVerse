@@ -1,14 +1,15 @@
-import { useState } from 'react';
-import { IMPORT_FIELD_LABELS, IMPORT_FIELDS, RELATIONSHIP_TYPES, type ImportChoicesDTO, type ImportCommitResultDTO, type ImportDTO, type ImportField, type ImportIssueGroupDTO, type ImportRowDTO, type StudentImportPreviewDTO } from '@shared';
+import { useEffect, useState } from 'react';
+import { IMPORT_COMMIT_BATCH, IMPORT_FIELD_LABELS, IMPORT_FIELDS, RELATIONSHIP_TYPES, type ImportChoicesDTO, type ImportCommitResultDTO, type ImportDTO, type ImportField, type ImportIssueGroupDTO, type ImportRowDTO, type StudentImportPreviewDTO } from '@shared';
 import { Pencil, Rocket } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { ComboboxField, TextField } from '@/components/ui/field';
 import { ConfirmDialog } from '@/components/sv/confirm-dialog';
 import { api } from '@/lib/api';
-import { FormProblem } from '@/lib/errors';
-import { useStudentMutation } from './api';
+import { FormProblem, messageFor } from '@/lib/errors';
+import { S, useStudentMutation } from './api';
 import { useImportPreview } from './lifecycle-api';
 
 /** The fields a person can pick from a list while fixing a row or changing a value for many rows. */
@@ -130,11 +131,26 @@ export function ValueFixers({ importId, group, choices }: { importId: string; gr
 
 const n = (value: number) => value.toLocaleString('en-IN');
 
-/** The last look before anything is added: how many students, where they go, and the class split. The exact number is sent back, so changed rows stop the import. */
+/**
+ * The last look before anything is added: how many students, where they go, and the class split.
+ * Students are added in groups (IMPORT_COMMIT_BATCH per request) until none are ready, with the count on the button.
+ * Each request sends back the number it expects, so rows changed by someone else stop the import.
+ */
 export function ImportDialog({ importId, onClose }: { importId: string; onClose: () => void }) {
+  const qc = useQueryClient();
   const preview = useImportPreview(importId, true);
-  const commit = useStudentMutation((expectedCount: number) => api.post<ImportCommitResultDTO>(`/students/imports/${importId}/commit`, { expectedCount }), { quiet: true });
+  const [done, setDone] = useState<number | null>(null);
   const p: StudentImportPreviewDTO | undefined = preview.data;
+  const running = done !== null;
+
+  // Closing the tab mid-way stops the next group from being sent: ask first.
+  useEffect(() => {
+    if (!running) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [running]);
+
   return (
     <ConfirmDialog
       open
@@ -143,14 +159,37 @@ export function ImportDialog({ importId, onClose }: { importId: string; onClose:
       title={p ? `Import ${n(p.eligible)} student${p.eligible === 1 ? '' : 's'}?` : 'Import students?'}
       description="Each ready row becomes a student with their parent, class and section. Importing again never adds anyone twice."
       confirmLabel={p ? `Import ${n(p.eligible)} Student${p.eligible === 1 ? '' : 's'}` : 'Import Students'}
-      loadingLabel="Importing…"
+      loadingLabel={p && done !== null ? `Importing… ${n(done)} of ${n(p.eligible)}` : 'Importing…'}
       onConfirm={async () => {
         if (!p) throw new FormProblem('Wait for the numbers to load.');
         if (p.eligible === 0) throw new FormProblem('No row is ready to import.');
-        const r = await commit.mutateAsync(p.eligible);
-        toast.success(`${r.imported} imported${r.skipped ? `, ${r.skipped} already there` : ''}${r.failed ? `, ${r.failed} could not be imported` : ''}.`);
+        const total = { imported: 0, skipped: 0, failed: 0 };
+        const handled = () => total.imported + total.skipped + total.failed;
+        let expectedCount = p.eligible;
+        setDone(0);
+        try {
+          while (expectedCount > 0) {
+            const r = await api.post<ImportCommitResultDTO>(`/students/imports/${importId}/commit`, { expectedCount });
+            const before = handled();
+            total.imported += r.imported;
+            total.skipped += r.skipped;
+            total.failed += r.failed;
+            setDone(handled());
+            if (handled() === before) break; // nothing moved: stop instead of asking forever
+            expectedCount = r.remaining;
+          }
+        } catch (err) {
+          if (handled() > 0) throw new FormProblem(`${n(total.imported)} imported before this stopped. ${messageFor(err)}`);
+          throw err;
+        } finally {
+          setDone(null);
+          void qc.invalidateQueries({ queryKey: S });
+          void qc.invalidateQueries({ queryKey: ['audit'] });
+        }
+        toast.success(`${n(total.imported)} imported${total.skipped ? `, ${n(total.skipped)} already there` : ''}${total.failed ? `, ${n(total.failed)} could not be imported` : ''}.`);
       }}
     >
+      {running && <p className="mb-3 text-sm font-semibold text-ink">Students are added {IMPORT_COMMIT_BATCH} at a time. Keep this page open until it finishes.</p>}
       {preview.isLoading || !p ? (
         <p className="text-sm text-muted">{preview.isError ? 'The numbers could not be loaded. Close this window and try again.' : 'Counting the rows…'}</p>
       ) : (
