@@ -1,10 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { ArrowRight, Banknote, CircleDashed, FileUp, ReceiptText, Users, Wallet } from 'lucide-react';
-import type { ComponentType } from 'react';
-import type { Permission } from '@shared';
+import { ArrowRight, CircleDashed } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardHeader } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ChecklistHeading } from '@/components/sv/done-fold';
 import { ErrorState } from '@/components/sv/error-state';
@@ -12,7 +10,6 @@ import { TabIntro } from '@/components/sv/help';
 import { PageHeader } from '@/components/sv/page-header';
 import { StatTile } from '@/components/sv/stat-tile';
 import { formatMoney } from '@/lib/money';
-import { useAuth } from '@/lib/auth';
 import { useStudentContext } from '../students/context';
 import { useOutstanding, usePulse, useReadiness } from './api';
 import { FinanceToDo } from './attention-page';
@@ -20,14 +17,6 @@ import { OVERVIEW_INTRO } from './help-copy';
 import { useFinanceOverview } from './ops-api';
 
 const monthLabel = (key: string) => new Date(`${key}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-
-const QUICK: { to: string; label: string; Icon: ComponentType<{ className?: string }>; any: Permission[] }[] = [
-  { to: '/finance/collect?tab=take', label: 'Take Payment', Icon: Banknote, any: ['finance:collection:record'] },
-  { to: '/finance/fees?tab=billing', label: 'Make Bills', Icon: ReceiptText, any: ['finance:billing:create'] },
-  { to: '/finance/payroll', label: 'Run Payroll', Icon: Users, any: ['payroll:run:prepare'] },
-  { to: '/finance/expenses', label: 'Add Expense', Icon: Wallet, any: ['finance:expense:record'] },
-  { to: '/finance/banking', label: 'Match Bank Lines', Icon: FileUp, any: ['finance:reconciliation:manage'] },
-];
 
 /** Numbers most people look at less often, folded away. Each one only for people allowed to see it (the API sends `null` otherwise). */
 function MoreNumbers() {
@@ -91,17 +80,15 @@ function SetupLeft() {
 }
 
 /**
- * `/finance`: the money at a glance, the to-do list (what used to be the Needs Attention page), and the jobs people do most.
+ * `/finance`: the money at a glance, and the to-do list (what used to be the Needs Attention page).
  * Rarely used numbers are folded away.
  */
 export function FinanceOverviewPage() {
-  const { can } = useAuth();
   const ctx = useStudentContext();
   const pulse = usePulse(ctx.locationId);
   const aging = useOutstanding({ locationId: ctx.locationId });
   const today = useFinanceOverview();
   const overdue = (aging.data?.buckets ?? []).filter((b) => b.bucket !== 'CURRENT').reduce((s, b) => s + b.totalPaise, 0);
-  const quick = QUICK.filter((x) => x.any.some(can));
 
   return (
     <>
@@ -123,23 +110,6 @@ export function FinanceOverviewPage() {
           )}
         </div>
         <MoreNumbers />
-
-        {quick.length > 0 && (
-          <Card aria-label="Quick actions">
-            <CardHeader>
-              <h2 className="text-base font-bold">Quick actions</h2>
-            </CardHeader>
-            <div className="flex flex-wrap gap-2">
-              {quick.map((x) => (
-                <Button key={x.label} asChild variant="outline">
-                  <Link to={x.to}>
-                    <x.Icon /> {x.label}
-                  </Link>
-                </Button>
-              ))}
-            </div>
-          </Card>
-        )}
 
         <FinanceToDo />
         <SetupLeft />
