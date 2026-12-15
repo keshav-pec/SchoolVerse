@@ -1125,7 +1125,8 @@ export interface ExamResultsSectionDTO {
   studentsMissing: number;
   listChanged: boolean;
   remarksMissing: boolean;
-  run: { runId: string; status: ExamRunStatus; outOfDate: boolean; calculatedAt: string; approvedAt: string | null } | null;
+  /** `canApprove`: the caller may approve it now; otherwise `whyNotApprove` says why. */
+  run: { runId: string; status: ExamRunStatus; outOfDate: boolean; calculatedAt: string; approvedAt: string | null; canApprove: boolean; whyNotApprove: string | null } | null;
   cards: { built: number; toBuild: number };
   released: number;
   held: number;
@@ -1304,6 +1305,7 @@ export interface ExamCorrectionDTO {
   sheetId: string;
   studentId: string;
   fullName: string;
+  sectionOfferingId: string;
   sectionLabel: string;
   subjectName: string | null;
   partKey: string;
@@ -1345,6 +1347,7 @@ export interface ExamQueryDTO {
   examName: string;
   studentId: string;
   fullName: string;
+  sectionOfferingId: string;
   sectionLabel: string;
   reportCardId: string;
   versionNumber: number;
@@ -1387,6 +1390,8 @@ export interface ParentExamDTO {
   /** The published date sheet only, with the student's own papers. "Changed on 3 Dec" when it was published again. */
   dateSheet: { papers: ParentExamPaperDTO[]; changedText: string | null } | null;
   hallTicket: (ExamHallTicketDTO & { examName: string; schoolName: string; instructions: string; signatureLabel: string }) | null;
+  /** A supplementary exam has no report card of its own: the name of the exam whose card shows the result. */
+  supplementaryOf: string | null;
   /** NOT_RELEASED covers "not out yet" and a hold alike: the parent is never told why. */
   results: { state: 'RELEASED' | 'NOT_RELEASED'; cards: ParentExamCardRefDTO[] };
 }
@@ -1408,6 +1413,8 @@ export interface ParentReportCardDTO {
   updatedText: string | null;
   /** An older card: "Replaced by a newer version". */
   replaced: boolean;
+  /** The subjects a question about this card can be about. */
+  subjects: { subjectId: string; name: string }[];
   content: ExamReportCardContent;
 }
 
@@ -1424,6 +1431,10 @@ export interface ExamAnnualOutcomeDTO {
   reasons: string[];
   /** The last approved correction of this student's marks in the session. */
   correctedAt: string | null;
+  /** The result to open when someone has to look: the Not met or incomplete exam of the year. */
+  reviewExam: { examId: string; sectionOfferingId: string } | null;
+  /** The exam of that last correction. */
+  correctedExam: { examId: string; sectionOfferingId: string } | null;
 }
 
 // ───────────────────────────────────────────────────────────── reports

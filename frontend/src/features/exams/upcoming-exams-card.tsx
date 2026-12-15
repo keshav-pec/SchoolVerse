@@ -3,13 +3,15 @@ import { ArrowRight, NotebookPen } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useAuth } from '@/lib/auth';
 import { StudentContextProvider, useStudentContext } from '../students/context';
 import { todayIso, useExams } from './api';
 import { ExamStatusBadge } from './bits';
-import { examDates, nextStep } from './overview-page';
+import { examDates, nextStep, openExam } from './overview-page';
 
 function Body() {
   const ctx = useStudentContext();
+  const { can } = useAuth();
   const q = useExams(ctx.locationId, ctx.sessionId);
   const upcoming = (q.data ?? []).filter((e) => e.status !== 'CANCELLED' && e.status !== 'CLOSED' && e.endDate >= todayIso()).sort((a, b) => a.startDate.localeCompare(b.startDate));
   return (
@@ -46,7 +48,7 @@ function Body() {
                 </span>
               </span>
               <Button asChild size="sm" variant="outline">
-                <Link to={`/exams/${e.examId}?step=${nextStep(e).step}`} aria-label={`Open ${e.name}`}>
+                <Link to={openExam(e, can)?.to ?? '/exams'} aria-label={`Open ${e.name}`}>
                   Open
                 </Link>
               </Button>

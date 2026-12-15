@@ -2,12 +2,13 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Route, Routes } from 'react-router';
-import type { AttendanceStatsDTO, ParentAttendanceSummaryDTO, ParentChildDTO, ParentDayDTO, ParentStudentSummaryDTO } from '@shared';
+import type { AttendanceStatsDTO, ExamQueryDTO, ExamReportCardContent, ParentAttendanceSummaryDTO, ParentChildDTO, ParentDayDTO, ParentExamDTO, ParentExamsDTO, ParentReportCardDTO, ParentStudentSummaryDTO } from '@shared';
 import { RequireParent } from '@/routes/guards';
 import { classSection } from '@/test/fixtures';
 import { API, Ready, mockApi, pickOption, renderWithApp, type Handler, type MockResponse } from '@/test/utils';
 import { ParentLayout } from '../parent-layout';
 import { ParentAttendancePage } from '../parent-attendance-page';
+import { ParentExamsPage } from '../parent-exams-page';
 import { ParentChildRedirect, ParentDocumentsPage, ParentHomePage } from '../parent-pages';
 import { ParentRequestsPage } from '../parent-requests-page';
 import { ParentSubjectChoicePage } from '../subject-choice';
@@ -44,6 +45,7 @@ function portal(route: string, extra: Record<string, MockResponse | Handler> = {
             <Route path="requests" element={<ParentRequestsPage />} />
             <Route path="subjects" element={<ParentSubjectChoicePage />} />
             <Route path="attendance" element={<ParentAttendancePage />} />
+            <Route path="exams" element={<ParentExamsPage />} />
           </Route>
         </Route>
       </Routes>
@@ -141,11 +143,11 @@ describe('Parent portal (Module 4, Part 4)', () => {
     expect(await within(await screen.findByLabelText('Selected child')).findByRole('heading', { name: 'Arjun Sharma' })).toBeInTheDocument();
   });
 
-  it('shows no admin controls: only the five portal links, no sidebar, no edit buttons', async () => {
+  it('shows no admin controls: only the portal links, no sidebar, no edit buttons', async () => {
     portal('/parent');
     await screen.findByLabelText('Selected child');
     const nav = screen.getByRole('navigation', { name: 'Parent portal' });
-    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Home', 'Attendance', 'Timetable', 'Documents', 'Requests']);
+    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Home', 'Attendance', 'Exams', 'Timetable', 'Documents', 'Requests']);
     expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
     for (const name of [/add student/i, /edit/i, /remove access/i, /change section/i, /delete/i]) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
   });
@@ -320,5 +322,132 @@ describe('Parent attendance tab', () => {
     await user.click(within(dlg).getByRole('button', { name: 'Send Request' }));
     await waitFor(() => expect(api.callsTo('/leave', 'POST')).toHaveLength(1));
     expect(api.callsTo('/leave', 'POST')[0]!.body).toEqual({ fromDate: '2026-12-14', toDate: '2026-12-17', dayPart: 'FULL', category: 'PERSONAL' });
+  });
+});
+
+// ───────────────────────────────────────────────────────────── Exams (Module 10, Part 6)
+
+describe('Parent exams tab', () => {
+  const EXAMS = `${API}/exams/parents/me/children`;
+  const examOf = (over: Partial<ParentExamDTO> = {}): ParentExamDTO => ({
+    examId: 'x1',
+    name: 'Half-Yearly',
+    type: 'HALF_YEARLY',
+    startDate: '2026-12-01',
+    endDate: '2026-12-03',
+    dateSheet: { papers: [{ subjectName: 'Maths', partName: 'Written', date: '2026-12-01', startTime: '09:00', endTime: '12:00' }], changedText: null },
+    hallTicket: null,
+    supplementaryOf: null,
+    results: { state: 'NOT_RELEASED', cards: [] },
+    ...over,
+  });
+  const of = (studentId: string, studentName: string, exams: ParentExamDTO[]): ParentExamsDTO => ({ studentId, studentName, classLabel: studentName.startsWith('Riya') ? '6-A' : '8-A', exams });
+  const content = (total: string): ExamReportCardContent => ({
+    schoolName: 'Greenfield Public School',
+    title: 'Report card',
+    examName: 'Half-Yearly',
+    examType: 'Half-yearly',
+    dates: '1 – 3 Dec 2026',
+    sessionName: '2026-27',
+    student: { fullName: 'Riya Sharma', admissionNumber: null, rollNumber: '17', classLabel: '6-A' },
+    blocks: { schoolHeader: true, studentDetails: true, marksTable: true, partColumns: false, gradeKey: false, attendance: false, coScholastic: false, remarks: false, outcome: true, signatures: false, footer: false },
+    subjects: [{ name: 'Maths', parts: [], total, outOf: '100', percent: total, grade: 'B', result: 'Not met' }],
+    total: null,
+    outcome: 'Not met: Maths',
+    attendance: { note: '' },
+    coScholastic: [],
+    remarks: null,
+    gradeKey: [],
+    signatures: [],
+    footerText: '',
+    assessmentNote: 'School assessment',
+  });
+  const card = (over: Partial<ParentReportCardDTO> = {}): ParentReportCardDTO => ({ reportCardId: 'k2', examId: 'x1', examName: 'Half-Yearly', versionNumber: 2, current: true, releasedAt: '2026-12-14T06:00:00.000Z', updatedText: 'Updated on 14 Dec', replaced: false, subjects: [{ subjectId: 'm', name: 'Maths' }], content: content('66'), ...over });
+  const released = examOf({
+    results: {
+      state: 'RELEASED',
+      cards: [
+        { reportCardId: 'k2', versionNumber: 2, current: true, releasedAt: '2026-12-14T06:00:00.000Z', updatedText: 'Updated on 14 Dec' },
+        { reportCardId: 'k1', versionNumber: 1, current: false, releasedAt: '2026-12-10T06:00:00.000Z', updatedText: null },
+      ],
+    },
+  });
+
+  it('before the release it says “Results not yet released”, with the dates and the hall ticket (EXM-PAR-05)', async () => {
+    const user = userEvent.setup();
+    portal(`/parent/exams?child=${RIYA}`, {
+      [`GET ${EXAMS}/${RIYA}`]: { data: of(RIYA, 'Riya Sharma', [examOf({ dateSheet: { papers: released.dateSheet!.papers, changedText: 'Changed on 28 Nov' }, hallTicket: { studentId: RIYA, fullName: 'Riya Sharma', rollNumber: '17', admissionNumber: null, classLabel: '6-A', papers: [{ ...released.dateSheet!.papers[0]!, room: 'Room 101', seatNumber: 4 }], extraTimeMinutes: 0, examName: 'Half-Yearly', schoolName: 'Greenfield', instructions: 'Bring a pen.', signatureLabel: 'Principal' } })]) },
+      [`GET ${EXAMS}/${RIYA}/queries`]: { data: [] },
+    });
+    const exam = await screen.findByRole('region', { name: 'Half-Yearly' });
+    expect(within(exam).getByText('Results not yet released')).toBeInTheDocument();
+    expect(within(exam).getByText('Changed on 28 Nov')).toBeInTheDocument();
+    expect(within(exam).getByRole('list', { name: 'Exam dates of Half-Yearly' })).toHaveTextContent(/Maths Written.*09:00–12:00/);
+    expect(within(exam).queryByRole('button', { name: /view the report card/i })).not.toBeInTheDocument();
+    await user.click(within(exam).getByRole('button', { name: 'Hall Ticket' }));
+    expect(await screen.findByRole('article', { name: 'Hall ticket: Riya Sharma' })).toHaveTextContent('Room 101 · #4');
+  });
+
+  it('switching child shows only that child’s exams (EXM-PAR-06)', async () => {
+    const user = userEvent.setup();
+    const api = portal(`/parent/exams?child=${RIYA}`, {
+      [`GET ${EXAMS}/${RIYA}`]: { data: of(RIYA, 'Riya Sharma', [released]) },
+      [`GET ${EXAMS}/${RIYA}/queries`]: { data: [] },
+      [`GET ${EXAMS}/${ARJUN}`]: { data: of(ARJUN, 'Arjun Sharma', []) },
+      [`GET ${EXAMS}/${ARJUN}/queries`]: { data: [] },
+    });
+    expect(await screen.findByText('Riya Sharma · 6-A')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Arjun Sharma/ }));
+    expect(await screen.findByText('Arjun Sharma · 8-A')).toBeInTheDocument();
+    expect(screen.getByText('No exams yet')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Half-Yearly' })).not.toBeInTheDocument();
+    expect(api.calls.filter((c) => c.path.startsWith(`${API}/exams/`)).every((c) => c.path.includes(RIYA) || c.path.includes(ARJUN))).toBe(true);
+  });
+
+  it('an updated report card says so, the old one is marked replaced, and no code is shown (EXM-PAR-07)', async () => {
+    const user = userEvent.setup();
+    portal(`/parent/exams?child=${RIYA}`, {
+      [`GET ${EXAMS}/${RIYA}`]: { data: of(RIYA, 'Riya Sharma', [released]) },
+      [`GET ${EXAMS}/${RIYA}/queries`]: { data: [] },
+      [`GET ${EXAMS}/${RIYA}/report-cards/k2`]: { data: card() },
+      [`GET ${EXAMS}/${RIYA}/report-cards/k1`]: { data: card({ reportCardId: 'k1', versionNumber: 1, current: false, replaced: true, updatedText: null, content: content('60') }) },
+    });
+    const exam = await screen.findByRole('region', { name: 'Half-Yearly' });
+    expect(exam).toHaveTextContent('Updated on 14 Dec');
+    expect(within(exam).getByRole('list', { name: 'Older report cards' })).toHaveTextContent('Replaced by a newer version.');
+    await user.click(within(exam).getByRole('button', { name: 'View the report card of Half-Yearly' }));
+    expect(await screen.findByRole('article', { name: 'Report card: Riya Sharma' })).toHaveTextContent('66 / 100');
+    expect(screen.getByText('Updated on 14 Dec')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/NOT_MET|INCOMPLETE|RELEASED/);
+    await user.click(screen.getByRole('link', { name: 'Exams', current: false }));
+    await user.click(await screen.findByRole('button', { name: 'View Old Version' }));
+    expect(await screen.findByText('Replaced by a newer version')).toBeInTheDocument();
+    // A question is about the latest card only.
+    expect(screen.queryByRole('button', { name: 'Ask About This Result' })).not.toBeInTheDocument();
+  });
+
+  it('Ask About This Result sends the subject and the message, and the answer shows under My questions (EXM-PAR-08)', async () => {
+    const user = userEvent.setup();
+    const q: ExamQueryDTO = { queryId: 'q1', examId: 'x1', examName: 'Half-Yearly', studentId: RIYA, fullName: 'Riya Sharma', sectionOfferingId: 's', sectionLabel: '6-A', reportCardId: 'k1', versionNumber: 1, subjectId: 'm', subjectName: 'Maths', category: 'GRADE_WRONG', message: 'The grade looks low.', status: 'DECIDED', decision: 'NO_CHANGE', answer: 'The grade is right.', createdAt: '2026-12-11T06:00:00.000Z', decidedAt: '2026-12-12T06:00:00.000Z', correctionId: null };
+    const api = portal(`/parent/exams?child=${RIYA}&card=k2`, {
+      [`GET ${EXAMS}/${RIYA}`]: { data: of(RIYA, 'Riya Sharma', [released]) },
+      [`GET ${EXAMS}/${RIYA}/queries`]: { data: [q] },
+      [`GET ${EXAMS}/${RIYA}/report-cards/k2`]: { data: card() },
+      [`POST ${EXAMS}/${RIYA}/queries`]: { status: 201, data: q },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Ask About This Result' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ask about this result' });
+    await user.click(within(dialog).getByRole('button', { name: 'Send To School' }));
+    expect(within(dialog).getByText('Choose what looks wrong.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Tell the school what looks wrong.')).toBeInTheDocument();
+    await pickOption(user, within(dialog).getByRole('combobox', { name: /^subject/i }), 'Maths');
+    await pickOption(user, within(dialog).getByRole('combobox', { name: /^what looks wrong/i }), 'Marks added up wrongly');
+    await user.type(within(dialog).getByLabelText(/^your message/i), 'Page 3 was not added.');
+    await user.click(within(dialog).getByRole('button', { name: 'Send To School' }));
+    await waitFor(() => expect(api.callsTo('/queries', 'POST')[0]?.body).toEqual({ reportCardId: 'k2', subjectId: 'm', category: 'MARKS_ADDED_WRONG', message: 'Page 3 was not added.' }));
+    await user.click(screen.getByRole('link', { name: 'Exams', current: false }));
+    const mine = await screen.findByRole('region', { name: 'My questions' });
+    expect(mine).toHaveTextContent('Result is right, no change');
+    expect(mine).toHaveTextContent('School: “The grade is right.”');
   });
 });

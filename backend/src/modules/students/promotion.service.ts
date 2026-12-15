@@ -129,22 +129,22 @@ interface PromotionPlan {
   rows: (PromotionRowDTO & { candidate: Candidate; nextClass: ClassFacts | null })[];
 }
 
+/** The exam result to open for an exam reason. */
+type ExamResultRef = { examId: string; sectionOfferingId: string } | null;
+
 /**
  * The year's exam outcome (Module 10, approved results only) only asks for a look: Not met or Incomplete puts the student in Needs review,
  * and a correction approved after the student was already promoted says so. Sessions without exams that add up for the year add nothing.
  */
-async function examReasons(ctx: ServiceContext, studentIds: string[], sessionId: string, promotedAt: Map<string, Date>): Promise<Map<string, PromotionReviewReason[]>> {
-  const out = new Map<string, PromotionReviewReason[]>();
+async function examReasons(ctx: ServiceContext, studentIds: string[], sessionId: string, promotedAt: Map<string, Date>): Promise<Map<string, { code: PromotionReviewReason; examResult: ExamResultRef }>> {
+  const out = new Map<string, { code: PromotionReviewReason; examResult: ExamResultRef }>();
   if (!studentIds.length) return out;
   const { examService } = await import('../exams/examService');
   for (const [studentId, year] of await examService.getAnnualOutcomes(ctx, studentIds, sessionId)) {
-    const reasons: PromotionReviewReason[] = [];
     const promoted = promotedAt.get(studentId);
     if (promoted) {
-      if (year.correctedAt && new Date(year.correctedAt) > promoted) reasons.push('EXAM_CORRECTED_AFTER_PROMOTION');
-    } else if (year.outcome === 'NOT_MET') reasons.push('EXAM_NOT_MET');
-    else if (year.outcome === 'INCOMPLETE') reasons.push('EXAM_INCOMPLETE');
-    if (reasons.length) out.set(studentId, reasons);
+      if (year.correctedAt && new Date(year.correctedAt) > promoted) out.set(studentId, { code: 'EXAM_CORRECTED_AFTER_PROMOTION', examResult: year.correctedExam });
+    } else if (year.outcome !== 'PASS') out.set(studentId, { code: year.outcome === 'NOT_MET' ? 'EXAM_NOT_MET' : 'EXAM_INCOMPLETE', examResult: year.reviewExam });
   }
   return out;
 }
@@ -203,7 +203,8 @@ async function buildPlan(ctx: ServiceContext, scope: PromotionScopeQuery): Promi
       programmeOk,
       alreadyHasTargetEnrollment: hasTarget.has(c.student._id),
     });
-    reasons.push(...(examFlags.get(c.student._id) ?? []));
+    const exam = examFlags.get(c.student._id);
+    if (exam) reasons.push(exam.code);
 
     let suggested: SectionLoad | null = null;
     if (nextClass && reasons.length === 0) {
@@ -227,7 +228,7 @@ async function buildPlan(ctx: ServiceContext, scope: PromotionScopeQuery): Promi
       suggestedSectionLabel: section && nextClass ? `${nextClass.offering.displayCode}-${section.sectionCode}` : null,
       isFinalClass: final,
       suggestedDecision: reasons.length === 0 ? (final ? 'PASSED_OUT' : 'PROMOTE') : null,
-      reasons: reasons.map((code) => ({ code, message: PROMOTION_REASON_TEXT[code] })),
+      reasons: reasons.map((code) => ({ code, message: PROMOTION_REASON_TEXT[code], ...(exam?.code === code ? { examResult: exam.examResult } : {}) })),
     });
   }
   return { from, to, today, rows };

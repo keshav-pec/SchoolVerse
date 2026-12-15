@@ -112,7 +112,7 @@ async function tabulation(ctx: ServiceContext, q: ExamReportQuery): Promise<Exam
         row[id] = !sub ? '' : sub.state === 'NOT_APPLICABLE' ? 'NA' : sub.state === 'INCOMPLETE' ? 'Incomplete' : sub.state === 'GRADES' ? (sub.parts.find((p) => p.status === 'LEVEL')?.text ?? '') : `${sub.total}/${sub.outOf}${sub.grade ? ` ${sub.grade}` : ''}`;
       }
       return row;
-    }),
+    }).sort((a, b) => a.roll!.localeCompare(b.roll!, 'en', { numeric: true }) || a.name!.localeCompare(b.name!)),
   );
   const draft = sections.some((s) => s.draft);
   return { type: 'tabulation', title: `${EXAM_REPORT_LABELS.tabulation} · ${exam!.name}`, columns, rows, draft, notes: draft ? ['Draft: some results are not approved or are out of date.'] : [], empty: rows.length ? null : 'No results yet. Work the results out on the Results screen.' };

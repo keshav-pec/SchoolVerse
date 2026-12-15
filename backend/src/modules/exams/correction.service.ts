@@ -1,5 +1,5 @@
 import type { ClientSession } from 'mongoose';
-import { EXAM_OUTCOME_LABELS, type CorrectionListQuery, type CreateSupplementaryData, type ExamCorrectionDTO, type ExamCorrectionImpactDTO, type ExamDTO, type ExamDecideData, type ExamRejectData, type RequestCorrectionData } from '@shared';
+import { EXAM_OUTCOME_LABELS, type CorrectionListQuery, type CreateSupplementaryData, type ExamCorrectionDTO, type ExamCorrectionImpactDTO, type ExamDTO, type ExamDecideData, type ExamRejectData, type PreviewCorrectionData, type RequestCorrectionData } from '@shared';
 import { AppError } from '../../core/errors';
 import { withTransaction } from '../../db/transaction';
 import { can, type ServiceContext } from '../../platform/rbac/tenant-context';
@@ -93,6 +93,7 @@ async function toDTOs(ctx: ServiceContext, rows: ExamCorrectionDoc[]): Promise<E
       sheetId: c.sheetId,
       studentId: c.studentId,
       fullName: names.get(c.studentId) ?? 'Student',
+      sectionOfferingId: c.sectionOfferingId,
       sectionLabel: plan.sections.find((s) => s.sectionOfferingId === c.sectionOfferingId)?.label ?? '',
       subjectName: sheet?.subjectId ? (plan.subjectNames.get(sheet.subjectId) ?? null) : null,
       partKey: c.partKey,
@@ -140,8 +141,8 @@ export async function listCorrections(ctx: ServiceContext, q: CorrectionListQuer
 
 // ───────────────────────────────────────────────────────────── ask, approve, reject
 
-/** Asks for a change to an approved mark, with its impact worked out. Nothing changes until someone else approves it. */
-export async function requestCorrection(ctx: ServiceContext, data: RequestCorrectionData, db?: ClientSession): Promise<ExamCorrectionDTO> {
+/** Checks a change to an approved mark (typed like a marks sheet cell) and works out what it would do. Saves nothing. */
+async function checkCorrection(ctx: ServiceContext, data: PreviewCorrectionData) {
   const sheet = await ExamMarkSheet.findOne({ tenantId: ctx.tenantId, _id: data.sheetId }).lean<ExamMarkSheetDoc>();
   if (!sheet) throw AppError.notFound('Marks sheet not found.');
   const exam = await loadExam(ctx, sheet.examId).catch(() => {
@@ -158,8 +159,19 @@ export async function requestCorrection(ctx: ServiceContext, data: RequestCorrec
   const current = await ExamMark.findOne({ tenantId: ctx.tenantId, sheetId: sheet._id, studentId: data.studentId, partKey: data.partKey }).lean<ExamMarkDoc>();
   if (sameCell(current ? storedOf(current) : null, parsed.cell)) throw AppError.validation({ value: 'That is already the saved value.' });
   if (await ExamCorrection.exists({ tenantId: ctx.tenantId, sheetId: sheet._id, studentId: data.studentId, partKey: data.partKey, status: 'PENDING' })) throw new AppError('CONFLICT', 'A correction of this mark is already waiting for approval.');
-  if (data.queryId && !(await ExamQuery.exists({ tenantId: ctx.tenantId, _id: data.queryId, studentId: data.studentId, examId: exam._id }))) throw AppError.validation({ queryId: "This question is about another student's result." });
   const impact = await impactOf(ctx, exam, plan, sheet, data.studentId, data.partKey, column.name, parsed.cell);
+  return { sheet, exam, parsed, current, impact };
+}
+
+/** "What will change": the effect of a correction before anyone asks for it. */
+export async function previewCorrection(ctx: ServiceContext, data: PreviewCorrectionData): Promise<ExamCorrectionImpactDTO> {
+  return (await checkCorrection(ctx, data)).impact;
+}
+
+/** Asks for a change to an approved mark, with its impact worked out. Nothing changes until someone else approves it. */
+export async function requestCorrection(ctx: ServiceContext, data: RequestCorrectionData, db?: ClientSession): Promise<ExamCorrectionDTO> {
+  const { sheet, exam, parsed, current, impact } = await checkCorrection(ctx, data);
+  if (data.queryId && !(await ExamQuery.exists({ tenantId: ctx.tenantId, _id: data.queryId, studentId: data.studentId, examId: exam._id }))) throw AppError.validation({ queryId: "This question is about another student's result." });
 
   const write = async (s: ClientSession) => {
     const [doc] = await ExamCorrection.create(

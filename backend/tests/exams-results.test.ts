@@ -1,7 +1,7 @@
-import type { ExamCorrectionDTO, ExamDTO, ExamGraceDTO, ExamHoldDTO, ExamQueryDTO, ExamReleaseDTO, ExamReleasePreviewDTO, ExamReportCardBuildDTO, ExamReportCardDTO, ExamReportDTO, ExamResultExplainDTO, ExamResultRunDTO, ExamSheetSummaryDTO, ParentExamsDTO, ParentReportCardDTO, PromotionReadinessDTO } from '@shared';
+import type { ExamCorrectionDTO, ExamCorrectionImpactDTO, ExamDTO, ExamGraceDTO, ExamHoldDTO, ExamQueryDTO, ExamReleaseDTO, ExamReleasePreviewDTO, ExamReportCardBuildDTO, ExamReportCardDTO, ExamReportDTO, ExamResultExplainDTO, ExamResultRunDTO, ExamResultsReadinessDTO, ExamSheetSummaryDTO, ParentExamsDTO, ParentReportCardDTO, PromotionReadinessDTO } from '@shared';
 import { describe, expect, it } from 'vitest';
 import { AuditEvent } from '../src/modules/audit/audit.model';
-import { ExamMark, ExamMarkHistory, ExamRelease, ExamReportCard, ExamResultRun } from '../src/modules/exams/models';
+import { ExamCorrection, ExamMark, ExamMarkHistory, ExamRelease, ExamReportCard, ExamResultRun } from '../src/modules/exams/models';
 import { StudentEnrollment } from '../src/modules/students/student.models';
 import { API, expectError, forceStatus, plusDays, resultsSchool, staffSchool, today, useTestDatabase, type ResultsSchool } from './helpers';
 
@@ -46,6 +46,9 @@ describe('Working out results', () => {
     const [run] = t.unwrap<ExamResultRunDTO[]>(await t.calculate(['A']));
     expect(run).toMatchObject({ canApprove: false });
     expectError(await t.approveRun(run!.runId, t.agent), 403, 'SELF_APPROVAL_BLOCKED');
+    const runSeenBy = async (agent = t.agent) => t.unwrap<ExamResultsReadinessDTO>(await t.ex('get', `/${t.examId}/results/readiness`, undefined, agent)).sections[0]!.run;
+    expect(await runSeenBy()).toMatchObject({ canApprove: false, whyNotApprove: expect.stringContaining('someone else') });
+    expect(await runSeenBy(t.approver.agent)).toMatchObject({ canApprove: true, whyNotApprove: null });
     expect(t.unwrap<ExamResultRunDTO>(await t.approveRun(run!.runId))).toMatchObject({ status: 'APPROVED', approvedBy: expect.any(String) });
     expectError(await t.approveRun(run!.runId), 409, 'EXAM_DECISION_TAKEN');
     // The approver bundle cannot work results out or release them.
@@ -173,7 +176,14 @@ describe('Corrections', () => {
     await t.publishAll('A', { [riya!]: ['64', '18'] });
     const sheetId = await t.sheetIdOf('A');
     expectError(await correct(t, sheetId, riya!, '64'), 400, 'VALIDATION_FAILED');
+    // What it would change, before anyone asks for it: nothing is saved, and approvers cannot start one.
+    const change = { sheetId, studentId: riya, partKey: 'W', value: '70' };
+    const effect = t.unwrap<ExamCorrectionImpactDTO>(await t.ex('post', '/corrections/preview', change));
+    expect(effect).toMatchObject({ reportCard: 'WILL_UPDATE', before: { subjectTotal: '82' }, after: { subjectTotal: '88' } });
+    expectError(await t.ex('post', '/corrections/preview', change, t.approver.agent), 403, 'FORBIDDEN');
+    expect(await ExamCorrection.countDocuments({ tenantId: t.tenantId })).toBe(0);
     const asked = t.unwrap<ExamCorrectionDTO>(await correct(t, sheetId, riya!, '70'), 201);
+    expect(asked.sectionOfferingId).toBe(t.sections.A);
     expect(asked).toMatchObject({ status: 'PENDING', from: '64', to: '70', partName: 'Written', impact: { reportCard: 'WILL_UPDATE', before: { subjectTotal: '82' }, after: { subjectTotal: '88' } } });
     expect(asked.impact.lines.join(' ')).toContain('82 → 88');
     expectError(await correct(t, sheetId, riya!, '71'), 409, 'CONFLICT');
@@ -199,6 +209,7 @@ describe('Corrections', () => {
     expect(after.exams[0]!.results.cards[0]).toMatchObject({ versionNumber: 2, current: true, updatedText: expect.stringMatching(/^Updated on /) });
     const newCard = t.unwrap<ParentReportCardDTO>(await parent.agent.get(`${API}/exams/parents/me/children/${riya}/report-cards/${cards[1]!._id}`));
     expect(newCard.content.subjects[0]).toMatchObject({ total: '88' });
+    expect(newCard.subjects).toEqual([{ subjectId: t.subjectIds.MATH, name: 'Mathematics' }]);
   });
 
   it('a rejected correction changes nothing; only approved sheets can be corrected', async () => {
@@ -302,13 +313,15 @@ describe('Parents', () => {
     const parent = await t.parentOf(riya!);
     const card = await ExamReportCard.findOne({ tenantId: t.tenantId, examId: t.examId, studentId: riya }).lean<{ _id: string }>();
     const asked = t.unwrap<ExamQueryDTO>(await parent.agent.post(`${API}/exams/parents/me/children/${riya}/queries`).send({ reportCardId: card!._id, subjectId: t.subjectIds.MATH, category: 'MARKS_ADDED_WRONG', message: 'Page 3 of the paper was not added.' }), 201);
-    expect(asked).toMatchObject({ status: 'OPEN', subjectName: 'Mathematics' });
+    expect(asked).toMatchObject({ status: 'OPEN', subjectName: 'Mathematics', sectionOfferingId: t.sections.A });
     const list = t.unwrap<ExamQueryDTO[]>(await t.ex('get', `/queries?locationId=${t.scope.locationId}&academicSessionId=${t.scope.academicSessionId}`));
     expect(list.map((q) => q.queryId)).toEqual([asked.queryId]);
 
     const sheetId = await t.sheetIdOf('A');
-    const decided = t.unwrap<ExamQueryDTO>(await t.ex('post', `/queries/${asked.queryId}/decide`, { decision: 'CORRECTION', correction: { sheetId, studentId: riya, partKey: 'W', value: '66', reason: 'Page 3 adds 6 marks.' } }));
+    const decided = t.unwrap<ExamQueryDTO>(await t.ex('post', `/queries/${asked.queryId}/decide`, { decision: 'CORRECTION', correction: { sheetId, studentId: riya, partKey: 'W', value: '66', reason: 'Page 3 adds 6 marks.' }, answer: 'You were right about page 3.' }));
     expect(decided).toMatchObject({ status: 'UNDER_REVIEW', correctionId: expect.any(String) });
+    // The message waits with the correction: the parent reads nothing until someone has decided.
+    expect(t.unwrap<ExamQueryDTO[]>(await parent.agent.get(`${API}/exams/parents/me/children/${riya}/queries`))[0]).toMatchObject({ status: 'UNDER_REVIEW', answer: null, correctionId: null });
     // Nothing changed yet.
     expect((await ExamMark.findOne({ tenantId: t.tenantId, sheetId, studentId: riya, partKey: 'W' }).lean<{ value: number }>())!.value).toBe(6000);
     t.unwrap(await t.ex('post', `/corrections/${decided.correctionId}/approve`, {}, t.approver.agent));
@@ -346,6 +359,9 @@ describe('Scope and reports', () => {
     await t.approveSection('A', { [t.studentsA[1]!]: ['20', '5'] });
     t.unwrap(await t.calculate(['A']));
     const tab = await report('tabulation', `&sectionId=${t.sections.A}`);
+    // In roll number order within the section.
+    const rolls = tab.rows.map((r) => r.roll ?? '');
+    expect(rolls).toEqual([...rolls].sort((a, b) => a.localeCompare(b, 'en', { numeric: true })));
     expect(tab).toMatchObject({ draft: true, notes: ['Draft: some results are not approved or are out of date.'] });
     expect(tab.rows.map((r) => r.outcome).sort()).toEqual(['Not met', 'Pass', 'Pass']);
     const analysis = await report('result-analysis', `&sectionId=${t.sections.A}`);
@@ -378,7 +394,7 @@ describe('Promotion (Module 4)', () => {
     const codes = (id: string) => rows.find((x) => x.studentId === id)!.reasons.map((x) => x.code);
     expect(codes(sam!)).toContain('EXAM_NOT_MET');
     expect(codes(riya!)).not.toContain('EXAM_NOT_MET');
-    expect(rows.find((x) => x.studentId === sam)!.reasons.find((x) => x.code === 'EXAM_NOT_MET')!.message).toMatch(/exam/i);
+    expect(rows.find((x) => x.studentId === sam)!.reasons.find((x) => x.code === 'EXAM_NOT_MET')).toMatchObject({ message: expect.stringMatching(/exam/i), examResult: { examId: t.examId, sectionOfferingId: t.sections.A } });
     expect(await StudentEnrollment.countDocuments({ tenantId: t.tenantId })).toBe(enrollments);
   });
 });

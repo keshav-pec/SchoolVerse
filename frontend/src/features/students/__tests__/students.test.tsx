@@ -614,13 +614,14 @@ const readiness: PromotionReadinessDTO = {
   fromSessionId: SESSION_ID,
   toSessionId: NEXT_ID,
   locationId: LOCATION_ID,
-  checked: 3,
+  checked: 4,
   ready: 1,
-  needsReview: 2,
+  needsReview: 3,
   readyRows: [row({})],
   reviewRows: [
     row({ studentId: 's2', fullName: 'Kabir Gill', fromClass: 'Class IX', nextClassOfferingId: null, nextClassName: null, suggestedDecision: null, reasons: [{ code: 'NO_NEXT_CLASS', message: 'No class is offered for next year.' }] }),
     row({ studentId: 's3', fullName: 'Zoya Khan', suggestedDecision: null, reasons: [{ code: 'LEAVING', message: 'This student is leaving the school.' }] }),
+    row({ studentId: 's4', fullName: 'Aman Gill', suggestedDecision: null, reasons: [{ code: 'EXAM_NOT_MET', message: 'The year’s exam result is not met.', examResult: { examId: 'x1', sectionOfferingId: 'sec-a' } }] }),
   ],
 };
 
@@ -629,10 +630,12 @@ describe('Promotion workspace (Module 4, Part 4)', () => {
     const api = mockApi('SCHOOL_ADMIN', school({ [`GET ${API}/promotions/readiness`]: { data: readiness }, [`POST ${API}/promotions/bulk`]: { data: { done: 1, skipped: 0, failed: 0, rows: [{ studentId: 's1', fullName: 'Riya Sharma', decision: 'PROMOTE', status: 'DONE', message: null, toEnrollmentId: 'x' }] } } }));
     inContext(<PromotionPage />);
     const summary = await screen.findByTestId('promotion-summary');
-    expect(summary).toHaveTextContent('3 students checked. 1 ready. 2 need a look.');
+    expect(summary).toHaveTextContent('4 students checked. 1 ready. 3 need a look.');
     const review = screen.getByLabelText('Needs a look');
     expect(within(review).getByText(/no class is offered for next year/i, { selector: 'h3' })).toBeInTheDocument();
     expect(within(review).getByText('Kabir Gill')).toBeInTheDocument();
+    // An exam reason links to that student's result (Module 10, Part 6).
+    expect(within(review).getByRole('link', { name: 'See the exam result of Aman Gill' })).toHaveAttribute('href', '/exams/x1/results?section=sec-a&student=s4');
     // Ready students are collapsed until asked for.
     expect(screen.queryByText('Class IX · IX-A')).not.toBeInTheDocument();
 
@@ -640,7 +643,7 @@ describe('Promotion workspace (Module 4, Part 4)', () => {
     await user.click(screen.getByRole('button', { name: /promote all ready students/i }));
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog).toHaveTextContent(/promote 1 ready students\?/i);
-    expect(dialog).toHaveTextContent(/2 students who need a look are not touched/i);
+    expect(dialog).toHaveTextContent(/3 students who need a look are not touched/i);
     await user.click(within(dialog).getByRole('button', { name: 'Promote Students' }));
     expect(await screen.findByText(/1 done · 0 skipped · 0 failed/)).toBeInTheDocument();
     expect(api.callsTo('/promotions/bulk', 'POST')[0]!.body).toMatchObject({ fromSessionId: SESSION_ID, toSessionId: NEXT_ID, locationId: LOCATION_ID, readyOnly: true });

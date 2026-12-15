@@ -3,14 +3,18 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Route, Routes } from 'react-router';
 import { Toaster } from 'sonner';
-import type { ExamCellDTO, ExamCellSaveResultDTO, ExamMarkSheetDTO, ExamPastePreviewDTO, ExamSittingRegistersDTO, ExamDTO, ExamDateSheetDTO, ExamReadinessDTO, ExamRulesDTO, ExamRulesOverviewDTO, ExamSittingDTO, ExamStudentListDTO, Role } from '@shared';
-import { CLASS_OFFERING_ID, LOCATION_ID, SECTION_A_ID, SECTION_B_ID, SESSION_ID, academicSession, masterLocation } from '@/test/fixtures';
-import { API, Ready, mockApi, renderWithApp, type Handlers } from '@/test/utils';
+import type { ExamCellDTO, ExamCellSaveResultDTO, ExamCorrectionDTO, ExamCorrectionImpactDTO, ExamDTO, ExamDateSheetDTO, ExamMarkSheetDTO, ExamPastePreviewDTO, ExamQueryDTO, ExamReadinessDTO, ExamReleasePreviewDTO, ExamReportCardDTO, ExamReportDTO, ExamResultRunDTO, ExamResultStep, ExamResultsReadinessDTO, ExamResultsSectionDTO, ExamRulesDTO, ExamRulesOverviewDTO, ExamSittingDTO, ExamSittingRegistersDTO, ExamStudentListDTO, ExamStudentResultDTO, Role } from '@shared';
+import { CLASS_OFFERING_ID, LOCATION_ID, SECTION_A_ID, SECTION_B_ID, SESSION_ID, academicSession, masterLocation, sessionFor } from '@/test/fixtures';
+import { API, Ready, mockApi, pickOption, renderWithApp, type Handlers } from '@/test/utils';
 import { MarksSheetPage } from '../marks-sheet-page';
 import { ExamRegisterPage } from '../register-page';
 import { ExamsOverviewPage } from '../overview-page';
 import { ExamPlannerPage } from '../planner-page';
 import { ExamRulesPage } from '../rules-page';
+import { ExamCorrectionsPage } from '../corrections-page';
+import { ExamQueriesPage } from '../queries-page';
+import { ExamReportsPage } from '../reports-page';
+import { ExamResultsPage } from '../results-page';
 
 /** Module 10, Part 2 — the exam setup and planning screens. */
 
@@ -148,6 +152,10 @@ function renderExams(route: string, handlers: Handlers, role: Role = 'SCHOOL_ADM
         <Route path="/exams" element={<ExamsOverviewPage />} />
         <Route path="/exams/rules" element={<ExamRulesPage />} />
         <Route path="/exams/:examId" element={<ExamPlannerPage />} />
+        <Route path="/exams/:examId/results" element={<ExamResultsPage />} />
+        <Route path="/exams/corrections" element={<ExamCorrectionsPage />} />
+        <Route path="/exams/queries" element={<ExamQueriesPage />} />
+        <Route path="/exams/reports" element={<ExamReportsPage />} />
         <Route path="/exams/mark-sheets/:sheetId" element={<MarksSheetPage />} />
         <Route path="/exams/sittings/:sittingId/register" element={<ExamRegisterPage />} />
       </Routes>
@@ -604,5 +612,326 @@ describe('Exam-day register (Module 10, Part 4)', () => {
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Submit Register' }));
     await waitFor(() => expect(api.callsTo('/register/submit')).toHaveLength(1));
     expect(api.callsTo('/register/submit')[0]!.body).toEqual({ roomId: 'r1', version: 0, bookletCount: 1, rosterHash: 'roster1', entries: [{ studentId: RIYA, status: 'PRESENT' }, { studentId: AMAN, status: 'ABSENT' }] });
+  });
+});
+
+// ═════════════════════════════════════════════════════════════ Part 6 — results, release, corrections, questions and reports
+
+const RUN_ID = 'e4e4e4e4-0000-4000-8000-000000000004';
+const CARD_ID = 'e5e5e5e5-0000-4000-8000-000000000005';
+
+const STEPS: ExamResultStep[] = ['MARKS', 'CALCULATE', 'APPROVE', 'REPORT_CARDS', 'RELEASE', 'DONE'];
+function section(step: ExamResultStep, over: Partial<ExamResultsSectionDTO> = {}): ExamResultsSectionDTO {
+  const after = (s: ExamResultStep) => STEPS.indexOf(step) >= STEPS.indexOf(s);
+  return {
+    sectionOfferingId: SECTION_A_ID,
+    label: '8-A',
+    classOfferingId: CLASS_OFFERING_ID,
+    students: 2,
+    sheets: { expected: 3, approved: step === 'MARKS' ? 2 : 3 },
+    studentsMissing: 0,
+    listChanged: false,
+    remarksMissing: false,
+    run: after('APPROVE') ? { runId: RUN_ID, status: after('REPORT_CARDS') ? 'APPROVED' : 'CALCULATED', outOfDate: false, calculatedAt: '2026-12-14T05:00:00.000Z', approvedAt: null, canApprove: step === 'APPROVE', whyNotApprove: null } : null,
+    cards: { built: after('RELEASE') ? 2 : 0, toBuild: after('RELEASE') ? 0 : 2 },
+    released: step === 'DONE' ? 2 : 0,
+    held: 0,
+    step,
+    ...over,
+  };
+}
+const resultsReadiness = (sections: ExamResultsSectionDTO[], over: Partial<ExamResultsReadinessDTO> = {}): ExamResultsReadinessDTO => ({
+  examId: EXAM_ID,
+  examName: 'Half-Yearly',
+  examStatus: 'RESULTS',
+  layoutApproved: true,
+  attendanceAvailable: true,
+  sections,
+  rows: [],
+  step: STEPS[Math.min(...sections.map((s) => STEPS.indexOf(s.step)))]!,
+  counts: { students: 2, released: 0, held: 0, readyToRelease: 0, blocked: 0 },
+  ...over,
+});
+
+const maths = (total: string, grade: string, outcome: 'PASS' | 'NOT_MET'): ExamStudentResultDTO['subjects'][number] => ({
+  state: 'RESULT',
+  total,
+  outOf: '100',
+  percent: total,
+  grade,
+  outcome,
+  reasons: outcome === 'NOT_MET' ? ['Mathematics 20 of 100 is below its pass mark of 33.'] : [],
+  steps: [
+    { label: 'Written', detail: `${total} out of 80` },
+    { label: 'Total', detail: `${total} out of 100` },
+    { label: 'Grade', detail: `${total}% is ${grade}` },
+  ],
+  subjectId: MATHS,
+  subjectName: 'Mathematics',
+  inTotal: true,
+  parts: [{ partKey: 'W', name: 'Written', kind: 'MARKS', status: 'MARKS', text: total, outOf: '80' }],
+  grace: null,
+  attempt: null,
+  sheetId: SHEET_ID,
+});
+const student = (studentId: string, fullName: string, roll: string, total: string, grade: string, outcome: 'PASS' | 'NOT_MET'): ExamStudentResultDTO => ({ resultId: `res-${roll}`, runId: RUN_ID, studentId, fullName, rollNumber: roll, subjects: [maths(total, grade, outcome)], total, outOf: '100', percent: total, grade, outcome, outcomeText: outcome === 'PASS' ? 'Pass' : 'Not met: Mathematics', reasons: outcome === 'PASS' ? [] : ['Mathematics is below its pass mark.'], changed: false });
+const run = (over: Partial<ExamResultRunDTO> = {}): ExamResultRunDTO => ({
+  runId: RUN_ID,
+  examId: EXAM_ID,
+  examName: 'Half-Yearly',
+  sectionOfferingId: SECTION_A_ID,
+  sectionLabel: '8-A',
+  classOfferingId: CLASS_OFFERING_ID,
+  className: 'Class VIII',
+  runNumber: 1,
+  status: 'CALCULATED',
+  outOfDate: false,
+  rulesVersion: 1,
+  calculatedAt: '2026-12-14T05:00:00.000Z',
+  calculatedBy: 'Asha Rao',
+  approvedAt: null,
+  approvedBy: null,
+  canApprove: false,
+  whyNotApprove: null,
+  counts: { students: 2, pass: 1, notMet: 1, incomplete: 0, notApplicable: 0 },
+  subjects: [{ subjectId: MATHS, name: 'Mathematics' }],
+  results: [student(RIYA, 'Riya Sharma', '1', '60', 'B', 'PASS'), student(AMAN, 'Aman Gill', '2', '20', 'C', 'NOT_MET')],
+  replayed: false,
+  ...over,
+});
+const resultsHandlers = (r: ExamResultsReadinessDTO, sectionRun: ExamResultRunDTO | null = run()): Handlers => ({
+  [`GET ${API}/exams/${EXAM_ID}`]: { data: exam({ status: 'RESULTS', marks: { openedAt: '2026-12-01T00:00:00.000Z', sheets: 3, notStarted: 0, inProgress: 0, submitted: 0, returned: 0, approved: 3 } }) },
+  [`GET ${API}/exams/${EXAM_ID}/results/readiness`]: { data: r },
+  [`GET ${API}/exams/${EXAM_ID}/results`]: { data: sectionRun },
+  [`GET ${API}/exams/${EXAM_ID}/report-cards`]: { data: [] },
+  [`GET ${API}/exams/rules/${RULES_ID}`]: { data: rules({ status: 'ACTIVE', versionNumber: 1 }) },
+});
+const reportCard = (over: Partial<ExamReportCardDTO> = {}): ExamReportCardDTO => ({
+  reportCardId: CARD_ID,
+  examId: EXAM_ID,
+  studentId: RIYA,
+  fullName: 'Riya Sharma',
+  sectionLabel: '8-A',
+  versionNumber: 1,
+  status: 'RELEASED',
+  current: true,
+  builtAt: '2026-12-14T06:00:00.000Z',
+  releasedAt: '2026-12-14T07:00:00.000Z',
+  updatedText: null,
+  contentHash: 'h',
+  content: {
+    schoolName: 'Greenfield Public School',
+    title: 'Report card',
+    examName: 'Half-Yearly',
+    examType: 'Half-yearly',
+    dates: '21 – 23 Dec 2026',
+    sessionName: '2026-27',
+    student: { fullName: 'Riya Sharma', admissionNumber: 'GPS/1', rollNumber: '1', classLabel: '8-A' },
+    blocks: { schoolHeader: true, studentDetails: true, marksTable: true, partColumns: true, gradeKey: false, attendance: false, coScholastic: false, remarks: false, outcome: true, signatures: false, footer: false },
+    subjects: [{ name: 'Mathematics', parts: [], total: '60', outOf: '100', percent: '60', grade: 'B', result: 'Pass' }],
+    total: { total: '60', outOf: '100', percent: '60', grade: 'B' },
+    outcome: 'Pass',
+    attendance: { note: '' },
+    coScholastic: [],
+    remarks: null,
+    gradeKey: [],
+    signatures: [],
+    footerText: '',
+    assessmentNote: 'School assessment',
+  },
+  ...over,
+});
+const impact: ExamCorrectionImpactDTO = {
+  lines: ['Mathematics 60 → 66', 'Grade B → A', 'Report card will be updated'],
+  before: { total: '60', outOf: '100', grade: 'B', outcome: 'PASS', subjectTotal: '60', subjectGrade: 'B' },
+  after: { total: '66', outOf: '100', grade: 'A', outcome: 'PASS', subjectTotal: '66', subjectGrade: 'A' },
+  reportCard: 'WILL_UPDATE',
+  promotion: null,
+};
+
+describe('Results (Module 10, Part 6)', () => {
+  it('the main button follows the state: Fix Problems, Calculate, Approve, Make Report Cards, Release (EXM-UX-13)', async () => {
+    const user = userEvent.setup();
+    const missing = { kind: 'MISSING_MARKS' as const, blocking: true, sectionOfferingId: SECTION_A_ID, sectionLabel: '8-A', message: '8-A Mathematics: 2 marks are missing.', who: 'Priya Nair', fix: { label: 'Open Sheet', to: `/exams/mark-sheets/${SHEET_ID}` }, sheetId: SHEET_ID, studentId: null };
+    let step: ExamResultStep = 'MARKS';
+    const now = () => resultsReadiness([section(step)], step === 'MARKS' ? { rows: [missing] } : {});
+    const api = renderExams(`/exams/${EXAM_ID}/results`, {
+      ...resultsHandlers(now()),
+      [`GET ${API}/exams/${EXAM_ID}/results/readiness`]: () => ({ data: now() }),
+      [`GET ${API}/exams/${EXAM_ID}/results`]: () => ({ data: STEPS.indexOf(step) >= 2 ? run({ status: step === 'APPROVE' ? 'CALCULATED' : 'APPROVED' }) : null }),
+      [`POST ${API}/exams/${EXAM_ID}/results/calculate`]: () => ((step = 'APPROVE'), { data: [run()] }),
+      [`POST ${API}/exams/result-runs/${RUN_ID}/approve`]: () => ((step = 'REPORT_CARDS'), { data: run() }),
+      [`POST ${API}/exams/result-runs/${RUN_ID}/report-cards`]: () => ((step = 'RELEASE'), { data: { runId: RUN_ID, built: 1, unchanged: 0, failed: [{ studentId: AMAN, fullName: 'Aman Gill', message: 'The PDF could not be made.' }], cards: [] } }),
+    });
+    const next = within(await screen.findByRole('region', { name: 'Next step' }));
+    expect(next.getByRole('button', { name: 'Fix Problems' })).toBeInTheDocument();
+    expect(next.getByRole('list', { name: 'Result steps' })).toHaveTextContent('2 of 3 sheets approved');
+    const attention = screen.getByRole('region', { name: 'Needs attention' });
+    expect(attention).toHaveTextContent('8-A Mathematics: 2 marks are missing. Who can fix it: Priya Nair.');
+    expect(within(attention).getByRole('link', { name: /^open sheet/i })).toHaveAttribute('href', `/exams/mark-sheets/${SHEET_ID}`);
+
+    // The teacher finishes; the office comes back to the page.
+    step = 'CALCULATE';
+    window.dispatchEvent(new Event('visibilitychange'));
+    await user.click(await next.findByRole('button', { name: 'Calculate Results' }));
+    await waitFor(() => expect(api.callsTo('/results/calculate', 'POST')[0]?.body).toEqual({ sectionIds: [SECTION_A_ID] }));
+    await user.click(await next.findByRole('button', { name: 'Approve Results' }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Approve Results' }));
+    await user.click(await next.findByRole('button', { name: 'Make Report Cards' }));
+    expect(await next.findByRole('button', { name: 'Release Report Cards' })).toBeInTheDocument();
+    // A card that could not be made is named, with Try Again for just that student.
+    await user.click(await screen.findByRole('button', { name: 'Try Again' }));
+    await waitFor(() => expect(api.callsTo('/report-cards', 'POST').at(-1)?.body).toEqual({ studentIds: [AMAN] }));
+  });
+
+  it('whoever calculated cannot approve: the page says who must, and shows no Approve button (EXM-UX-13)', async () => {
+    const waiting = section('APPROVE');
+    waiting.run = { ...waiting.run!, canApprove: false, whyNotApprove: 'You worked out these results. Someone else must approve them.' };
+    renderExams(`/exams/${EXAM_ID}/results`, resultsHandlers(resultsReadiness([waiting])));
+    expect(await screen.findByTestId('results-next')).toHaveTextContent('You worked out these results. Someone else must approve them.');
+    expect(screen.queryByRole('button', { name: 'Approve Results' })).not.toBeInTheDocument();
+  });
+
+  it('clicking a result shows every step of how it was worked out; outcomes are words, and Not met filters the table (EXM-UX-14)', async () => {
+    const user = userEvent.setup();
+    const r = run();
+    renderExams(`/exams/${EXAM_ID}/results`, {
+      ...resultsHandlers(resultsReadiness([section('APPROVE')]), r),
+      [`GET ${API}/exams/student-results/res-2/explain`]: { data: { resultId: 'res-2', runId: RUN_ID, studentId: AMAN, fullName: 'Aman Gill', subject: r.results[1]!.subjects[0], rulesVersion: 1, sheets: [{ sheetId: SHEET_ID, title: 'Mathematics 8-A', approvedAt: '2026-12-13T05:00:00.000Z', approvedBy: 'Meena Iyer' }] } },
+    });
+    const table = await screen.findByRole('table', { name: 'Results of 8-A' });
+    expect(within(table).getByRole('row', { name: 'Riya Sharma' })).toHaveTextContent('Pass');
+    expect(within(table).getByRole('row', { name: 'Aman Gill' })).toHaveTextContent('Not met');
+    await user.click(screen.getByRole('button', { name: 'Not met (1)' }));
+    expect(within(table).queryByRole('row', { name: 'Riya Sharma' })).not.toBeInTheDocument();
+    await user.click(within(table).getByRole('button', { name: /^Mathematics of Aman Gill: 20 \/ 100/ }));
+    const panel = await screen.findByRole('dialog', { name: 'Aman Gill' });
+    const steps = within(await within(panel).findByRole('list', { name: 'Steps' })).getAllByRole('listitem');
+    expect(steps.map((s) => s.textContent)).toEqual(['1Written20 out of 80', '2Total20 out of 100', '3Grade20% is C']);
+    expect(panel).toHaveTextContent('Exam Rules version 1. Marks from Mathematics 8-A (approved by Meena Iyer');
+    // Grace marks are off in these rules: the button says why.
+    expect(await within(panel).findByText('The Exam Rules of this exam do not allow grace marks.')).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Give Grace Marks' })).toBeDisabled();
+  });
+
+  it('the release summary counts who is ready, on hold and blocked, and Release Now sends one key (EXM-UX-15)', async () => {
+    const user = userEvent.setup();
+    const preview = (blocked: boolean): ExamReleasePreviewDTO => ({
+      examId: EXAM_ID,
+      students: [
+        { studentId: RIYA, fullName: 'Riya Sharma', sectionOfferingId: SECTION_A_ID, sectionLabel: '8-A', state: 'READY', reasons: [], reportCardId: CARD_ID, versionNumber: 1 },
+        { studentId: AMAN, fullName: 'Aman Gill', sectionOfferingId: SECTION_A_ID, sectionLabel: '8-A', state: 'HELD', reasons: ['On hold'], reportCardId: null, versionNumber: 1 },
+        ...(blocked ? [{ studentId: 'x', fullName: 'Zoya Khan', sectionOfferingId: SECTION_B_ID, sectionLabel: '8-B', state: 'BLOCKED' as const, reasons: ['Mathematics is not approved yet.'], reportCardId: null, versionNumber: null }] : []),
+      ],
+      counts: { ready: 1, updates: 0, alreadyReleased: 0, held: 1, blocked: blocked ? 1 : 0 },
+      message: `1 ready, 1 on hold, ${blocked ? 1 : 0} blocked`,
+      canRelease: !blocked,
+    });
+    const api = renderExams(`/exams/${EXAM_ID}/results`, {
+      ...resultsHandlers(resultsReadiness([section('RELEASE'), section('MARKS', { sectionOfferingId: SECTION_B_ID, label: '8-B' })])),
+      [`POST ${API}/exams/${EXAM_ID}/release/preview`]: ({ body }) => ({ data: preview((body as { sectionIds: string[] }).sectionIds.includes(SECTION_B_ID)) }),
+      [`POST ${API}/exams/${EXAM_ID}/release`]: { data: { releaseId: 'rel', examId: EXAM_ID, releaseNumber: 1, releasedAt: '2026-12-14T07:00:00.000Z', releasedBy: 'Asha Rao', students: 1, updates: 0, examStatus: 'RESULTS', message: '1 report card released.', replayed: false } },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Release Report Cards' }));
+    const dialog = await screen.findByRole('dialog', { name: /release report cards/i });
+    expect(await within(dialog).findByTestId('release-summary')).toHaveTextContent('1 ready, 1 on hold, 0 blocked');
+    expect(dialog).toHaveTextContent('On hold and left out: Aman Gill.');
+    // A section with missing marks stops the release and says who and why.
+    await user.click(within(dialog).getByRole('checkbox', { name: /8-B/ }));
+    expect(await within(dialog).findByText('1 ready, 1 on hold, 1 blocked')).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('Zoya Khan (8-B): Mathematics is not approved yet.');
+    expect(within(dialog).getByRole('button', { name: 'Release Now' })).toBeDisabled();
+    await user.click(within(dialog).getByRole('checkbox', { name: /8-B/ }));
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Release Now' })).toBeEnabled());
+    await user.click(within(dialog).getByRole('button', { name: 'Release Now' }));
+    await waitFor(() => expect(api.calls.filter((c) => c.path.endsWith('/release'))).toEqual([expect.objectContaining({ method: 'POST', body: { sectionIds: [SECTION_A_ID] } })]));
+  });
+
+  it('a correction shows what will change before it can be sent, and a new value must be checked again (EXM-UX-16)', async () => {
+    const user = userEvent.setup();
+    const r = run({ status: 'APPROVED' });
+    const api = renderExams(`/exams/${EXAM_ID}/results?student=${RIYA}&subject=${MATHS}`, {
+      ...resultsHandlers(resultsReadiness([section('DONE')]), r),
+      [`GET ${API}/exams/student-results/res-1/explain`]: { data: { resultId: 'res-1', runId: RUN_ID, studentId: RIYA, fullName: 'Riya Sharma', subject: r.results[0]!.subjects[0], rulesVersion: 1, sheets: [] } },
+      [`POST ${API}/exams/corrections/preview`]: { data: impact },
+      [`POST ${API}/exams/corrections`]: { status: 201, data: {} },
+    });
+    const panel = await screen.findByRole('dialog', { name: 'Riya Sharma' });
+    await user.click(within(panel).getByRole('button', { name: 'Request Correction' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Correct a mark of Riya Sharma' });
+    expect(within(dialog).queryByRole('button', { name: 'Send For Approval' })).not.toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/^right mark/i), '66');
+    await user.click(within(dialog).getByRole('button', { name: 'See What Changes' }));
+    const change = await within(dialog).findByRole('region', { name: 'What will change' });
+    expect(within(change).getAllByRole('listitem').map((l) => l.textContent)).toEqual(impact.lines);
+    await user.type(within(dialog).getByLabelText(/^right mark/i), '{Backspace}5');
+    expect(within(dialog).queryByRole('region', { name: 'What will change' })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'See What Changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Send For Approval' }));
+    expect(within(dialog).getByText('Say why the mark is wrong.')).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/^why is it wrong/i), 'Page 3 was not added');
+    await user.click(within(dialog).getByRole('button', { name: 'Send For Approval' }));
+    await waitFor(() => expect(api.calls.find((c) => c.method === 'POST' && c.path.endsWith('/exams/corrections'))?.body).toEqual({ sheetId: SHEET_ID, studentId: RIYA, partKey: 'W', value: '65', reason: 'Page 3 was not added' }));
+  });
+
+  it('the approver sees the same impact and rejects only with a reason (EXM-UX-16)', async () => {
+    const user = userEvent.setup();
+    const c: ExamCorrectionDTO = { correctionId: 'c1', examId: EXAM_ID, examName: 'Half-Yearly', sheetId: SHEET_ID, studentId: RIYA, fullName: 'Riya Sharma', sectionOfferingId: SECTION_A_ID, sectionLabel: '8-A', subjectName: 'Mathematics', partKey: 'W', partName: 'Written', from: '60', to: '66', reason: 'Page 3 was not added', status: 'PENDING', requestedBy: 'Asha Rao', requestedAt: '2026-12-14T05:00:00.000Z', decidedBy: null, decidedAt: null, note: null, impact, canDecide: true, whyNotDecide: null, queryId: 'q1', runId: null };
+    const api = renderExams('/exams/corrections', { [`GET ${API}/exams/corrections`]: { data: [c] }, [`POST ${API}/exams/corrections/c1/reject`]: { data: { ...c, status: 'REJECTED' } } });
+    const card = await screen.findByRole('region', { name: 'Correction for Riya Sharma' });
+    expect(card).toHaveTextContent('Grade B → A');
+    expect(card).toHaveTextContent('From a parent’s question');
+    await user.click(within(card).getByRole('button', { name: /^reject/i }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('The parent who asked will read your reason.');
+    await user.click(within(dialog).getByRole('button', { name: 'Reject' }));
+    expect(await within(dialog).findByText('Say why, so the person who asked understands.')).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/^reason/i), 'Page 3 was counted');
+    await user.click(within(dialog).getByRole('button', { name: 'Reject' }));
+    await waitFor(() => expect(api.callsTo('/corrections/c1/reject', 'POST')[0]?.body).toEqual({ note: 'Page 3 was counted' }));
+  });
+
+  it('a parent’s question opens beside the report card; No Change sends the answer (EXM-PAR-08)', async () => {
+    const user = userEvent.setup();
+    const q: ExamQueryDTO = { queryId: 'q1', examId: EXAM_ID, examName: 'Half-Yearly', studentId: RIYA, fullName: 'Riya Sharma', sectionOfferingId: SECTION_A_ID, sectionLabel: '8-A', reportCardId: CARD_ID, versionNumber: 1, subjectId: null, subjectName: null, category: 'MARKS_ADDED_WRONG', message: 'Page 3 was not added.', status: 'OPEN', decision: null, answer: null, createdAt: '2026-12-14T08:00:00.000Z', decidedAt: null, correctionId: null };
+    const api = renderExams('/exams/queries', {
+      [`GET ${API}/exams/queries`]: { data: [q] },
+      [`GET ${API}/exams/report-cards/${CARD_ID}`]: { data: reportCard() },
+      [`GET ${API}/exams/${EXAM_ID}/results`]: { data: run({ status: 'APPROVED' }) },
+      [`POST ${API}/exams/queries/q1/decide`]: { data: { ...q, status: 'DECIDED' } },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Open the question about Riya Sharma' }));
+    const panel = await screen.findByRole('dialog', { name: 'Riya Sharma' });
+    expect(await within(panel).findByRole('article', { name: 'Report card: Riya Sharma' })).toHaveTextContent('60 / 100');
+    // The question is about the whole card, so the office first picks the subject to correct.
+    expect(await within(panel).findByText('Choose the subject first.')).toBeInTheDocument();
+    await pickOption(user, within(panel).getByRole('combobox', { name: /^subject/i }), 'Mathematics');
+    expect(within(panel).getByRole('button', { name: 'Raise Correction' })).toBeEnabled();
+    await user.click(within(panel).getByRole('button', { name: 'No Change' }));
+    expect(within(panel).getByText('Write what the parent will read.')).toBeInTheDocument();
+    await user.type(within(panel).getByLabelText(/^answer to the parent/i), 'We checked again. 60 is right.');
+    await user.click(within(panel).getByRole('button', { name: 'No Change' }));
+    await waitFor(() => expect(api.callsTo('/queries/q1/decide', 'POST')[0]?.body).toEqual({ decision: 'NO_CHANGE', answer: 'We checked again. 60 is right.' }));
+  });
+
+  it('reports say Draft and "No results yet"; Download CSV only shows with the export permission (EXM-SEC-07)', async () => {
+    const tab: ExamReportDTO = { type: 'tabulation', title: 'Tabulation sheet · Half-Yearly', columns: [{ key: 'name', label: 'Name' }], rows: [{ name: 'Riya Sharma' }], draft: true, notes: ['Draft: some results are not approved or are out of date.'], empty: null };
+    const handlers: Handlers = { [`GET ${API}/exams`]: { data: [exam({ status: 'RESULTS' })] }, [`GET ${API}/exams/reports/tabulation`]: { data: tab } };
+    const office = sessionFor('STAFF');
+    renderExams('/exams/reports?type=tabulation', { ...handlers, [`GET ${API}/auth/me`]: { data: { ...office, permissions: [...office.permissions, 'exam:view', 'exam:report:view'] } } }, 'STAFF');
+    const card = await screen.findByRole('region', { name: tab.title });
+    expect(within(card).getByRole('heading')).toHaveTextContent('Draft');
+    expect(within(card).queryByRole('button', { name: /download csv/i })).not.toBeInTheDocument();
+    expect(card).toHaveTextContent('your login can read reports but not download them');
+  });
+
+  it('an admin may download the CSV; an exam without results says so instead of 0% (EXM-SEC-07)', async () => {
+    const user = userEvent.setup();
+    const base: ExamReportDTO = { type: 'result-analysis', title: 'Result analysis · Half-Yearly', columns: [{ key: 'what', label: 'Subject' }], rows: [], draft: false, notes: [], empty: 'No results yet. Work the results out on the Results screen.' };
+    renderExams('/exams/reports?type=result-analysis', { [`GET ${API}/exams`]: { data: [exam({ status: 'OPEN' })] }, [`GET ${API}/exams/reports/result-analysis`]: { data: base }, [`GET ${API}/exams/reports/tabulation`]: { data: { ...base, type: 'tabulation', title: 'Tabulation sheet · Half-Yearly', rows: [{ what: 'Maths' }], empty: null } } });
+    expect(await screen.findByText(base.empty!)).toBeInTheDocument();
+    expect(screen.queryByText(/0%/)).not.toBeInTheDocument();
+    await pickOption(user, screen.getByRole('combobox', { name: /^report/i }), 'Tabulation sheet');
+    expect(await screen.findByRole('button', { name: 'Download CSV' })).toBeInTheDocument();
   });
 });

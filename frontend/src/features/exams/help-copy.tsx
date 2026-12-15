@@ -1,4 +1,4 @@
-import type { ExamClashDTO, ExamReviewFlagDTO, ExamSheetState, ExamStatus, ExamStudentRowDTO } from '@shared';
+import type { ExamCardStatus, ExamClashDTO, ExamDecisionStatus, ExamOutcome, ExamQueryDTO, ExamQueryStatus, ExamReviewFlagDTO, ExamSheetState, ExamStatus, ExamStudentRowDTO } from '@shared';
 
 /**
  * Module 10 wording in one place, so the same idea reads the same on the Overview, Exam Rules and the exam planner. Short sentences,
@@ -48,6 +48,25 @@ export const COPY = {
   csvHelp: 'Download the template, fill in the marks and upload it. Students are matched by their id, not by their place in the list. Empty cells change nothing.',
   exemptReason: 'Exempt leaves this part out of the total. Say why, e.g. “Medical certificate”. Only school staff see the reason.',
   handOverHelp: 'Give this sheet to another teacher, e.g. when the subject teacher is on leave. The old teacher can no longer open it.',
+
+  // Part 6: results, report cards, release, corrections, questions and reports
+  resultsListIntro: 'Pick an exam to work out its results, approve them and send report cards to parents.',
+  resultsIntro: 'Follow the steps from left to right. The blue button always does the next step. Parents see nothing until you release.',
+  attentionHelp: 'What still stops these results, who can fix it, and a button that opens the right place.',
+  tableHelp: 'Click a name to see the student. Click a result to see how it was worked out.',
+  explainHelp: 'Each step from the approved marks to the grade, in order.',
+  supplementaryResults: 'A supplementary exam has no results of its own. Once its marks are approved, work out the first exam again: the Exam Rules choose which attempt counts.',
+  cardsHelp: 'A report card is a fixed copy of the approved result. If a mark changes later, a new version is made and the old one is kept.',
+  releaseHelp: 'Parents of the chosen students can open the report card straight away. Students on hold are left out.',
+  holdHelp: 'The parent sees “Results not yet released” and is never told why. The reason is only for school staff.',
+  graceHelpTab: 'A few extra marks for one subject, if your Exam Rules allow it. A second person approves them. The typed marks never change.',
+  graceNotAllowed: 'The Exam Rules of this exam do not allow grace marks.',
+  correctionsIntro: 'Changes to marks that were already approved. A second person approves each one. The old report card stays with parents until you release the new one.',
+  correctionHelp: 'Type the right mark and say why. You see what will change before you send it. Someone else approves it.',
+  queriesIntro: 'Questions from parents about a released report card. Check the marks, then answer, or ask for a correction.',
+  reportsIntro: 'Lists and numbers for your files and meetings. “Draft” means some marks or results are not approved yet.',
+  noExport: 'Ask the School Admin if you need the file: your login can read reports but not download them.',
+  supplementaryHelpDialog: 'A second chance for some students. It gets its own student list, date sheet and marks. Both results are kept.',
 } as const;
 
 /** Marks sheet states, as words and a badge colour. */
@@ -58,6 +77,22 @@ export const SHEET_STATE_TONES: Record<ExamSheetState, 'neutral' | 'brand' | 'su
   RETURNED: 'warning',
   APPROVED: 'success',
 };
+
+/** What parents read. Never a code, a reason for a hold or another child's name. */
+export const PARENT_EXAM_COPY = {
+  intro: 'See exam dates, hall tickets and report cards here. Something looks wrong in a result? Press Ask About This Result.',
+  notReleased: 'Results not yet released',
+  notReleasedHelp: 'The report card will show here when the school releases it.',
+  askHelp: 'The school checks the result and answers here. For example “Page 3 of the Maths paper was not added”.',
+} as const;
+
+type Tone = 'neutral' | 'brand' | 'success' | 'warning' | 'danger' | 'sun';
+export const OUTCOME_TONES: Record<ExamOutcome, Tone> = { PASS: 'success', NOT_MET: 'danger', INCOMPLETE: 'warning', NOT_APPLICABLE: 'neutral', NEEDS_REVIEW: 'warning', WITHHELD: 'neutral' };
+export const DECISION_TONES: Record<ExamDecisionStatus, Tone> = { PENDING: 'sun', APPROVED: 'success', REJECTED: 'neutral' };
+export const CARD_TONES: Record<ExamCardStatus, Tone> = { READY: 'sun', RELEASED: 'success', REPLACED: 'neutral' };
+export const QUERY_TONES: Record<ExamQueryStatus, Tone> = { OPEN: 'sun', UNDER_REVIEW: 'brand', DECIDED: 'success', CLOSED: 'neutral' };
+/** The answer in a few words, the same for the office and the parent. */
+export const QUERY_DECISION_WORDS: Record<NonNullable<ExamQueryDTO['decision']>, string> = { NO_CHANGE: 'Result is right, no change', CORRECTED: 'Mark corrected', NOT_CORRECTED: 'Checked, no change' };
 
 export const REVIEW_FLAG_TONES: Record<ExamReviewFlagDTO['severity'], 'neutral' | 'warning'> = { INFO: 'neutral', CHECK: 'warning' };
 

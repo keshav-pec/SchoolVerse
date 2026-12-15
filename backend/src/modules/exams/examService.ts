@@ -49,10 +49,10 @@ async function annualOutcomes(ctx: ServiceContext, studentIds: string[], academi
   if (exams.length === 0) return out;
   const examIds = exams.map((e) => e._id);
   const [candidates, runs, rules, corrections] = await Promise.all([
-    ExamCandidate.find({ tenantId: ctx.tenantId, examId: { $in: examIds }, studentId: { $in: studentIds }, removedAt: null, notTaking: false }).select('examId studentId classOfferingId').lean<{ examId: string; studentId: string; classOfferingId: string }[]>(),
+    ExamCandidate.find({ tenantId: ctx.tenantId, examId: { $in: examIds }, studentId: { $in: studentIds }, removedAt: null, notTaking: false }).select('examId studentId classOfferingId sectionOfferingId').lean<{ examId: string; studentId: string; classOfferingId: string; sectionOfferingId: string }[]>(),
     ExamResultRun.find({ tenantId: ctx.tenantId, examId: { $in: examIds }, status: 'APPROVED' }).select('_id examId').lean<{ _id: string; examId: string }[]>(),
     ExamRules.find({ tenantId: ctx.tenantId, _id: { $in: [...new Set(exams.map((e) => e.rulesId))] } }).lean<ExamRulesDoc[]>(),
-    ExamCorrection.find({ tenantId: ctx.tenantId, academicSessionId, studentId: { $in: studentIds }, status: 'APPROVED' }).select('studentId decidedAt').lean<{ studentId: string; decidedAt: Date | null }[]>(),
+    ExamCorrection.find({ tenantId: ctx.tenantId, academicSessionId, studentId: { $in: studentIds }, status: 'APPROVED' }).sort({ decidedAt: 1 }).select('studentId decidedAt examId sectionOfferingId').lean<{ studentId: string; decidedAt: Date | null; examId: string; sectionOfferingId: string }[]>(),
   ]);
   const results = await ExamResult.find({ tenantId: ctx.tenantId, runId: { $in: runs.map((r) => r._id) }, studentId: { $in: studentIds } }).select('examId studentId outcome exactPercent').lean<{ examId: string; studentId: string; outcome: string; exactPercent: string | null }[]>();
   for (const studentId of studentIds) {
@@ -66,6 +66,7 @@ async function annualOutcomes(ctx: ServiceContext, studentIds: string[], academi
     const reasons: string[] = [];
     let incomplete = false;
     let notMet = false;
+    const look: { examId: string; why: 'INCOMPLETE' | 'NOT_MET' }[] = [];
     const parts = group.combine.map((c) => {
       const exam = exams.filter((e) => e.combineKey === c.key && mine.some((m) => m.examId === e._id)).at(-1) ?? null;
       const result = exam ? results.find((r) => r.examId === exam._id && r.studentId === studentId) : undefined;
@@ -73,26 +74,33 @@ async function annualOutcomes(ctx: ServiceContext, studentIds: string[], academi
       if (!exam || !result) {
         incomplete = true;
         reasons.push(`${c.label} has no approved result yet.`);
+        if (exam) look.push({ examId: exam._id, why: 'INCOMPLETE' });
       } else if (result.outcome === 'INCOMPLETE') {
         incomplete = true;
         reasons.push(`${c.label} (${exam.name}) is incomplete.`);
+        look.push({ examId: exam._id, why: 'INCOMPLETE' });
       } else if (result.outcome === 'NOT_MET') {
         notMet = true;
         reasons.push(`${c.label} (${exam.name}) is Not met.`);
+        look.push({ examId: exam._id, why: 'NOT_MET' });
       }
       return { key: c.key, label: c.label, weight: c.weight, examId: exam?._id ?? null, examName: exam?.name ?? null, percentFrac: percent };
     });
     const year = combineYear(parts.map((p) => ({ weight: p.weight, percent: p.percentFrac })));
     const decimals = ruleDoc?.content.displayDecimals ?? 2;
-    const corrected = corrections.filter((x) => x.studentId === studentId && x.decidedAt).map((x) => x.decidedAt!.getTime());
+    const corrected = corrections.filter((x) => x.studentId === studentId && x.decidedAt).at(-1) ?? null;
+    const outcome = incomplete ? 'INCOMPLETE' : notMet ? 'NOT_MET' : 'PASS';
+    const review = look.find((l) => l.why === outcome);
     out.set(studentId, {
       studentId,
       academicSessionId,
-      outcome: incomplete ? 'INCOMPLETE' : notMet ? 'NOT_MET' : 'PASS',
+      outcome,
       percent: year ? roundText(year, decimals, true) : null,
       parts: parts.map(({ percentFrac, ...p }) => ({ ...p, percent: percentFrac ? roundText(percentFrac, decimals, true) : null })),
       reasons,
-      correctedAt: corrected.length ? new Date(Math.max(...corrected)).toISOString() : null,
+      correctedAt: corrected?.decidedAt?.toISOString() ?? null,
+      reviewExam: review ? { examId: review.examId, sectionOfferingId: mine.find((m) => m.examId === review.examId)!.sectionOfferingId } : null,
+      correctedExam: corrected ? { examId: corrected.examId, sectionOfferingId: corrected.sectionOfferingId } : null,
     });
   }
   return out;

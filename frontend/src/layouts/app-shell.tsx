@@ -46,6 +46,9 @@ import {
   NotebookPen,
   KeyRound,
   PencilLine,
+  ListOrdered,
+  FilePenLine,
+  MessageCircleQuestion,
 } from 'lucide-react';
 import { SchoolLogo } from '@/components/sv/school-logo';
 import { Avatar } from '@/components/ui/avatar';
@@ -198,6 +201,10 @@ const NAV: NavSection[] = [
       { to: '/exams/rules', label: 'Exam Rules', Icon: SlidersHorizontal, permission: 'exam:view', when: (_u, can) => can('exam:setup') || can('exam:result:approve') },
       { to: '/exams/my-marks', label: 'My Marks', Icon: PencilLine, permission: 'exam:marks:enter', when: (u) => u.role === 'FACULTY' },
       { to: '/exams/review', label: 'Marks Review', Icon: ClipboardCheck, permission: 'exam:marks:review' },
+      { to: '/exams/results', label: 'Results', Icon: ListOrdered, permission: 'exam:view', when: (_u, can) => can('exam:plan') || can('exam:result:approve') || can('exam:result:release') || can('exam:correct') || can('exam:report:view') },
+      { to: '/exams/corrections', label: 'Corrections', Icon: FilePenLine, permission: 'exam:view', when: (_u, can) => can('exam:correct') || can('exam:result:approve') },
+      { to: '/exams/queries', label: 'Parent Questions', Icon: MessageCircleQuestion, permission: 'exam:correct' },
+      { to: '/exams/reports', label: 'Exam Reports', Icon: FileBarChart, permission: 'exam:report:view' },
       { to: '/exams/access', label: 'Exam Access', Icon: KeyRound, permission: 'user:manage' },
     ],
   },
@@ -298,6 +305,10 @@ const CRUMBS: [string, string[]][] = [
   ['/exams/mark-sheets/', ['Exams', 'Marks Sheet']],
   ['/exams/remarks/', ['Exams', 'Remarks']],
   ['/exams/sittings/', ['Exams', 'Exam-Day Register']],
+  ['/exams/results', ['Exams', 'Results']],
+  ['/exams/corrections', ['Exams', 'Corrections']],
+  ['/exams/queries', ['Exams', 'Parent Questions']],
+  ['/exams/reports', ['Exams', 'Exam Reports']],
   ['/exams/', ['Exams', 'Exam Planner']],
   ['/exams', ['Exams', 'Overview']],
   ['/attendance/today', ['Attendance', 'Today']],
@@ -344,6 +355,7 @@ const CRUMBS: [string, string[]][] = [
 function crumbsFor(pathname: string): string[] {
   if (pathname === '/') return ['Home'];
   if (pathname === '/academics') return ['Academics', 'Academic Setup'];
+  if (/^\/exams\/[^/]+\/results$/.test(pathname)) return ['Exams', 'Results', 'Exam'];
   return CRUMBS.find(([prefix]) => pathname.startsWith(prefix))?.[1] ?? ['Page'];
 }
 

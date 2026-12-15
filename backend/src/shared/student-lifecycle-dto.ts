@@ -211,7 +211,8 @@ export interface PromotionRowDTO {
   suggestedSectionLabel: string | null;
   isFinalClass: boolean;
   suggestedDecision: PromotionDecision | null;
-  reasons: { code: PromotionReviewReason; message: string }[];
+  /** `examResult`: for an exam reason, the result to open (exam and section). */
+  reasons: { code: PromotionReviewReason; message: string; examResult?: { examId: string; sectionOfferingId: string } | null }[];
 }
 
 export interface PromotionReadinessDTO {

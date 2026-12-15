@@ -14,6 +14,7 @@ import { ErrorState } from '@/components/sv/error-state';
 import { TabIntro } from '@/components/sv/help';
 import { PageHeader } from '@/components/sv/page-header';
 import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 import { FormProblem } from '@/lib/errors';
 import { useSections } from '../academic/api';
 import { useStudentMutation } from './api';
@@ -40,6 +41,9 @@ function nextText(row: PromotionRowDTO) {
 
 function ReviewRow({ row, choice, onChange }: { row: PromotionRowDTO; choice: Choice; onChange: (c: Choice) => void }) {
   const sections = useSections(row.nextClassOfferingId ?? undefined, choice.decision === 'PROMOTE' && Boolean(row.nextClassOfferingId));
+  const { can } = useAuth();
+  const exam = row.reasons.find((r) => r.examResult)?.examResult;
+  const canSeeResult = can('exam:plan') || can('exam:result:approve') || can('exam:result:release') || can('exam:correct') || can('exam:report:view');
   const decisions: PromotionDecision[] = row.isFinalClass ? ['PASSED_OUT', 'REPEAT', 'LEAVING', 'HOLD'] : ['PROMOTE', 'REPEAT', 'LEAVING', 'HOLD'];
   return (
     <li className="flex flex-wrap items-center gap-3 px-4 py-3" data-testid="review-row">
@@ -53,7 +57,17 @@ function ReviewRow({ row, choice, onChange }: { row: PromotionRowDTO; choice: Ch
             {row.fromSection ? `-${row.fromSection}` : ''}
           </span>
         </p>
-        <p className="text-[13px] text-muted">{row.reasons.map((r) => r.message).join(' ')}</p>
+        <p className="text-[13px] text-muted">
+          {row.reasons.map((r) => r.message).join(' ')}
+          {exam && canSeeResult && (
+            <>
+              {' '}
+              <Link to={`/exams/${exam.examId}/results?section=${exam.sectionOfferingId}&student=${row.studentId}`} className="font-semibold text-brand hover:underline" aria-label={`See the exam result of ${row.fullName}`}>
+                See Exam Result
+              </Link>
+            </>
+          )}
+        </p>
       </div>
       <Combobox
         aria-label={`What happens to ${row.fullName}`}

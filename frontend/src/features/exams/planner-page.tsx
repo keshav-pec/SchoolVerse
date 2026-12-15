@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { Ban, Check, RefreshCw, Save } from 'lucide-react';
 import { EXAM_PLANNING_STATUSES, EXAM_TYPES, EXAM_TYPE_LABELS, type ExamDTO, type ExamReadinessDTO, type ExamType } from '@shared';
+import { BackLink } from '@/components/sv/back-link';
 import { ConfirmDialog } from '@/components/sv/confirm-dialog';
 import { ErrorState } from '@/components/sv/error-state';
 import { TabIntro } from '@/components/sv/help';
@@ -172,19 +173,24 @@ export function ExamPlannerPage() {
   const e = exam.data;
   return (
     <div className="space-y-4">
-      <PageHeader
-        title={
-          <span className="flex flex-wrap items-center gap-2">
-            {e.name} <ExamStatusBadge status={e.status} />
-          </span>
-        }
-        description={`${EXAM_TYPE_LABELS[e.type]} · ${Object.values(e.classNames).join(', ')} · ${examDates(e)}`}
-        actions={
-          <Button asChild variant="outline" size="sm">
-            <Link to="/exams">Back To Exams</Link>
-          </Button>
-        }
-      />
+      <div>
+        <BackLink to="/exams">Exams</BackLink>
+        <PageHeader
+          title={
+            <span className="flex flex-wrap items-center gap-2">
+              {e.name} <ExamStatusBadge status={e.status} />
+            </span>
+          }
+          description={`${EXAM_TYPE_LABELS[e.type]} · ${Object.values(e.classNames).join(', ')} · ${examDates(e)}`}
+          actions={
+            e.marks && (
+              <Button asChild variant="outline" size="sm">
+                <Link to={`/exams/${e.examId}/results`}>Open Results</Link>
+              </Button>
+            )
+          }
+        />
+      </div>
       <TabIntro title="Exam planner">
         <p>{COPY.plannerIntro}</p>
       </TabIntro>

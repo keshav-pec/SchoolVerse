@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { chooseOption, expectToast, financeBar, login, pageAs, schoolDate, visualPage } from './helpers';
+import { chooseOption, expectToast, financeBar, login, pageAs, schoolDate, visualPage, VIEWPORTS } from './helpers';
 
 /**
  * Exams (Module 10, Parts 2 and 4). Runs in its own project after the first one (people, students, spaces, timetable, attendance) and before the
@@ -11,6 +11,9 @@ import { chooseOption, expectToast, financeBar, login, pageAs, schoolDate, visua
  * submits the exam-day register with one 8-A student absent. The admin opens marks entry; Priya enters 8-A Maths (a 0, the absent
  * student's AB, the rest typed, Internal pasted) and submits; the admin sends one mark back, Priya fixes it, approver@ approves. Last, the
  * exam is cancelled (nothing is deleted), so the later specs can still deactivate Mohali and close the year.
+ *
+ * Part 6 uses a second, one-subject exam made through the API up to approved marks: the results are worked out, approved and released, the
+ * parent reads the report card and asks about Maths, and the corrected card is released. It ends fully released, which blocks nothing later.
  */
 
 /** The school's date n days from today: the first paper is today, so its exam-day register can be taken. */
@@ -300,4 +303,223 @@ test.describe('exams', () => {
     await financeBar(page);
     await expect(page.getByRole('region', { name: 'All exams' })).toContainText('Cancelled');
   });
+});
+
+// ═════════════════════════════════════════════════════════════ Part 6: results, report cards, the parent and a correction
+
+const EXAM_NAME = 'Maths Test';
+
+/** A "Maths Test" for Class 8, today, with every marks sheet entered by the admin and approved by approver@. Returns its id and Arjun's section. */
+async function approvedExam(admin: Page, approver: Page) {
+  const call = async <T>(page: Page, method: 'get' | 'post' | 'patch', path: string, data?: object): Promise<T> => {
+    const res = await page.request[method](`/api/v1${path}`, data ? { data, headers: { 'Idempotency-Key': `e2e-${path}` } } : undefined);
+    if (!res.ok()) throw new Error(`${method.toUpperCase()} ${path} failed: ${res.status()} ${await res.text()}`);
+    return (await res.json()).data as T;
+  };
+  const session = (await call<{ academicSessionId: string; name: string }[]>(admin, 'get', '/academic-sessions')).find((x) => x.name.includes('2026-27'))!;
+  const campus = (await call<{ locationId: string; displayName: string }[]>(admin, 'get', '/master/locations')).find((x) => x.displayName.includes('Mohali'))!;
+  const scope = { locationId: campus.locationId, academicSessionId: session.academicSessionId };
+  const { active } = await call<{ active: { classNames: Record<string, string>; subjectNames: Record<string, string> } }>(admin, 'get', `/exams/rules?locationId=${scope.locationId}&academicSessionId=${scope.academicSessionId}`);
+  const maths = Object.entries(active.subjectNames).find(([, name]) => name.startsWith('Math'))![0];
+
+  const layout = await call<{ layoutId: string; revision: number }>(admin, 'post', '/exams/layouts', { ...scope, starter: 'MARKS_REPORT' });
+  await call(approver, 'post', `/exams/layouts/${layout.layoutId}/approve`, { revision: layout.revision });
+  const day = isoIn(0);
+  const exam = await call<{ examId: string; sectionLists: { sectionOfferingId: string; label: string }[] }>(admin, 'post', '/exams', { ...scope, name: EXAM_NAME, type: 'UNIT_TEST', classOfferingIds: Object.keys(active.classNames), subjectIds: [maths], startDate: day, endDate: day, marksDueDate: day, layoutId: layout.layoutId });
+  let students = 0;
+  for (const s of exam.sectionLists) {
+    const list = await call<{ rosterHash: string; rows: unknown[] }>(admin, 'get', `/exams/${exam.examId}/students?sectionId=${s.sectionOfferingId}`);
+    await call(admin, 'post', `/exams/${exam.examId}/students/confirm`, { sectionId: s.sectionOfferingId, rosterHash: list.rosterHash });
+    students += list.rows.length;
+  }
+  const paper = (await call<{ sittings: { sittingId: string; version: number }[] }>(admin, 'get', `/exams/${exam.examId}/date-sheet`)).sittings[0]!;
+  const roomIds: string[] = [];
+  let seats = 0;
+  for (const room of (await call<{ rooms: { physicalSpaceId: string; capacity: number | null }[] }>(admin, 'get', `/exams/${exam.examId}/options`)).rooms) {
+    if (seats >= students) break;
+    if (!room.capacity) continue;
+    roomIds.push(room.physicalSpaceId);
+    seats += room.capacity;
+  }
+  await call(admin, 'patch', `/exams/${exam.examId}/papers/${paper.sittingId}`, { version: paper.version, date: day, startTime: '14:00', durationMinutes: 60, roomIds });
+  await call(admin, 'post', `/exams/${exam.examId}/date-sheet/publish`, {});
+  await call(admin, 'post', `/exams/${exam.examId}/hall-tickets/release`, {});
+  const { revision } = await call<{ revision: number }>(admin, 'get', `/exams/${exam.examId}`);
+  await call(admin, 'post', `/exams/${exam.examId}/open-marks`, { revision });
+  for (const { sheetId } of await call<{ sheetId: string }[]>(admin, 'get', `/exams/${exam.examId}/mark-sheets`)) {
+    type Sheet = { kind: string; revision: number; rowsHash: string; columns: { key: string }[]; rows: { studentId: string; fullName: string }[] };
+    const sheet = await call<Sheet>(admin, 'get', `/exams/mark-sheets/${sheetId}`);
+    const value = (col: string, name: string) => (sheet.kind === 'REMARKS' ? 'Works well in class.' : sheet.kind !== 'SUBJECT' ? 'A' : col === 'W' ? (name.startsWith('Arjun') ? '50' : '60') : '15');
+    const cells = sheet.rows.flatMap((r) => sheet.columns.map((c) => ({ studentId: r.studentId, partKey: c.key, value: value(c.key, r.fullName), version: 0 })));
+    if (cells.length) await call(admin, 'patch', `/exams/mark-sheets/${sheetId}/cells`, { cells });
+    const typed = await call<Sheet>(admin, 'get', `/exams/mark-sheets/${sheetId}`);
+    await call(admin, 'post', `/exams/mark-sheets/${sheetId}/submit`, { revision: typed.revision, rowsHash: typed.rowsHash });
+    await call(approver, 'post', `/exams/mark-sheets/${sheetId}/approve`, { revision: (await call<Sheet>(approver, 'get', `/exams/mark-sheets/${sheetId}`)).revision });
+  }
+  return exam.examId;
+}
+
+test.describe('exam results', () => {
+  test.describe.configure({ mode: 'serial' });
+  let examId = '';
+
+  test('the admin works out the results; approver@ approves them; the admin releases 8-A', async ({ page, browser }) => {
+    await login(page, 'admin@greenfield.demo');
+    const approver = await pageAs(browser, 'approver@greenfield.demo');
+    examId = await approvedExam(page, approver);
+
+    await page.goto('/exams/results');
+    await financeBar(page);
+    await page.getByRole('link', { name: `Open results of ${EXAM_NAME}` }).click();
+    const next = page.getByRole('region', { name: 'Next step' });
+    await next.getByRole('button', { name: 'Calculate Results' }).click();
+    await expectToast(page, /^Results worked out for 8-A/);
+    // Whoever calculated never approves their own results.
+    await expect(next.getByRole('button', { name: 'Approve Results' })).toHaveCount(0);
+
+    await approver.goto(`/exams/${examId}/results`);
+    await approver.getByRole('button', { name: 'Approve Results' }).click();
+    await approver.getByRole('alertdialog').getByRole('button', { name: 'Approve Results' }).click();
+    await expectToast(approver, /^Results approved for 8-A/);
+    await approver.context().close();
+
+    await page.reload();
+    await next.getByRole('button', { name: 'Make Report Cards' }).click();
+    await expectToast(page, /\d+ report cards made\./);
+    await next.getByRole('button', { name: 'Release Report Cards' }).click();
+    const dialog = page.getByRole('dialog', { name: /^Release report cards/ });
+    await dialog.getByRole('button', { name: 'Clear' }).click();
+    await dialog.getByRole('checkbox', { name: '8-A' }).check();
+    await expect(dialog.getByTestId('release-summary')).toContainText(/^\d+ ready, 0 on hold, 0 blocked/);
+    await dialog.getByRole('button', { name: 'Release Now' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('tablist', { name: 'Sections' }).getByRole('tab', { name: /^8-A/ })).toContainText('Released');
+
+    // Why is Arjun's Maths what it is?
+    await page.goto(`/exams/${examId}/results`);
+    await page.getByRole('tablist', { name: 'Sections' }).getByRole('tab', { name: /^8-A/ }).click();
+    await page.getByRole('button', { name: /^Mathematics of Arjun .*65 \/ 100/ }).click();
+    const panel = page.getByRole('dialog', { name: /^Arjun/ });
+    await expect(panel.getByRole('list', { name: 'Steps' }).getByRole('listitem').first()).toBeVisible();
+    await expect(panel).toContainText('Exam Rules version 1.');
+  });
+
+  test('the parent reads and downloads the report card, then asks about Maths', async ({ page }) => {
+    await login(page, 'parent@greenfield.demo');
+    await page.goto('/parent/exams');
+    await page.getByRole('tab', { name: /Arjun/ }).click();
+    const exam = page.getByRole('region', { name: EXAM_NAME });
+    await expect(exam.getByRole('button', { name: 'Hall Ticket' })).toBeVisible();
+    await exam.getByRole('button', { name: `View the report card of ${EXAM_NAME}` }).click();
+    await expect(page.getByRole('article', { name: /^Report card: Arjun/ })).toContainText('65 / 100');
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download Report Card' }).click();
+    expect((await download).suggestedFilename()).toMatch(/^report-card-Arjun.*-v1\.pdf$/);
+
+    await page.getByRole('button', { name: 'Ask About This Result' }).click();
+    const ask = page.getByRole('dialog', { name: 'Ask about this result' });
+    await chooseOption(ask.getByRole('combobox', { name: /^Subject/ }), 'Mathematics');
+    await chooseOption(ask.getByRole('combobox', { name: /^What looks wrong/ }), 'Marks added up wrongly');
+    await ask.getByLabel(/^Your message/).fill('Page 3 of the Maths paper was not added.');
+    await ask.getByRole('button', { name: 'Send To School' }).click();
+    await expectToast(page, /^Sent\./);
+    await page.getByRole('main').getByRole('link', { name: 'Exams' }).click();
+    await expect(page.getByRole('region', { name: 'My questions' })).toContainText('Sent');
+  });
+
+  test('the office raises a correction; approver@ approves it; the update is released and the parent sees it', async ({ page, browser }) => {
+    await login(page, 'admin@greenfield.demo');
+    await page.goto('/exams/queries');
+    await financeBar(page);
+    await page.getByRole('button', { name: /^Open the question about Arjun/ }).click();
+    const question = page.getByRole('dialog', { name: /^Arjun/ });
+    await expect(question).toContainText('Page 3 of the Maths paper was not added.');
+    await expect(question.getByRole('article', { name: /^Report card: Arjun/ })).toBeVisible();
+    await page.screenshot({ path: 'e2e/screenshots/exams-desktop-question.png' });
+    await question.getByRole('button', { name: 'Raise Correction' }).click();
+    const fix = page.getByRole('dialog', { name: /^Correct a mark of Arjun/ });
+    await chooseOption(fix.getByRole('combobox', { name: /^Which mark/ }), 'Written');
+    await fix.getByLabel(/^Right mark/).fill('56');
+    await fix.getByLabel(/^Why is it wrong/).fill('Page 3 adds 6 marks');
+    await fix.getByRole('button', { name: 'See What Changes' }).click();
+    await expect(fix.getByRole('region', { name: 'What will change' })).toContainText('65');
+    await page.screenshot({ path: 'e2e/screenshots/exams-desktop-correction.png' });
+    await fix.getByRole('button', { name: 'Send For Approval' }).click();
+    await expectToast(page, /^Correction sent\./);
+
+    const approver = await pageAs(browser, 'approver@greenfield.demo');
+    await approver.goto('/exams/corrections');
+    await financeBar(approver);
+    await approver.getByRole('button', { name: /^Approve the correction for Arjun/ }).click();
+    await expectToast(approver, /^Correction approved\./);
+    await approver.context().close();
+
+    // Until the update is released the parent still reads the first card.
+    const parent = await pageAs(browser, 'parent@greenfield.demo');
+    await parent.goto('/parent/exams');
+    await parent.getByRole('tab', { name: /Arjun/ }).click();
+    const exam = parent.getByRole('region', { name: EXAM_NAME });
+    await expect(exam).toContainText('Released');
+    await expect(exam).not.toContainText('Updated on');
+
+    // Everything that is ready goes out: the update for 8-A and the other sections.
+    await page.goto(`/exams/${examId}/results`);
+    await page.getByRole('button', { name: 'Release Report Cards' }).click();
+    const dialog = page.getByRole('dialog', { name: /^Release report cards/ });
+    await expect(dialog.getByTestId('release-summary')).toContainText('0 blocked');
+    await dialog.getByRole('button', { name: 'Release Now' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByTestId('results-next')).toContainText('Every report card is released or on hold.');
+
+    await parent.reload();
+    await expect(exam).toContainText('Updated on');
+    await expect(exam.getByRole('list', { name: 'Older report cards' })).toContainText('Replaced by a newer version.');
+    await expect(parent.getByRole('region', { name: 'My questions' })).toContainText('Mark corrected');
+    await exam.getByRole('button', { name: `View the report card of ${EXAM_NAME}` }).click();
+    await expect(parent.getByRole('article', { name: /^Report card: Arjun/ })).toContainText('71 / 100');
+    await parent.context().close();
+  });
+
+  for (const [label, width, height] of VIEWPORTS) {
+    test(`visual pass at ${label} size`, async ({ browser }) => {
+      const { context, page, shot, noOverflow } = await visualPage(browser, 'exams', label, width, height);
+      await login(page, 'admin@greenfield.demo');
+      await page.goto('/exams');
+      await financeBar(page);
+      const look = async (name: string, path: string, ready: Locator) => {
+        await page.goto(path);
+        await expect(ready.first()).toBeVisible();
+        await shot(name);
+        await noOverflow(name);
+      };
+      await look('overview', '/exams', page.getByTestId('next-step'));
+      await look('results-list', '/exams/results', page.getByRole('region', { name: 'Exams with marks' }));
+      await look('results', `/exams/${examId}/results`, page.getByRole('table', { name: /^Results of 8-A/ }));
+      await page.getByRole('button', { name: /^Mathematics of Arjun/ }).click();
+      await expect(page.getByRole('dialog', { name: /^Arjun/ }).getByRole('list', { name: 'Steps', exact: true }).getByRole('listitem').first()).toBeVisible();
+      await page.screenshot({ path: `e2e/screenshots/exams-${label}-explain.png` });
+      await look('report-cards', `/exams/${examId}/results?tab=cards`, page.getByRole('button', { name: /^View the report card of Arjun/ }));
+      await page.getByRole('button', { name: /^View the report card of Arjun/ }).click();
+      await expect(page.getByRole('article', { name: /^Report card: Arjun/ })).toBeVisible();
+      await page.screenshot({ path: `e2e/screenshots/exams-${label}-report-card.png` });
+      await look('corrections', '/exams/corrections?status=APPROVED', page.getByRole('region', { name: /^Correction for Arjun/ }));
+      await look('questions', '/exams/queries?status=DECIDED', page.getByRole('region', { name: 'Questions' }));
+      for (const type of ['marks-progress', 'tabulation', 'result-analysis']) await look(`report-${type}`, `/exams/reports?type=${type}`, page.getByRole('button', { name: 'Download CSV' }));
+      await context.close();
+
+      const family = await visualPage(browser, 'exams-parent', label, width, height);
+      await login(family.page, 'parent@greenfield.demo');
+      await family.page.goto('/parent/exams');
+      await family.page.getByRole('tab', { name: /Arjun/ }).click();
+      const exam = family.page.getByRole('region', { name: EXAM_NAME });
+      await expect(exam).toBeVisible();
+      await family.shot('exams');
+      await family.noOverflow('parent exams');
+      await exam.getByRole('button', { name: `View the report card of ${EXAM_NAME}` }).click();
+      await expect(family.page.getByRole('article', { name: /^Report card: Arjun/ })).toBeVisible();
+      await family.shot('report-card');
+      await family.noOverflow('parent report card');
+      await family.context.close();
+    });
+  }
 });

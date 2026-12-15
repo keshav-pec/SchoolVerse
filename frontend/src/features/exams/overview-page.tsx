@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ArrowRight, CalendarPlus, CheckCircle2, Copy, ListChecks } from 'lucide-react';
-import { EXAM_TYPE_LABELS, type ExamDTO } from '@shared';
+import { EXAM_TYPE_LABELS, type ExamDTO, type Permission } from '@shared';
 import { ErrorState } from '@/components/sv/error-state';
 import { HelpHeading, TabIntro } from '@/components/sv/help';
 import { PageHeader } from '@/components/sv/page-header';
@@ -19,14 +19,16 @@ import { ExamStatusBadge, ReadinessCard } from './bits';
 import { COPY, type PlannerStep } from './help-copy';
 import { NewExamDialog } from './new-exam-dialog';
 
-/** What to do next on an exam, in words, and the planner step that does it. */
-export function nextStep(exam: ExamDTO): { text: string; step: PlannerStep; done?: boolean } {
+/** What to do next on an exam, in words, and the planner step (or the Results screen) that does it. */
+export function nextStep(exam: ExamDTO): { text: string; step: PlannerStep; results?: boolean; done?: boolean } {
   const open = exam.sectionLists.filter((s) => s.state !== 'CONFIRMED').length;
   if (exam.status === 'CANCELLED') return { text: 'This exam was cancelled.', step: 'details', done: true };
   const m = exam.marks;
+  if (exam.status === 'RELEASED' || exam.status === 'CLOSED') return { text: 'The report cards are with parents', step: 'marks', results: true, done: true };
+  if (exam.status === 'RESULTS') return { text: 'Check, approve and release the results', step: 'marks', results: true };
   if (m) {
     if (m.submitted > 0) return { text: `${plural(m.submitted, 'marks sheet')} waiting for review`, step: 'marks' };
-    if (m.approved === m.sheets) return { text: 'All marks are approved', step: 'marks', done: true };
+    if (m.approved === m.sheets) return { text: exam.supplementaryOf ? `All marks are approved: work out the results of ${exam.supplementaryOf.name} again` : 'All marks are approved: work out the results', step: 'marks', results: true };
     return { text: `Marks entry is open: ${m.approved} of ${plural(m.sheets, 'sheet')} approved`, step: 'marks' };
   }
   if (exam.paperCount === 0) return { text: 'Make the papers from the Exam Rules', step: 'details' };
@@ -35,6 +37,13 @@ export function nextStep(exam: ExamDTO): { text: string; step: PlannerStep; done
   if (exam.dateSheet.changedSincePublish) return { text: 'The date sheet changed: publish it again', step: 'date-sheet' };
   if (!exam.hallTicketsReleasedAt) return { text: 'Release the hall tickets', step: 'hall-tickets' };
   return { text: 'Ready for exam day: check rooms and duties', step: 'rooms', done: true };
+}
+
+/** Where "Open" goes for this person: the next step's screen, or Results for someone who may not plan exams (an approver). */
+export function openExam(exam: ExamDTO, can: (p: Permission) => boolean): { to: string; label: string } | null {
+  const next = nextStep(exam);
+  if (exam.marks && (next.results || !can('exam:plan'))) return { to: `/exams/${exam.examId}/results`, label: 'Open Results' };
+  return can('exam:plan') ? { to: `/exams/${exam.examId}?step=${next.step}`, label: 'Open Planner' } : null;
 }
 
 /** The exam that matters now: the next one still to happen, else the latest. */
@@ -47,7 +56,9 @@ export function currentExam(exams: ExamDTO[]): ExamDTO | null {
 export const examDates = (e: Pick<ExamDTO, 'startDate' | 'endDate'>) => (e.startDate === e.endDate ? formatDateOnly(e.startDate) : `${formatDateOnly(e.startDate)} – ${formatDateOnly(e.endDate)}`);
 
 function CurrentExamCard({ exam }: { exam: ExamDTO }) {
+  const { can } = useAuth();
   const next = nextStep(exam);
+  const open = openExam(exam, can);
   return (
     <Card aria-label="Current exam" className="border-brand/20">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -60,11 +71,13 @@ function CurrentExamCard({ exam }: { exam: ExamDTO }) {
             {EXAM_TYPE_LABELS[exam.type]} · {Object.values(exam.classNames).join(', ')} · {examDates(exam)} · {plural(exam.paperCount, 'paper')}
           </p>
         </div>
-        <Button asChild>
-          <Link to={`/exams/${exam.examId}?step=${next.step}`}>
-            Open Planner <ArrowRight aria-hidden="true" />
-          </Link>
-        </Button>
+        {open && (
+          <Button asChild>
+            <Link to={open.to}>
+              {open.label} <ArrowRight aria-hidden="true" />
+            </Link>
+          </Button>
+        )}
       </div>
       <p className={cn('mt-3 flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold', next.done ? 'bg-success-soft text-success' : 'bg-sun-soft text-[#7a5300]')} data-testid="next-step">
         {next.done ? <CheckCircle2 className="size-4" aria-hidden="true" /> : <ListChecks className="size-4" aria-hidden="true" />}
@@ -110,6 +123,7 @@ function GuidedStart({ hasRules, canPlan, onNew }: { hasRules: boolean; canPlan:
 }
 
 function ExamList({ exams }: { exams: ExamDTO[] }) {
+  const { can } = useAuth();
   return (
     <Card aria-label="All exams">
       <h2 className="text-base font-bold">All exams this year</h2>
@@ -124,11 +138,22 @@ function ExamList({ exams }: { exams: ExamDTO[] }) {
                 {EXAM_TYPE_LABELS[e.type]} · {Object.values(e.classNames).join(', ')} · {examDates(e)}
               </span>
             </span>
-            <Button asChild size="sm" variant="outline">
-              <Link to={`/exams/${e.examId}`} aria-label={`Open ${e.name}`}>
-                Open
-              </Link>
-            </Button>
+            <span className="flex gap-2">
+              {e.marks && e.status !== 'CANCELLED' && (
+                <Button asChild size="sm" variant="outline">
+                  <Link to={`/exams/${e.examId}/results`} aria-label={`Results of ${e.name}`}>
+                    Results
+                  </Link>
+                </Button>
+              )}
+              {can('exam:plan') && (
+                <Button asChild size="sm" variant="outline">
+                  <Link to={`/exams/${e.examId}`} aria-label={`Open ${e.name}`}>
+                    Open
+                  </Link>
+                </Button>
+              )}
+            </span>
           </li>
         ))}
       </ul>

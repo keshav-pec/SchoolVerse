@@ -155,6 +155,15 @@ function studentDTO(r: ExamResultDoc, names: Map<string, string>, plan: ExamPlan
   };
 }
 
+/** Why the caller may not approve this run now, in words; null when they may. */
+function whyNotApproveRun(ctx: ServiceContext, run: ExamResultRunDoc, outOfDate: boolean): string | null {
+  if (!can(ctx, 'exam:result:approve')) return 'Only an exam approver can approve results.';
+  if (run.status === 'APPROVED') return 'Already approved.';
+  if (run.status === 'REPLACED') return 'A newer calculation replaced this one.';
+  if (outOfDate) return 'Marks or the student list changed after this was worked out. Work it out again first.';
+  return run.calculatedBy === ctx.userId ? 'You worked these results out, so someone else approves them.' : null;
+}
+
 export async function runDTO(ctx: ServiceContext, run: ExamResultRunDoc, exam: ExamDoc, plan: ExamPlan, inputs?: SectionInputs, replayed = false): Promise<ExamResultRunDTO> {
   const section = sectionOf(plan, run.sectionOfferingId);
   const now = inputs ?? (await sectionInputs(ctx, exam, plan, section));
@@ -163,17 +172,7 @@ export async function runDTO(ctx: ServiceContext, run: ExamResultRunDoc, exam: E
   const names = new Map(now.students.map((s) => [s.studentId, s.fullName]));
   const missing = results.filter((r) => !names.has(r.studentId)).map((r) => r.studentId);
   if (missing.length) for (const [id, name] of await studentNames(ctx, missing)) names.set(id, name);
-  const whyNotApprove = !can(ctx, 'exam:result:approve')
-    ? 'Only an exam approver can approve results.'
-    : run.status === 'APPROVED'
-      ? 'Already approved.'
-      : run.status === 'REPLACED'
-        ? 'A newer calculation replaced this one.'
-        : outOfDate
-          ? 'Marks or the student list changed after this was worked out. Work it out again first.'
-          : run.calculatedBy === ctx.userId
-            ? 'You worked these results out, so someone else approves them.'
-            : null;
+  const whyNotApprove = whyNotApproveRun(ctx, run, outOfDate);
   const order = new Map(now.students.map((s, i) => [s.studentId, i]));
   return {
     runId: run._id,
@@ -362,6 +361,7 @@ export async function readiness(ctx: ServiceContext, examId: string): Promise<Ex
     if (toBuild) rows.push({ ...base, kind: 'CARDS_NOT_BUILT', blocking: true, message: `${toBuild} report ${toBuild === 1 ? 'card is' : 'cards are'} not made yet in ${section.label}.`, who: 'Exam office', fix: resultsLink(section.sectionOfferingId) });
     for (const hold of st.holds.values()) rows.push({ ...base, studentId: hold.studentId, kind: 'RELEASE_ON_HOLD', blocking: false, message: `${inputs.students.find((s) => s.studentId === hold.studentId)?.fullName ?? 'A student'} (${section.label}) is on hold.`, who: 'Exam office', fix: { label: 'Open Holds', to: `/exams/${examId}/results?section=${section.sectionOfferingId}&show=held` } });
     const states = [...st.students.values()];
+    const whyNotApprove = run ? whyNotApproveRun(ctx, run, st.outOfDate) : null;
     sections.push({
       sectionOfferingId: section.sectionOfferingId,
       label: section.label,
@@ -371,7 +371,7 @@ export async function readiness(ctx: ServiceContext, examId: string): Promise<Ex
       studentsMissing: inputs.unapproved.length ? inputs.students.filter((s) => inputs.unapproved.some((sheet) => s.subjects.some((x) => x.subjectId === sheet.subjectId && x.taking))).length : 0,
       listChanged: st.listChanged,
       remarksMissing: inputs.sheets.some((s) => s.kind !== 'SUBJECT' && s.status !== 'APPROVED'),
-      run: run ? { runId: run._id, status: run.status, outOfDate: st.outOfDate, calculatedAt: run.calculatedAt.toISOString(), approvedAt: run.approvedAt?.toISOString() ?? null } : null,
+      run: run ? { runId: run._id, status: run.status, outOfDate: st.outOfDate, calculatedAt: run.calculatedAt.toISOString(), approvedAt: run.approvedAt?.toISOString() ?? null, canApprove: whyNotApprove === null, whyNotApprove } : null,
       cards: { built: (run?.cardsBuiltFor ?? []).length, toBuild },
       released: states.filter((s) => s.current !== null).length,
       held: st.holds.size,

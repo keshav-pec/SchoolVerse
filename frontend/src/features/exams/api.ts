@@ -6,11 +6,15 @@ import type {
   ExamBundle,
   ExamCellHistoryDTO,
   ExamCellSaveResultDTO,
+  ExamCorrectionDTO,
+  ExamCorrectionImpactDTO,
   ExamDTO,
   ExamDateSheetDTO,
   ExamDateSheetVersionDTO,
   ExamFillResultDTO,
+  ExamGraceDTO,
   ExamHallTicketsDTO,
+  ExamHoldDTO,
   ExamImportResultDTO,
   ExamInboxDTO,
   ExamIncidentKind,
@@ -22,7 +26,18 @@ import type {
   ExamPastePreviewDTO,
   ExamPlanningOptionsDTO,
   ExamPresenceStatus,
+  ExamQueryCategory,
+  ExamQueryDTO,
   ExamReadinessDTO,
+  ExamReleaseDTO,
+  ExamReleasePreviewDTO,
+  ExamReportCardBuildDTO,
+  ExamReportCardDTO,
+  ExamReportDTO,
+  ExamReportType,
+  ExamResultExplainDTO,
+  ExamResultRunDTO,
+  ExamResultsReadinessDTO,
   ExamReviewItemDTO,
   ExamRulesContent,
   ExamRulesDTO,
@@ -35,6 +50,8 @@ import type {
   ExamStudentRowDTO,
   ExamSubmitReceiptDTO,
   ExamType,
+  ParentExamsDTO,
+  ParentReportCardDTO,
 } from '@shared';
 import { api } from '@/lib/api';
 import { messageFor } from '@/lib/errors';
@@ -109,6 +126,72 @@ export const useExamSheets = (examId: Id, enabled = true) => useQuery({ queryKey
 
 export const useExamRegisters = (sittingId: Id) => useQuery({ queryKey: [...EX, 'registers', sittingId], queryFn: () => api.get<ExamSittingRegistersDTO>(`/exams/sittings/${sittingId}/register`), enabled: !!sittingId });
 
+// Part 6: results, report cards, release, corrections, questions and reports.
+
+/** The Exam Rules an exam started with (its grace rule, for one), even after newer rules are in use. */
+export const useRulesVersion = (rulesId: Id, enabled = true) => useQuery({ queryKey: [...EX, 'rules-version', rulesId], queryFn: () => api.get<ExamRulesDTO>(`/exams/rules/${rulesId}`), enabled: enabled && !!rulesId });
+
+export const useResultsReadiness = (examId: Id, enabled = true) =>
+  useQuery({ queryKey: [...EX, 'results-readiness', examId], queryFn: () => api.get<ExamResultsReadinessDTO>(`/exams/${examId}/results/readiness`), enabled: enabled && !!examId, retry: false });
+
+/** The section's latest calculation, or null when there is none yet. */
+export const sectionResultsQuery = (examId: Id, sectionId: Id, enabled = true) => ({
+  queryKey: [...EX, 'results', examId, sectionId],
+  queryFn: () => api.get<ExamResultRunDTO | null>(`/exams/${examId}/results${qs({ sectionId })}`),
+  enabled: enabled && !!examId && !!sectionId,
+});
+export const useSectionResults = (examId: Id, sectionId: Id, enabled = true) => useQuery(sectionResultsQuery(examId, sectionId, enabled));
+
+export const useExplainResult = (resultId: Id, subjectId: Id) =>
+  useQuery({ queryKey: [...EX, 'explain', resultId, subjectId], queryFn: () => api.get<ExamResultExplainDTO>(`/exams/student-results/${resultId}/explain${qs({ subjectId })}`), enabled: !!resultId && !!subjectId });
+
+export const useGrace = (examId: Id, enabled = true) => useQuery({ queryKey: [...EX, 'grace', examId], queryFn: () => api.get<ExamGraceDTO[]>(`/exams/${examId}/grace`), enabled: enabled && !!examId });
+
+export const useReportCards = (examId: Id, sectionId: Id, enabled = true) =>
+  useQuery({ queryKey: [...EX, 'report-cards', examId, sectionId], queryFn: () => api.get<ExamReportCardDTO[]>(`/exams/${examId}/report-cards${qs({ sectionId })}`), enabled: enabled && !!examId && !!sectionId });
+
+export const useReportCard = (reportCardId: Id) => useQuery({ queryKey: [...EX, 'report-card', reportCardId], queryFn: () => api.get<ExamReportCardDTO>(`/exams/report-cards/${reportCardId}`), enabled: !!reportCardId });
+
+export const useHolds = (examId: Id, enabled = true) => useQuery({ queryKey: [...EX, 'holds', examId], queryFn: () => api.get<ExamHoldDTO[]>(`/exams/${examId}/holds`), enabled: enabled && !!examId });
+
+export interface ReleaseScope {
+  sectionIds?: string[];
+  studentIds?: string[];
+}
+/** What Release Now would do for this choice. A POST that changes nothing, so it is read like a query. */
+export const useReleasePreview = (examId: Id, scope: ReleaseScope) =>
+  useQuery({
+    queryKey: [...EX, 'release-preview', examId, scope],
+    queryFn: () => api.post<ExamReleasePreviewDTO>(`/exams/${examId}/release/preview`, scope),
+    enabled: !!examId && (scope.sectionIds?.length ?? 0) + (scope.studentIds?.length ?? 0) > 0,
+  });
+
+export type CorrectionStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL';
+export const useCorrections = (locationId: Id, academicSessionId: Id, status: CorrectionStatus) =>
+  useQuery({ queryKey: [...EX, 'corrections', locationId, academicSessionId, status], queryFn: () => api.get<ExamCorrectionDTO[]>(`/exams/corrections${qs({ locationId, academicSessionId, status })}`), enabled: scoped(locationId, academicSessionId) });
+
+export type QueryListStatus = 'ACTIVE' | 'DECIDED' | 'CLOSED' | 'ALL';
+export const useExamQueries = (locationId: Id, academicSessionId: Id, status: QueryListStatus) =>
+  useQuery({ queryKey: [...EX, 'queries', locationId, academicSessionId, status], queryFn: () => api.get<ExamQueryDTO[]>(`/exams/queries${qs({ locationId, academicSessionId, status })}`), enabled: scoped(locationId, academicSessionId) });
+
+export interface ExamReportFilters {
+  locationId: Id;
+  academicSessionId: Id;
+  examId?: string;
+  sectionId?: string;
+}
+export const examReportPath = (type: ExamReportType, f: ExamReportFilters, format?: 'csv') => `/exams/reports/${type}${qs({ ...f, format })}`;
+export const useExamReport = (type: ExamReportType, f: ExamReportFilters, enabled: boolean) =>
+  useQuery({ queryKey: [...EX, 'report', type, f], queryFn: () => api.get<ExamReportDTO>(examReportPath(type, f)), enabled: enabled && scoped(f.locationId, f.academicSessionId) });
+
+// Parents: their own child only. Nothing is kept between visits, so a hold or an ended link shows on the next load.
+const child = (studentId: Id) => `/exams/parents/me/children/${studentId}`;
+export const useParentExams = (studentId: Id) => useQuery({ queryKey: [...EX, 'parent', studentId], queryFn: () => api.get<ParentExamsDTO>(child(studentId)), enabled: !!studentId, retry: false, staleTime: 0 });
+export const useParentReportCard = (studentId: Id, cardId: Id) =>
+  useQuery({ queryKey: [...EX, 'parent', studentId, 'card', cardId], queryFn: () => api.get<ParentReportCardDTO>(`${child(studentId)}/report-cards/${cardId}`), enabled: !!studentId && !!cardId, retry: false, staleTime: 0 });
+export const useParentExamQueries = (studentId: Id) => useQuery({ queryKey: [...EX, 'parent', studentId, 'queries'], queryFn: () => api.get<ExamQueryDTO[]>(`${child(studentId)}/queries`), enabled: !!studentId, retry: false, staleTime: 0 });
+export const parentCardPdfPath = (studentId: string, cardId: string) => `${child(studentId)}/report-cards/${cardId}/pdf`;
+
 // ───────────────────────────────────────────────────────────── writes
 
 export interface ExamFormBody {
@@ -139,6 +222,23 @@ export interface RegisterBody {
   version: number;
   entries: { studentId: string; status: ExamPresenceStatus }[];
   bookletCount?: number | null;
+}
+
+/** A change to one approved mark, typed like a marks sheet cell ("70", "AB", "EX" with a reason). */
+export interface CorrectionBody {
+  sheetId: string;
+  studentId: string;
+  partKey: string;
+  value: string;
+  cellReason?: string | null;
+}
+
+export interface SupplementaryBody {
+  name?: string;
+  students: { studentId: string; subjectIds: string[] }[];
+  startDate: string;
+  endDate: string;
+  marksDueDate: string;
 }
 
 export const examApi = {
@@ -198,6 +298,29 @@ export const examApi = {
   saveRegister: (sittingId: string, body: RegisterBody) => api.put<ExamSittingRegistersDTO>(`/exams/sittings/${sittingId}/register`, body),
   submitRegister: (sittingId: string, body: RegisterBody & { rosterHash: string }, key: string) => api.post<ExamSittingRegistersDTO>(`/exams/sittings/${sittingId}/register/submit`, body, { 'Idempotency-Key': key }),
   addIncident: (sittingId: string, body: { roomId: string | null; studentId: string | null; kind: ExamIncidentKind; note: string }) => api.post<{ incidentId: string }>(`/exams/sittings/${sittingId}/incidents`, body),
+
+  calculate: (examId: string, sectionIds: string[]) => api.post<ExamResultRunDTO[]>(`/exams/${examId}/results/calculate`, { sectionIds }),
+  approveRun: (runId: string) => api.post<ExamResultRunDTO>(`/exams/result-runs/${runId}/approve`, {}),
+  buildCards: (runId: string, studentIds?: string[]) => api.post<ExamReportCardBuildDTO>(`/exams/result-runs/${runId}/report-cards`, studentIds ? { studentIds } : {}),
+  /** The same key on a retry is the same release. */
+  release: (examId: string, scope: ReleaseScope, key: string) => api.post<ExamReleaseDTO>(`/exams/${examId}/release`, scope, { 'Idempotency-Key': key }),
+  hold: (examId: string, studentId: string, reason: string) => api.post<ExamHoldDTO[]>(`/exams/${examId}/holds`, { studentId, reason }),
+  liftHold: (examId: string, studentId: string) => api.post<ExamHoldDTO[]>(`/exams/${examId}/holds/${studentId}/lift`, {}),
+
+  proposeGrace: (examId: string, body: { studentId: string; subjectId: string; amount: number; reason: string }) => api.post<ExamGraceDTO>(`/exams/${examId}/grace`, body),
+  approveGrace: (graceId: string) => api.post<ExamGraceDTO>(`/exams/grace/${graceId}/approve`, {}),
+  rejectGrace: (graceId: string, note: string) => api.post<ExamGraceDTO>(`/exams/grace/${graceId}/reject`, { note }),
+
+  previewCorrection: (body: CorrectionBody) => api.post<ExamCorrectionImpactDTO>('/exams/corrections/preview', body),
+  requestCorrection: (body: CorrectionBody & { reason: string }) => api.post<ExamCorrectionDTO>('/exams/corrections', body),
+  approveCorrection: (id: string) => api.post<ExamCorrectionDTO>(`/exams/corrections/${id}/approve`, {}),
+  rejectCorrection: (id: string, note: string) => api.post<ExamCorrectionDTO>(`/exams/corrections/${id}/reject`, { note }),
+  createSupplementary: (examId: string, body: SupplementaryBody) => api.post<ExamDTO>(`/exams/${examId}/supplementary`, body),
+
+  answerQuery: (queryId: string, answer: string) => api.post<ExamQueryDTO>(`/exams/queries/${queryId}/decide`, { decision: 'NO_CHANGE', answer }),
+  correctFromQuery: (queryId: string, correction: CorrectionBody & { reason: string }, answer?: string) => api.post<ExamQueryDTO>(`/exams/queries/${queryId}/decide`, { decision: 'CORRECTION', correction, ...(answer ? { answer } : {}) }),
+  closeQuery: (queryId: string) => api.post<ExamQueryDTO>(`/exams/queries/${queryId}/close`, {}),
+  askAboutResult: (studentId: string, body: { reportCardId: string; subjectId: string | null; category: ExamQueryCategory; message: string }) => api.post<ExamQueryDTO>(`${child(studentId)}/queries`, body),
 };
 
 /** Runs a change, then refreshes the exam screens. Errors show as a toast with the server's plain words unless `quiet`. */

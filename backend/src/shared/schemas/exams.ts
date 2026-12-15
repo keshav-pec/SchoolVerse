@@ -381,6 +381,9 @@ export const requestCorrectionSchema = z
   })
   .strict();
 export type RequestCorrectionData = z.output<typeof requestCorrectionSchema>;
+/** The same change before it is asked for: what it would do. Nothing is saved. */
+export const previewCorrectionSchema = requestCorrectionSchema.omit({ reason: true, queryId: true });
+export type PreviewCorrectionData = z.output<typeof previewCorrectionSchema>;
 
 export const correctionListQuerySchema = z.object({ locationId: uuidSchema, academicSessionId: uuidSchema, examId: uuidSchema.optional(), status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'ALL']).default('PENDING') });
 export type CorrectionListQuery = z.output<typeof correctionListQuerySchema>;

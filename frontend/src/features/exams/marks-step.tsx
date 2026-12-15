@@ -79,6 +79,14 @@ function SheetList({ exam }: { exam: ExamDTO }) {
           {plural(m.sheets, 'sheet')}: {m.approved} approved · {m.submitted} waiting for review · {m.returned} sent back · {m.inProgress} in progress · {m.notStarted} not started. Marks due {formatDateOnly(exam.marksDueDate)}.
         </p>
       )}
+      {m && m.sheets > 0 && m.approved === m.sheets && (
+        <p className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-success-soft px-3 py-2 text-sm font-semibold text-success">
+          All marks are approved. The results come next.
+          <Button asChild size="sm">
+            <Link to={`/exams/${exam.examId}/results`}>Go To Results</Link>
+          </Button>
+        </p>
+      )}
       <ul className="mt-2 divide-y divide-line">
         {list.map((s) => (
           <li key={s.sheetId} className="flex flex-col gap-1.5 py-2 sm:flex-row sm:items-center sm:justify-between" aria-label={s.title}>

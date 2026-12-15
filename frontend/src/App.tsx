@@ -45,11 +45,16 @@ import { AttendanceHolidaysPage } from '@/features/attendance/holidays-page';
 import { AttendanceLeavePage } from '@/features/attendance/leave-page';
 import { AttendanceReportsPage } from '@/features/attendance/reports-page';
 import { ParentAttendancePage } from '@/features/parent/parent-attendance-page';
+import { ParentExamsPage } from '@/features/parent/parent-exams-page';
 import { ExamAccessPage } from '@/features/exams/access-page';
 import { MarksSheetPage } from '@/features/exams/marks-sheet-page';
 import { MyMarksPage } from '@/features/exams/my-marks-page';
 import { ExamRegisterPage } from '@/features/exams/register-page';
 import { MarksReviewPage } from '@/features/exams/review-page';
+import { ExamCorrectionsPage } from '@/features/exams/corrections-page';
+import { ExamQueriesPage } from '@/features/exams/queries-page';
+import { ExamReportsPage } from '@/features/exams/reports-page';
+import { ExamResultsListPage, ExamResultsPage } from '@/features/exams/results-page';
 import { ExamsOverviewPage } from '@/features/exams/overview-page';
 import { ExamPlannerPage } from '@/features/exams/planner-page';
 import { ExamRulesPage } from '@/features/exams/rules-page';
@@ -180,6 +185,7 @@ const router = createBrowserRouter([
                   { path: 'fees', element: <ParentFeesPage /> },
                   { path: 'timetable', element: <ParentTimetablePage /> },
                   { path: 'attendance', element: <ParentAttendancePage /> },
+                  { path: 'exams', element: <ParentExamsPage /> },
                 ],
               },
             ],
@@ -426,6 +432,25 @@ const router = createBrowserRouter([
                           { path: 'remarks/:sheetId', element: <MarksSheetPage /> },
                           { path: 'sittings/:sittingId/register', element: <ExamRegisterPage /> },
                         ],
+                      },
+                      {
+                        element: <RequireExamAny any={['exam:plan', 'exam:result:approve', 'exam:result:release', 'exam:correct', 'exam:report:view']} />,
+                        children: [
+                          { path: 'results', element: <ExamResultsListPage /> },
+                          { path: ':examId/results', element: <ExamResultsPage /> },
+                        ],
+                      },
+                      {
+                        element: <RequireExamAny any={['exam:correct', 'exam:result:approve']} />,
+                        children: [{ path: 'corrections', element: <ExamCorrectionsPage /> }],
+                      },
+                      {
+                        element: <RequireExamAny any={['exam:correct']} />,
+                        children: [{ path: 'queries', element: <ExamQueriesPage /> }],
+                      },
+                      {
+                        element: <RequireExamAny any={['exam:report:view']} />,
+                        children: [{ path: 'reports', element: <ExamReportsPage /> }],
                       },
                       {
                         element: <RequireExamAny any={['exam:plan']} />,

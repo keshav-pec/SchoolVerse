@@ -13,6 +13,7 @@ import {
   examReportParamsSchema,
   examReportQuerySchema,
   holdStudentSchema,
+  previewCorrectionSchema,
   proposeGraceSchema,
   releaseScopeSchema,
   requestCorrectionSchema,
@@ -128,6 +129,10 @@ export function registerResultRoutes(router: Router) {
 
   router.post('/exams/corrections', CORRECT, validate({ body: requestCorrectionSchema }), async (req, res) => {
     created(res, await corrections.requestCorrection(contextOf(req), req.body));
+  });
+
+  router.post('/exams/corrections/preview', CORRECT, validate({ body: previewCorrectionSchema }), async (req, res) => {
+    ok(res, await corrections.previewCorrection(contextOf(req), req.body));
   });
 
   router.get('/exams/corrections/:id', CORRECTIONS_VIEW, validate({ params: idParams }), async (req, res) => {

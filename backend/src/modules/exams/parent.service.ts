@@ -58,6 +58,7 @@ export async function parentExams(ctx: ServiceContext, studentId: string): Promi
       endDate: exam.endDate,
       dateSheet: { papers, changedText: (exam.publishedVersion ?? 0) > 1 && exam.publishedAt ? `Changed on ${await dayText(ctx, exam.publishedAt)}` : null },
       hallTicket,
+      supplementaryOf: exam.supplementaryOfExamId ? ((await Exam.findOne({ tenantId: ctx.tenantId, _id: exam.supplementaryOfExamId }).select('name').lean<{ name: string }>())?.name ?? null) : null,
       results: {
         state: cards.some((x) => x.current) ? 'RELEASED' : 'NOT_RELEASED',
         cards: await Promise.all(cards.map(async (x) => ({ reportCardId: x._id, versionNumber: x.versionNumber, current: x.current, releasedAt: x.releasedAt!.toISOString(), updatedText: await updatedText(ctx, x) }))),
@@ -78,10 +79,18 @@ async function releasedCard(ctx: ServiceContext, studentId: string, cardId: stri
   return card;
 }
 
+/** The subjects on a card: those of the student's class in this exam. */
+async function cardSubjects(ctx: ServiceContext, exam: ExamDoc, card: ExamReportCardDoc) {
+  const plan = await examPlan(ctx, exam);
+  const classId = plan.sections.find((s) => s.sectionOfferingId === card.sectionOfferingId)?.classOfferingId ?? '';
+  const candidate = await ExamCandidate.findOne({ tenantId: ctx.tenantId, examId: exam._id, studentId: card.studentId }).select('subjects').lean<Pick<ExamCandidateDoc, 'subjects'>>();
+  return (plan.classes.get(classId)?.subjects ?? []).filter((s) => candidate?.subjects.some((x) => x.subjectId === s.subjectId && x.taking) ?? true);
+}
+
 export async function parentReportCard(ctx: ServiceContext, studentId: string, cardId: string): Promise<ParentReportCardDTO> {
   const card = await releasedCard(ctx, studentId, cardId);
-  const exam = await Exam.findOne({ tenantId: ctx.tenantId, _id: card.examId }).select('name').lean<{ name: string }>();
-  return { reportCardId: card._id, examId: card.examId, examName: exam?.name ?? card.content.examName, versionNumber: card.versionNumber, current: card.current, releasedAt: card.releasedAt!.toISOString(), updatedText: await updatedText(ctx, card), replaced: !card.current, content: card.content };
+  const exam = (await Exam.findOne({ tenantId: ctx.tenantId, _id: card.examId }).lean<ExamDoc>())!;
+  return { reportCardId: card._id, examId: card.examId, examName: exam.name, versionNumber: card.versionNumber, current: card.current, releasedAt: card.releasedAt!.toISOString(), updatedText: await updatedText(ctx, card), replaced: !card.current, subjects: (await cardSubjects(ctx, exam, card)).map((s) => ({ subjectId: s.subjectId, name: s.name })), content: card.content };
 }
 
 /** The PDF of a released card. The guardian link is checked again on every download. */
@@ -107,6 +116,7 @@ async function queryDTOs(ctx: ServiceContext, rows: ExamQueryDoc[]): Promise<Exa
       examName: exam.name,
       studentId: q.studentId,
       fullName: names.get(q.studentId) ?? 'Student',
+      sectionOfferingId: q.sectionOfferingId,
       sectionLabel: plan.sections.find((s) => s.sectionOfferingId === q.sectionOfferingId)?.label ?? '',
       reportCardId: q.reportCardId,
       versionNumber: cards.find((c) => c._id === q.reportCardId)?.versionNumber ?? 1,
@@ -126,17 +136,16 @@ async function queryDTOs(ctx: ServiceContext, rows: ExamQueryDoc[]): Promise<Exa
 
 export async function parentQueries(ctx: ServiceContext, studentId: string): Promise<ExamQueryDTO[]> {
   await access(ctx, studentId);
-  return queryDTOs(ctx, await ExamQuery.find({ tenantId: ctx.tenantId, studentId }).sort({ createdAt: -1 }).lean<ExamQueryDoc[]>());
+  const rows = await queryDTOs(ctx, await ExamQuery.find({ tenantId: ctx.tenantId, studentId }).sort({ createdAt: -1 }).lean<ExamQueryDoc[]>());
+  // A message written with a correction reaches the parent only once someone has decided that correction.
+  return rows.map((q) => (q.status === 'OPEN' || q.status === 'UNDER_REVIEW' ? { ...q, answer: null, correctionId: null } : q));
 }
 
 /** "Ask About This Result": about a released card of this child. Nothing changes until the school decides. */
 export async function createQuery(ctx: ServiceContext, studentId: string, data: CreateExamQueryData): Promise<ExamQueryDTO> {
   const card = await releasedCard(ctx, studentId, data.reportCardId);
   const exam = (await Exam.findOne({ tenantId: ctx.tenantId, _id: card.examId }).lean<ExamDoc>())!;
-  if (data.subjectId) {
-    const plan = await examPlan(ctx, exam);
-    if (!(plan.classes.get(plan.sections.find((s) => s.sectionOfferingId === card.sectionOfferingId)?.classOfferingId ?? '')?.subjects ?? []).some((s) => s.subjectId === data.subjectId)) throw AppError.validation({ subjectId: 'Choose a subject on this report card.' });
-  }
+  if (data.subjectId && !(await cardSubjects(ctx, exam, card)).some((s) => s.subjectId === data.subjectId)) throw AppError.validation({ subjectId: 'Choose a subject on this report card.' });
   const open = await ExamQuery.countDocuments({ tenantId: ctx.tenantId, studentId, examId: exam._id, status: { $in: ['OPEN', 'UNDER_REVIEW'] } });
   if (open >= 5) throw new AppError('CONFLICT', 'You already have 5 questions about this exam waiting for an answer.');
   const id = await withTransaction(async (db) => {

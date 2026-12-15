@@ -709,13 +709,15 @@ describe('server-side permissions (SCH-LOC-09, QA 27/29)', () => {
     const parent = await createUserAndLogin(b.tenantId, 'PARENT');
     const { reads } = routes({ schoolId: b.school.schoolId, locationId: b.moh.locationId, identifierId: b.identifierId, academic: b.academic, staff: b.staff, students: b.students, spaces: b.spaces, timetable: b.timetable });
     for (const call of reads) expect((await call.send(parent.agent)).status, call.name).toBe(403);
-    // Exams: plans, rules and draft date sheets are never shown to parents (their exam screens come in Module 10 Part 5).
+    // Exams: plans, rules and draft date sheets are never shown to parents (their own exam screens read /exams/parents/me, checked child by child).
     const scope = `locationId=${b.moh.locationId}&academicSessionId=${b.academic.sessionId}`;
     const anyId = randomUUID();
-    for (const path of [`/exams?${scope}`, `/exams/rules?${scope}`, `/exams/layouts?${scope}`, `/exams/readiness?${scope}`, '/exams/access', '/exams/me/inbox', `/exams/review?${scope}`, `/exams/mark-sheets/${anyId}`, `/exams/mark-sheets/${anyId}/history?studentId=${anyId}`, `/exams/sittings/${anyId}/register`]) {
+    for (const path of [`/exams?${scope}`, `/exams/rules?${scope}`, `/exams/layouts?${scope}`, `/exams/readiness?${scope}`, '/exams/access', '/exams/me/inbox', `/exams/review?${scope}`, `/exams/mark-sheets/${anyId}`, `/exams/mark-sheets/${anyId}/history?studentId=${anyId}`, `/exams/sittings/${anyId}/register`, `/exams/corrections?${scope}`, `/exams/queries?${scope}`, `/exams/reports/tabulation?${scope}`, `/exams/${anyId}/results/readiness`, `/exams/${anyId}/results?sectionId=${anyId}`, `/exams/${anyId}/report-cards?sectionId=${anyId}`, `/exams/report-cards/${anyId}`, `/exams/report-cards/${anyId}/pdf`]) {
       expectError(await parent.agent.get(`${API}${path}`), 403, 'FORBIDDEN');
     }
     expectError(await parent.agent.post(`${API}/exams`).send({}), 403, 'FORBIDDEN');
+    expectError(await parent.agent.post(`${API}/exams/corrections/preview`).send({}), 403, 'FORBIDDEN');
+    expectError(await parent.agent.post(`${API}/exams/${anyId}/release`).send({}), 403, 'FORBIDDEN');
     // Marks are never written or approved by a parent.
     expectError(await parent.agent.patch(`${API}/exams/mark-sheets/${anyId}/cells`).send({ cells: [] }), 403, 'FORBIDDEN');
     expectError(await parent.agent.post(`${API}/exams/mark-sheets/${anyId}/approve`).send({ revision: 1 }), 403, 'FORBIDDEN');
