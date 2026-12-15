@@ -10,7 +10,6 @@ import {
   Banknote,
   BookOpenCheck,
   Landmark,
-  Percent,
   ShoppingCart,
   Wallet,
   Inbox,
@@ -90,6 +89,8 @@ interface NavSection {
 }
 
 const PAYROLL_READ: Permission[] = ['payroll:setup:manage', 'payroll:structure:manage', 'payroll:input:manage', 'payroll:run:prepare', 'payroll:run:approve', 'payroll:disbursement:manage', 'payroll:disbursement:verify', 'payroll:report:view'];
+/** Reports & Books holds the reports, GST, month close and the books, so anyone who may see one of them gets the page. */
+const BOOKS_READ: Permission[] = ['finance:accounting:view', 'finance:report:view', 'finance:period:close', 'finance:tax:review', 'finance:tax:manage'];
 
 /**
  * Navigation registry. Sections that are not built yet are simply not listed
@@ -203,15 +204,13 @@ const NAV: NavSection[] = [
   {
     label: 'Finance',
     items: [
-      { to: '/finance', label: 'Overview', Icon: IndianRupee, permission: 'finance:view', end: true },
-      { to: '/finance/attention', label: 'Needs Attention', Icon: ListChecks, permission: 'finance:view', badge: 'finance-attention' },
+      { to: '/finance', label: 'Overview', Icon: IndianRupee, permission: 'finance:view', end: true, badge: 'finance-attention' },
       { to: '/finance/fees', label: 'Student Fees', Icon: ReceiptText, permission: 'finance:view' },
       { to: '/finance/collect', label: 'Collect Payments', Icon: Banknote, permission: 'finance:view' },
       { to: '/finance/payroll', label: 'Payroll', Icon: Wallet, permission: 'finance:view', when: (_u, can) => PAYROLL_READ.some(can) },
       { to: '/finance/expenses', label: 'Expenses', Icon: ShoppingCart, permission: 'finance:expense:record' },
-      { to: '/finance/banking', label: 'Banking', Icon: Landmark, permission: 'finance:reconciliation:manage' },
-      { to: '/finance/tax', label: 'Tax & GST', Icon: Percent, permission: 'finance:view', when: (_u, can) => can('finance:tax:review') || can('finance:tax:manage') || can('finance:report:view') },
-      { to: '/finance/accounting', label: 'Accounting & Reports', Icon: BookOpenCheck, permission: 'finance:view', when: (_u, can) => can('finance:accounting:view') || can('finance:report:view') || can('finance:period:close') },
+      { to: '/finance/banking', label: 'Bank Matching', Icon: Landmark, permission: 'finance:reconciliation:manage' },
+      { to: '/finance/accounting', label: 'Reports & Books', Icon: BookOpenCheck, permission: 'finance:view', when: (_u, can) => BOOKS_READ.some(can) },
       { to: '/finance/settings', label: 'Settings', Icon: Settings2, permission: 'finance:view' },
     ],
   },
@@ -276,15 +275,12 @@ const CRUMBS: [string, string[]][] = [
   ['/school-setup/locations/', ['School Setup', 'Locations', 'Details']],
   ['/school-setup/locations', ['School Setup', 'Locations']],
   ['/school-setup/profile', ['School Setup', 'School Profile']],
-  ['/finance/attention', ['Finance', 'Needs Attention']],
   ['/finance/collect', ['Finance', 'Collect Payments']],
   ['/finance/payroll', ['Finance', 'Payroll']],
   ['/finance/expenses', ['Finance', 'Expenses']],
-  ['/finance/banking/imports/', ['Finance', 'Banking', 'Statement']],
-  ['/finance/banking', ['Finance', 'Banking']],
-  ['/finance/tax', ['Finance', 'Tax & GST']],
-  ['/finance/accounting', ['Finance', 'Accounting & Reports']],
-  ['/me/salary', ['People', 'My Salary']],
+  ['/finance/banking/imports/', ['Finance', 'Bank Matching', 'Statement']],
+  ['/finance/banking', ['Finance', 'Bank Matching']],
+  ['/finance/accounting', ['Finance', 'Reports & Books']],
   ['/finance/fees/students/', ['Finance', 'Student Fees', 'Student Account']],
   ['/finance/fees', ['Finance', 'Student Fees']],
   ['/finance/settings', ['Finance', 'Settings']],

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { CircleCheck, TriangleAlert } from 'lucide-react';
+import { CircleCheck, Plus, TriangleAlert } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
@@ -10,7 +10,6 @@ import { InfoTip } from '@/components/ui/tooltip';
 import { Can } from '@/components/sv/can';
 import { ErrorState } from '@/components/sv/error-state';
 import { HelpHeading, TabIntro } from '@/components/sv/help';
-import { PageHeader } from '@/components/sv/page-header';
 import { Money, MoneyField } from '@/components/finance/money';
 import { ReportTable } from '@/components/finance/report-table';
 import { useAuth } from '@/lib/auth';
@@ -82,12 +81,19 @@ function GstPayments({ month }: { month: string }) {
   const [f, setF] = useState({ kind: 'PAY_LIABILITY', head: 'CGST', bankAccountId: '', challanRef: '', paidOn: todayLocal() });
   const [amount, setAmount] = useState<number | null>(null);
   const save = useFinanceMutation((body: Record<string, unknown>) => spendApi.createGstPayment(body), { success: 'Recorded.' });
+  const [adding, setAdding] = useState(false);
   const pay = f.kind === 'PAY_LIABILITY';
   return (
     <Card aria-label="GST payments">
       <CardHeader>
         <HelpHeading title="GST payments" help={<p>Record tax paid to the government with the challan number, or GST owed that is set off by claimed ITC.</p>} />
+        {!adding && (
+          <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+            <Plus /> Record GST Payment
+          </Button>
+        )}
       </CardHeader>
+      {list.data && list.data.length === 0 && !adding && <p className="text-sm text-muted">No GST payments for this month.</p>}
       {(list.data ?? []).length > 0 && (
         <ul className="mb-3 divide-y divide-line text-sm">
           {list.data!.map((p) => (
@@ -102,6 +108,8 @@ function GstPayments({ month }: { month: string }) {
           ))}
         </ul>
       )}
+      {adding && (
+      <>
       <div className="grid gap-3 sm:grid-cols-3">
         <ComboboxField
           label="What"
@@ -127,31 +135,32 @@ function GstPayments({ month }: { month: string }) {
         disabled={!amount || (pay && !f.bankAccountId)}
         loading={save.isPending}
         loadingText="Saving…"
-        onClick={() => save.mutate({ month, kind: f.kind, head: f.head, amountPaise: amount, paidOn: f.paidOn, ...(pay ? { bankAccountId: f.bankAccountId, ...(f.challanRef.trim() ? { challanRef: f.challanRef.trim() } : {}) } : {}) }, { onSuccess: () => setAmount(null) })}
+        onClick={() => save.mutate({ month, kind: f.kind, head: f.head, amountPaise: amount, paidOn: f.paidOn, ...(pay ? { bankAccountId: f.bankAccountId, ...(f.challanRef.trim() ? { challanRef: f.challanRef.trim() } : {}) } : {}) }, { onSuccess: () => { setAmount(null); setAdding(false); } })}
       >
         Record
       </Button>
+      <Button className="mt-3 ml-2" size="sm" variant="ghost" onClick={() => setAdding(false)}>
+        Cancel
+      </Button>
+      </>
+      )}
     </Card>
   );
 }
 
-/** `/finance/tax`: Needs Review first, then the month's summaries. Every download says it is a working copy, not a filed return. */
-export function TaxPage() {
+/**
+ * The GST tab of Reports & Books (it was the Tax & GST page): Needs Review first, then the month's summaries. Every download says it is
+ * a working copy, not a filed return.
+ */
+export function TaxTab() {
   const [month] = usePayrollMonth();
   const queue = useTaxReviewQueue();
   const [report, setReport] = useState('outward-summary');
   const r = useGstReport(report, month);
   const groups = (queue.data?.groups ?? []).filter((g) => g.count > 0);
   return (
-    <>
-      <PageHeader title="Tax & GST" />
       <div className="space-y-4">
-        <TabIntro title="How this works">
-          {TAX_INTRO}{' '}
-          <InfoTip label="About GST for schools">
-            <p>Schools often have mostly exempt fees. Your accountant decides what to claim.</p>
-          </InfoTip>
-        </TabIntro>
+        <TabIntro title="GST">{TAX_INTRO}</TabIntro>
         <MonthPicker />
         <Card aria-label="Needs review">
           <CardHeader>
@@ -204,6 +213,5 @@ export function TaxPage() {
           <GstPayments month={month} />
         </Can>
       </div>
-    </>
   );
 }

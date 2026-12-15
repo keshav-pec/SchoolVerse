@@ -825,6 +825,37 @@ describe('late fees (FEE-07)', () => {
     expect(later.items[0]!.formula).toBe('2% of ₹4,000 = ₹80 × 4 months (limited to ₹120) = ₹120 − ₹80 already charged = ₹40');
     expect(later.items[0]!.feePaise).toBe(money(40));
   });
+
+  it('QA FEE-07: several late fee rules: the most specific rule wins, same-level overlaps are refused, and a rule can be switched off', async () => {
+    const t = await feeSchool();
+    await enrolled(t);
+    await issueMonth(t);
+    const rule = (body: Record<string, unknown>) => post(t, '/late-fee-policies', { feeHeadId: t.heads.lateFee.feeHeadId, kind: 'FIXED', period: 'ONCE', ...body });
+    const school = await created<LateFeePolicyDTO>(await rule({ name: 'Whole school', value: money(100) }));
+    expect(school).toMatchObject({ name: 'Whole school', locationIds: [], classIds: [], status: 'ACTIVE' });
+    const classVIII = await created<LateFeePolicyDTO>(await rule({ name: 'Class VIII', value: money(250), classIds: [t.classId] }));
+    const campus = await created<LateFeePolicyDTO>(await rule({ name: 'Mohali', value: money(150), locationIds: [t.moh.locationId] }));
+    // a second whole-school rule, or a second Class VIII rule, would give a bill two answers
+    expectError(await rule({ name: 'Another whole school', value: money(50) }), 409, 'LATE_FEE_RULE_OVERLAP');
+    expectError(await rule({ name: 'Class VIII again', value: money(50), classIds: [t.classId] }), 409, 'LATE_FEE_RULE_OVERLAP');
+    await created<LateFeePolicyDTO>(await rule({ name: 'Class IX', value: money(300), classIds: [t.ref.classId.G09!] })); // a different class is fine
+    expectError(await rule({ name: 'Nowhere', value: money(50), classIds: [t.moh.locationId] }), 400, 'VALIDATION_FAILED');
+
+    const preview = data(await post(t, '/late-fees/preview', { asOf: '2026-12-01' }).expect(200)) as LateFeePreviewDTO;
+    expect(preview.items[0]).toMatchObject({ feePaise: money(250), ruleName: 'Class VIII', policyId: classVIII.policyId });
+
+    // switched off, the campus rule is the next most specific; switching the class rule back on is checked for overlaps again
+    await patch(t, `/late-fee-policies/${classVIII.policyId}`, { status: 'INACTIVE' }).expect(200);
+    expect((data(await post(t, '/late-fees/preview', { asOf: '2026-12-01' }).expect(200)) as LateFeePreviewDTO).items[0]).toMatchObject({ feePaise: money(150), ruleName: 'Mohali' });
+    await patch(t, `/late-fee-policies/${campus.policyId}`, { name: 'Mohali campus', kind: 'PERCENT', value: 500 }).expect(200);
+    expect((data(await post(t, '/late-fees/preview', { asOf: '2026-12-01' }).expect(200)) as LateFeePreviewDTO).items[0]).toMatchObject({ feePaise: money(200), ruleName: 'Mohali campus', formula: '5% of ₹4,000 = ₹200 = ₹200' });
+    await created<LateFeePolicyDTO>(await rule({ name: 'Class VIII again', value: money(50), classIds: [t.classId] }));
+    expectError(await patch(t, `/late-fee-policies/${classVIII.policyId}`, { status: 'ACTIVE' }), 409, 'LATE_FEE_RULE_OVERLAP');
+    expect((await getOk<LateFeePolicyDTO[]>(t, '/late-fee-policies')).map((p) => [p.name, p.status])).toEqual([
+      ['Whole school', 'ACTIVE'], ['Class VIII', 'INACTIVE'], ['Mohali campus', 'ACTIVE'], ['Class IX', 'ACTIVE'], ['Class VIII again', 'ACTIVE'],
+    ]);
+    expect(school.policyId).toBeTruthy();
+  });
 });
 
 // ───────────────────────────────────────────────────────────── the student's account
@@ -1034,7 +1065,7 @@ describe('finance readiness (FUX-01)', () => {
     const t = await staffSchool();
     let ready = await getOk<FinanceReadinessDTO>(t, '/readiness');
     expect(ready.items.find((i) => i.key === 'tax_profile')).toMatchObject({ status: 'NOT_NEEDED' });
-    expect(ready.items.find((i) => i.key === 'chart_of_accounts')).toMatchObject({ status: 'NEEDS_ATTENTION', fix: { label: 'Use Standard Chart', path: '/finance/settings?tab=chart' } });
+    expect(ready.items.find((i) => i.key === 'chart_of_accounts')).toMatchObject({ status: 'NEEDS_ATTENTION', fix: { label: 'Use Standard Chart', path: '/finance/settings?tab=accounts' } });
     expect(ready.headline).toMatch(/^\d+ of 16 ready\. Next: /);
     await post(t, '/setup/standard').expect(200);
     await post(t, '/financial-years', { code: '2026-27' }).expect(201);

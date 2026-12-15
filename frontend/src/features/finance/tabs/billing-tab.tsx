@@ -1,11 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { CircleCheck, FileCheck2, Receipt, RefreshCw, SearchCheck } from 'lucide-react';
-import type { BillingCommitDTO, BillingReason, BillingRowDTO, LateFeePreviewDTO } from '@shared';
+import { CircleCheck, FileCheck2, RefreshCw, SearchCheck } from 'lucide-react';
+import type { BillingCommitDTO, BillingReason, BillingRowDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
-import { Drawer, DrawerBody, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
 import { ComboboxField, TextField, TextareaField } from '@/components/ui/field';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Can } from '@/components/sv/can';
@@ -23,6 +22,7 @@ import { useStudentContext } from '../../students/context';
 import { financeApi, useBillingRuns, useFinanceMutation, useRun, useRunRows } from '../api';
 import { useFinanceYear } from '../context';
 import { ErrorBanner } from '../error-banner';
+import { CorrectionsCard } from './adjustments-tab';
 import { BILLING_INTRO, REASON_GROUP_TITLE, REASON_TEXT } from '../help-copy';
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -33,7 +33,7 @@ const newKey = () => globalThis.crypto?.randomUUID?.() ?? `key-${Date.now()}-${M
 function fixLink(reason: BillingReason | null): { label: string; to: string } | null {
   if (reason === 'NO_PLAN' || reason === 'PLAN_CONFLICT') return { label: 'Choose Plan', to: '/finance/fees?tab=plans' };
   if (reason === 'TAX_CODE_MISSING') return { label: 'Add Tax Code', to: '/finance/fees?tab=plans' };
-  if (reason === 'PERIOD_CLOSED') return { label: 'Open Periods', to: '/finance/settings?tab=years' };
+  if (reason === 'PERIOD_CLOSED') return { label: 'Open Periods', to: '/finance/settings?tab=accounts' };
   return null;
 }
 
@@ -59,7 +59,6 @@ export function BillingTab() {
   const [result, setResult] = useState<BillingCommitDTO | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [skipRow, setSkipRow] = useState<BillingRowDTO | null>(null);
-  const [lateFees, setLateFees] = useState(false);
 
   const run = useRun(runId);
   const rows = useRunRows(runId, { status: 'NEEDS_ATTENTION' }, !!runId);
@@ -145,11 +144,6 @@ export function BillingTab() {
           <Can permission="finance:billing:create">
             <Button onClick={() => void runCheck()} loading={create.isPending || check.isPending} loadingText="Checking…" disabled={!ctx.sessionId || !ctx.locationId || !year}>
               <SearchCheck /> Check
-            </Button>
-          </Can>
-          <Can permission="finance:billing:create">
-            <Button variant="outline" onClick={() => setLateFees(true)}>
-              <Receipt /> Late Fee Preview
             </Button>
           </Can>
         </div>
@@ -279,6 +273,8 @@ export function BillingTab() {
         </ul>
       </Card>
 
+      <CorrectionsCard />
+
       {r && (
         <ConfirmDialog
           open={issuing}
@@ -303,7 +299,6 @@ export function BillingTab() {
         </ConfirmDialog>
       )}
       <SkipModal runId={runId} row={skipRow} onClose={() => setSkipRow(null)} />
-      <LateFeeDrawer open={lateFees} onClose={() => setLateFees(false)} />
     </div>
   );
 }
@@ -348,92 +343,5 @@ function SkipModal({ runId, row, onClose }: { runId: string | undefined; row: Bi
         </Button>
       </div>
     </Modal>
-  );
-}
-
-/** "38 bills would get a late fee, ₹4,200", with each sum in words. Apply makes one late-fee bill per overdue bill, never two. */
-function LateFeeDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const ctx = useStudentContext();
-  const [asOf, setAsOf] = useState(today());
-  const [preview, setPreview] = useState<LateFeePreviewDTO | null>(null);
-  const [done, setDone] = useState<{ created: number; skipped: number } | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const look = useFinanceMutation(() => financeApi.previewLateFees({ asOf, ...(ctx.locationId ? { locationId: ctx.locationId } : {}) }), { quiet: true });
-  const apply = useFinanceMutation(() => financeApi.commitLateFees({ asOf, ...(ctx.locationId ? { locationId: ctx.locationId } : {}) }), { quiet: true });
-  const fresh = (preview?.items ?? []).filter((i) => !i.alreadyCharged);
-  return (
-    <Drawer open={open} onOpenChange={(o) => !o && onClose()}>
-      <DrawerContent title="Late fee preview" description="See which overdue bills would get a late fee, before anything is charged.">
-        <DrawerBody className="space-y-4">
-          <TextField label="Count late fees up to" required type="date" value={asOf} onChange={(e) => { setAsOf(e.target.value); setPreview(null); setDone(null); }} />
-          <Button
-            variant="secondary"
-            loading={look.isPending}
-            loadingText="Looking…"
-            onClick={async () => {
-              setError(null);
-              setDone(null);
-              try {
-                setPreview(await look.mutateAsync());
-              } catch (e) {
-                setError(e);
-              }
-            }}
-          >
-            Preview Late Fees
-          </Button>
-          <ErrorBanner error={error} />
-          {preview && (
-            <>
-              <p className="text-[15px]" aria-live="polite">
-                <b>{fresh.length}</b> bill{fresh.length === 1 ? '' : 's'} would get a late fee, <b>{formatMoney(fresh.reduce((s, i) => s + i.feePaise, 0))}</b>.
-                {preview.items.length > fresh.length && <span className="text-muted"> {preview.items.length - fresh.length} already have one.</span>}
-              </p>
-              <ul className="divide-y divide-line rounded-xl border border-line text-sm" aria-label="Bills that would get a late fee">
-                {preview.items.slice(0, 30).map((i) => (
-                  <li key={i.billId} className="px-3 py-2">
-                    <p className="flex items-center justify-between gap-2">
-                      <span className="font-semibold">
-                        {i.studentName} <span className="font-normal text-muted">· {i.billNumber}</span>
-                      </span>
-                      <Money paise={i.feePaise} strong />
-                    </p>
-                    <p className="text-[13px] text-muted">{i.alreadyCharged ? 'Already charged.' : i.formula}</p>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-          {done && (
-            <Alert tone="success" title={`${done.created} late fee${done.created === 1 ? '' : 's'} added`}>
-              {done.skipped > 0 ? `${done.skipped} were left out because they were already charged or their month is closed.` : 'Each overdue bill can only get this late fee once.'}
-            </Alert>
-          )}
-        </DrawerBody>
-        <DrawerFooter>
-          <Button variant="outline" onClick={onClose}>
-            Close
-          </Button>
-          <Can permission="finance:billing:approve">
-            <Button
-              disabled={fresh.length === 0}
-              loading={apply.isPending}
-              loadingText="Applying…"
-              onClick={async () => {
-                setError(null);
-                try {
-                  setDone(await apply.mutateAsync());
-                  setPreview(null);
-                } catch (e) {
-                  setError(e);
-                }
-              }}
-            >
-              Apply Late Fees
-            </Button>
-          </Can>
-        </DrawerFooter>
-      </DrawerContent>
-    </Drawer>
   );
 }

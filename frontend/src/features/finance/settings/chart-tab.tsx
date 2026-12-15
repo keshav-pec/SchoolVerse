@@ -11,13 +11,13 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { Can } from '@/components/sv/can';
 import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
-import { HelpHeading, TabIntro } from '@/components/sv/help';
+import { HelpHeading } from '@/components/sv/help';
 import { Modal } from '@/components/sv/modal';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
 import { useDebouncedValue } from '@/hooks/use-debounce';
 import { messageFor } from '@/lib/errors';
 import { financeApi, useChart, useFinanceMutation, useStandardSetup } from '../api';
-import { ACCOUNT_TYPE_LABELS, CHART_INTRO } from '../help-copy';
+import { ACCOUNT_TYPE_LABELS } from '../help-copy';
 
 interface Node {
   account: AccountDTO;
@@ -58,9 +58,6 @@ export function ChartTab() {
 
   return (
     <div className="space-y-4">
-      <TabIntro title="Chart of Accounts" need="required">
-        {CHART_INTRO}
-      </TabIntro>
       <Card>
         <CardHeader>
           <HelpHeading title="Accounts" help={<p>Accounts with a lock are used by the system by itself, for example Student Fees Receivable. They cannot be switched off or moved.</p>} />

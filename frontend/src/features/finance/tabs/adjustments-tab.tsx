@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { ComboboxField } from '@/components/ui/field';
+import { Card, CardHeader } from '@/components/ui/card';
+import { Combobox } from '@/components/ui/combobox';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Can } from '@/components/sv/can';
-import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
-import { TabIntro } from '@/components/sv/help';
+import { HelpHeading } from '@/components/sv/help';
 import { Modal } from '@/components/sv/modal';
 import { Pager } from '@/components/sv/pager';
 import { Money } from '@/components/finance/money';
@@ -20,8 +19,11 @@ import { BillDrawer, JournalModal } from '../bill-drawer';
 import { ADJUSTMENTS_INTRO } from '../help-copy';
 import { StudentPicker, type PickedStudent } from '../student-picker';
 
-/** Adjustments: credit notes and debit notes already made, and "New Adjustment", which starts from one of a student's bills. */
-export function AdjustmentsTab() {
+/**
+ * Corrections to bills (it used to be the Adjustments tab): credit notes and debit notes already made, and "Correct A Bill", which starts
+ * from one of a student's bills. It sits on the Billing tab, under the bill runs.
+ */
+export function CorrectionsCard() {
   const ctx = useStudentContext();
   const [kind, setKind] = useState<'CREDIT_NOTE' | 'DEBIT_NOTE'>('CREDIT_NOTE');
   const [page, setPage] = useState(1);
@@ -33,35 +35,35 @@ export function AdjustmentsTab() {
   const pages = Math.max(1, Math.ceil((list.data?.total ?? 0) / (list.data?.pageSize ?? 25)));
 
   return (
-    <div className="space-y-4">
-      <TabIntro title="Adjustments">{ADJUSTMENTS_INTRO}</TabIntro>
-      <Card>
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-          <ComboboxField
-            label="Show"
-            containerClassName="w-52"
+    <>
+      <Card aria-label="Corrections to bills">
+        <CardHeader>
+          <HelpHeading title="Corrections to bills" help={ADJUSTMENTS_INTRO} helpLabel="About corrections" />
+          <Can permission="finance:adjustment:create">
+            <Button variant="outline" onClick={() => setFinding(true)}>
+              <Plus /> Correct A Bill
+            </Button>
+          </Can>
+        </CardHeader>
+        <div className="mb-3">
+          <Combobox
+            aria-label="Show"
+            className="h-9 w-56"
             value={kind}
             onChange={(v) => {
               setKind(v as typeof kind);
               setPage(1);
             }}
             options={[
-              { value: 'CREDIT_NOTE', label: 'Credit notes', hint: 'less to pay' },
-              { value: 'DEBIT_NOTE', label: 'Debit notes', hint: 'more to pay' },
+              { value: 'CREDIT_NOTE', label: 'Less to pay', hint: 'credit notes' },
+              { value: 'DEBIT_NOTE', label: 'More to pay', hint: 'debit notes' },
             ]}
             searchPlaceholder="Search…"
           />
-          <Can permission="finance:adjustment:create">
-            <Button onClick={() => setFinding(true)}>
-              <Plus /> New Adjustment
-            </Button>
-          </Can>
         </div>
         {list.isLoading && <Skeleton className="h-24" role="status" aria-label="Loading" />}
         {list.isError && <ErrorState error={list.error} onRetry={() => void list.refetch()} retrying={list.isFetching} />}
-        {list.data?.items.length === 0 && (
-          <EmptyState title={kind === 'CREDIT_NOTE' ? 'No credit notes yet' : 'No debit notes yet'} description="To correct a bill, press New Adjustment. The bill itself is never edited." />
-        )}
+        {list.data?.items.length === 0 && <p className="text-sm text-muted">No corrections yet. To correct a bill, press Correct A Bill. The bill itself is never edited.</p>}
         <ul className="divide-y divide-line text-sm" aria-label={kind === 'CREDIT_NOTE' ? 'Credit notes' : 'Debit notes'}>
           {list.data?.items.map((d) => (
             <li key={d.documentId} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
@@ -94,7 +96,7 @@ export function AdjustmentsTab() {
       <AdjustmentDrawer documentId={adjustId} onClose={() => setAdjustId(null)} />
       <BillDrawer documentId={billId} onClose={() => setBillId(null)} onOpenJournal={setJournalId} />
       <JournalModal journalId={journalId} onClose={() => setJournalId(null)} />
-    </div>
+    </>
   );
 }
 

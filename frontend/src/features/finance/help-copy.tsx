@@ -9,8 +9,8 @@ import type { ReactNode } from 'react';
 
 export const OVERVIEW_INTRO: ReactNode = (
   <p>
-    A quick look at the school’s fee money. Billed is what the school asked families to pay. Outstanding is what is still unpaid. Overdue is the part
-    that is past its due date.
+    The school’s money at a glance, then your <b>To do</b> list. “Still to collect” is what families have not paid yet. “Overdue” is the part that is
+    past its due date. Press a Fix button to go straight to the right screen.
   </p>
 );
 
@@ -38,7 +38,7 @@ export const CHART_INTRO: ReactNode = (
 export const YEARS_INTRO: ReactNode = (
   <p>
     A financial year runs from April to March, for example 2026-27. Adding a year also makes its 12 months. Money can only be recorded in a month that is
-    open.
+    open. Below that is the <b>chart of accounts</b>: the list of accounts where every rupee is recorded. Most schools use the standard chart as it is.
   </p>
 );
 
@@ -51,8 +51,8 @@ export const BANK_INTRO: ReactNode = (
 
 export const APPROVALS_INTRO: ReactNode = (
   <p>
-    Some changes need a second person to say yes, such as a big credit note or a bank detail change. Set the rules here, and decide the waiting requests
-    below.
+    Some changes need a second person to say yes, such as a big credit note or a bank detail change. Decide the waiting requests, set the rules, and
+    choose who may do which finance job.
   </p>
 );
 
@@ -89,6 +89,19 @@ export const BILLING_INTRO: ReactNode = (
     twice for the same month.
   </p>
 );
+
+export const LATE_FEES_INTRO: ReactNode = (
+  <p>
+    A late fee is extra money for a bill that is paid after its due date. Make a rule once, for example “₹100, 5 days after the due date”. Then press{' '}
+    <b>Check Who Gets One</b> whenever you want. You see every late fee before anything is charged.
+  </p>
+);
+
+export const LATE_FEE_PERIOD_LABELS: Record<'ONCE' | 'PER_DAY' | 'PER_MONTH', string> = {
+  ONCE: 'Once',
+  PER_DAY: 'Every day it stays unpaid',
+  PER_MONTH: 'Every month it stays unpaid',
+};
 
 export const ADJUSTMENTS_INTRO: ReactNode = (
   <p>
@@ -371,8 +384,8 @@ export const TIP_TIMING_DIFFERENCE: ReactNode = (
 
 export const PAYROLL_INTRO: ReactNode = (
   <p>
-    Each month: <b>Calculate</b> and fix the people who need action. Then a different person with approval rights presses <b>Approve</b> and
-    <b>Finalize</b>. The ready rows stay folded away.
+    Press <b>Calculate</b> and fix the people who need action. Then a different person with approval rights presses <b>Approve</b> and{' '}
+    <b>Finalize</b>. The ready rows stay folded away. Next step: <b>Pay Salaries</b>.
   </p>
 );
 
@@ -429,7 +442,7 @@ export const VENDORS_INTRO: ReactNode = <p>Suppliers the school buys from, their
 export const TAX_INTRO: ReactNode = (
   <p>
     The GST working for one month. Fix the <b>Needs Review</b> items first. The downloads are a <b>working copy, not a filed return</b>. Your accountant
-    files the return.
+    files the return. Schools often have mostly exempt fees; your accountant decides what to claim.
   </p>
 );
 
@@ -457,7 +470,7 @@ export const EXPENSE_MODE_LABELS: Record<string, string> = { BANK: 'Paid from ba
 
 // ───────────────────────────────────────────────────────────── Part 4: accounting and close
 
-export const ACCOUNTING_INTRO: ReactNode = <p>The school’s books: every entry, each account, and the trial balance. Every entry links back to the bill, receipt or payslip it came from.</p>;
+export const ACCOUNTING_INTRO: ReactNode = <p>The school’s books, for the accountant. <b>Entries</b> lists everything booked, <b>Account ledger</b> shows one account with its running balance, and <b>Trial balance</b> checks that the books add up. Every entry links back to the bill, receipt or payslip it came from.</p>;
 
 export const CLOSE_INTRO: ReactNode = (
   <p>
@@ -470,7 +483,7 @@ export const TIP_CLOSE_PERIOD: ReactNode = <p>A closed month takes no new entrie
 
 export const REPORTS_INTRO: ReactNode = <p>Each report says what it is based on. “Posted journals” is the accountant’s view. “Money received” is the cash view.</p>;
 
-export const ATTENTION_INTRO: ReactNode = <p>Everything in Finance that needs a person, grouped. Press <b>Fix</b> to go straight to the right screen.</p>;
+export const ATTENTION_INTRO: ReactNode = <p>Everything in Finance that needs a person, grouped by job. Each line has a button that opens the right screen. The list empties itself as the work gets done.</p>;
 
 export const METHOD_LABELS: Record<string, string> = {
   CASH: 'Cash',

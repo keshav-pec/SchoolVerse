@@ -13,7 +13,6 @@ import { HelpHeading } from '@/components/sv/help';
 import { ExceptionHeader } from '@/components/finance/exception-header';
 import { Money } from '@/components/finance/money';
 import { messageFor } from '@/lib/errors';
-import { formatMoneyShort } from '@/lib/money';
 import { useClassOfferings } from '../academic/api';
 import { useStudentContext } from '../students/context';
 import { FIN, financeApi, useFinanceMutation } from './api';
@@ -23,7 +22,7 @@ import { REASON_TEXT } from './help-copy';
  * Smart assignment: "Class VIII: 164 eligible · 157 ready · 7 need review", with one button that assigns every ready student.
  * Only the students who need a decision are listed, each with the reason in words and the actions Choose Plan or Skip.
  */
-export function AssignmentPanel() {
+export function AssignmentPanel({ onlyWhenNeeded = false }: { onlyWhenNeeded?: boolean }) {
   const ctx = useStudentContext();
   const offerings = useClassOfferings(ctx.sessionId, ctx.locationId);
   const [classId, setClassId] = useState('');
@@ -52,6 +51,9 @@ export function AssignmentPanel() {
     }
   };
 
+  // on the Students tab the panel only shows up when somebody still needs a plan
+  if (onlyWhenNeeded && !result && (!data || (data.totals.ready === 0 && data.totals.needReview === 0))) return null;
+
   return (
     <Card aria-label="Assign fee plans">
       <CardHeader>
@@ -76,9 +78,8 @@ export function AssignmentPanel() {
       {rec.isError && <ErrorState error={rec.error} onRetry={() => void rec.refetch()} retrying={rec.isFetching} />}
       {data && (
         <div className="space-y-3">
-          <p className="text-[15px]" aria-live="polite">
-            <b>{className}:</b> {data.totals.eligible} eligible · {data.totals.ready} ready · {data.totals.needReview} need review
-            {data.totals.alreadyAssigned > 0 && <span className="text-muted"> · {data.totals.alreadyAssigned} already on a plan</span>}
+          <p className="text-sm text-muted" aria-live="polite">
+            {className}: {data.totals.eligible} students{data.totals.alreadyAssigned > 0 ? `, ${data.totals.alreadyAssigned} already on a plan` : ''}.
           </p>
           <ExceptionHeader
             ready={data.totals.ready}
@@ -93,7 +94,6 @@ export function AssignmentPanel() {
               </Can>
             }
           />
-          {data.totals.ready > 0 && <p className="text-[13px] text-muted">Expected this year from these students: {formatMoneyShort(data.expectedPaise)}</p>}
           {error && <Alert tone="danger">{error}</Alert>}
           {result && (
             <Alert tone={result.skipped ? 'warning' : 'success'} title={`Done ${result.done}${result.skipped ? `. ${result.skipped} need your decision` : ''}`}>

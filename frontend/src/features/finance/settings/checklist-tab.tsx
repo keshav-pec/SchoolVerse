@@ -27,8 +27,15 @@ const ICON: Record<ReadinessStatus, { Icon: ComponentType<{ className?: string }
 /** First-time walk-through. Each step is the real tab, so what is saved here is saved for good. Back and Skip are always there. */
 const STEPS = [
   { title: 'School & Tax', body: <SchoolTaxTab /> },
-  { title: 'Financial year', body: <YearsTab /> },
-  { title: 'Chart of accounts', body: <ChartTab /> },
+  {
+    title: 'Year and accounts',
+    body: (
+      <div className="space-y-6">
+        <YearsTab />
+        <ChartTab />
+      </div>
+    ),
+  },
   { title: 'Bank account', body: <BankTab /> },
   {
     title: 'Fee types',

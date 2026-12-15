@@ -111,7 +111,7 @@ export async function seedFinanceDemo(ctx: ServiceContext, input: { mohaliId: st
   // ── concessions and late fees
   const sibling = await createPolicy(ctx, { name: 'Sibling concession', type: 'SIBLING', valueType: 'PERCENT', value: 1000, feeHeadIds: [heads.tuition!.feeHeadId], stackMode: 'HIGHEST_WINS', capPercentBps: 5000, needsEvidence: false, needsApproval: false });
   await createPolicy(ctx, { name: 'Staff child concession', type: 'STAFF_CHILD', valueType: 'PERCENT', value: 5000, feeHeadIds: [heads.tuition!.feeHeadId], stackMode: 'HIGHEST_WINS', needsEvidence: false, needsApproval: true });
-  await createLateFeePolicy(ctx, { feeHeadId: heads.lateFee!.feeHeadId, kind: 'FIXED', period: 'ONCE', value: 10000, graceDays: 5 });
+  await createLateFeePolicy(ctx, { name: 'Late fee for the whole school', feeHeadId: heads.lateFee!.feeHeadId, locationIds: [], classIds: [], kind: 'FIXED', period: 'ONCE', value: 10000, graceDays: 5 });
   const found = await recommendConcessions(ctx, { sessionId: session._id });
   await awardMany(ctx, found.filter((s) => s.policyId === sibling.policyId).map((s) => ({ studentId: s.studentId, policyId: s.policyId })));
 

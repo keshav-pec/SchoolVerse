@@ -55,9 +55,9 @@ function AccountList() {
 
   return (
     <div className="space-y-4">
-      <TabIntro title="Accounts">{ACCOUNTS_INTRO}</TabIntro>
+      <TabIntro title="Students">{ACCOUNTS_INTRO}</TabIntro>
       <Can permission="finance:fee_plan:manage">
-        <AssignmentPanel />
+        <AssignmentPanel onlyWhenNeeded />
       </Can>
 
       <Card aria-label="Who owes what">

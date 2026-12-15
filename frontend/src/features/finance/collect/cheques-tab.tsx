@@ -6,7 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Can } from '@/components/sv/can';
 import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
-import { TabIntro } from '@/components/sv/help';
+import { HelpHeading } from '@/components/sv/help';
 import { Modal } from '@/components/sv/modal';
 import { Pager } from '@/components/sv/pager';
 import { Money, MoneyField } from '@/components/finance/money';
@@ -104,8 +104,8 @@ export function ChequesTab() {
   const pages = Math.max(1, Math.ceil((list.data?.total ?? 0) / 25));
 
   return (
-    <div className="space-y-4">
-      <TabIntro title="Cheques">{CHEQUES_INTRO}</TabIntro>
+    <section className="space-y-3" aria-label="Cheques">
+      <HelpHeading title="Cheques" help={CHEQUES_INTRO} helpLabel="About cheques" className="text-base font-bold" />
       <div role="tablist" aria-label="Cheque state" className="flex flex-wrap gap-2">
         {STATES.map((s) => (
           <button
@@ -165,6 +165,6 @@ export function ChequesTab() {
       {pages > 1 && <Pager page={page} pages={pages} onPage={setPage} />}
       {clearing && <ClearDialog cheque={clearing} onClose={() => setClearing(null)} />}
       {returning && <ReturnDialog cheque={returning} onClose={() => setReturning(null)} />}
-    </div>
+    </section>
   );
 }

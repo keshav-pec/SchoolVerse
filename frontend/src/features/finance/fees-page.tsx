@@ -1,39 +1,33 @@
-import { useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/sv/page-header';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useTabParam } from './tab-param';
 import { AccountsTab } from './tabs/accounts-tab';
-import { AdjustmentsTab } from './tabs/adjustments-tab';
 import { BillingTab } from './tabs/billing-tab';
 import { ConcessionsTab } from './tabs/concessions-tab';
+import { LateFeesTab } from './tabs/late-fees-tab';
 import { PlansTab } from './tabs/plans-tab';
 
 const TABS = [
-  { id: 'accounts', label: 'Accounts' },
+  { id: 'accounts', label: 'Students' },
   { id: 'billing', label: 'Billing' },
   { id: 'plans', label: 'Fee Plans' },
   { id: 'concessions', label: 'Concessions' },
-  { id: 'adjustments', label: 'Adjustments' },
+  { id: 'latefees', label: 'Late Fees' },
 ] as const;
 
-/** `/finance/fees`: the tab is kept in the address (`?tab=billing`), so a link or a reload lands on the same tab. */
+/**
+ * `/finance/fees`: the tab is kept in the address (`?tab=billing`). Bill corrections (the old Adjustments tab) sit on the Billing tab,
+ * so `?tab=adjustments` opens Billing.
+ */
 export function FeesPage() {
-  const [params, setParams] = useSearchParams();
-  const requested = params.get('tab');
-  const tab = TABS.some((t) => t.id === requested) ? (requested as string) : 'accounts';
+  const { tab, setTab } = useTabParam(
+    TABS.map((t) => t.id),
+    { aliases: { adjustments: 'billing' }, clear: ['family'] },
+  );
   return (
     <>
       <PageHeader title="Student Fees" />
-      <Tabs
-        value={tab}
-        onValueChange={(v) =>
-          setParams((p) => {
-            const next = new URLSearchParams(p);
-            next.set('tab', v);
-            next.delete('family');
-            return next;
-          })
-        }
-      >
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList aria-label="Student fees sections">
           {TABS.map((t) => (
             <TabsTrigger key={t.id} value={t.id}>
@@ -41,21 +35,11 @@ export function FeesPage() {
             </TabsTrigger>
           ))}
         </TabsList>
-        <TabsContent value="accounts">
-          <AccountsTab />
-        </TabsContent>
-        <TabsContent value="billing">
-          <BillingTab />
-        </TabsContent>
-        <TabsContent value="plans">
-          <PlansTab />
-        </TabsContent>
-        <TabsContent value="concessions">
-          <ConcessionsTab />
-        </TabsContent>
-        <TabsContent value="adjustments">
-          <AdjustmentsTab />
-        </TabsContent>
+        <TabsContent value="accounts">{tab === 'accounts' && <AccountsTab />}</TabsContent>
+        <TabsContent value="billing">{tab === 'billing' && <BillingTab />}</TabsContent>
+        <TabsContent value="plans">{tab === 'plans' && <PlansTab />}</TabsContent>
+        <TabsContent value="concessions">{tab === 'concessions' && <ConcessionsTab />}</TabsContent>
+        <TabsContent value="latefees">{tab === 'latefees' && <LateFeesTab />}</TabsContent>
       </Tabs>
     </>
   );

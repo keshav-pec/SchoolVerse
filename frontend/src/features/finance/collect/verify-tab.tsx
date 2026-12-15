@@ -208,7 +208,7 @@ export function VerifyTab() {
 
   return (
     <div className="space-y-4">
-      <TabIntro title="Waiting for Verification">{VERIFY_INTRO}</TabIntro>
+      <TabIntro title="To check">{VERIFY_INTRO}</TabIntro>
       {done && (
         <div className="space-y-2">
           <PaymentResultCard result={done} />

@@ -7,7 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Can } from '@/components/sv/can';
 import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
-import { TabIntro } from '@/components/sv/help';
+import { HelpHeading } from '@/components/sv/help';
 import { Modal } from '@/components/sv/modal';
 import { ImpactPreview } from '@/components/finance/impact-preview';
 import { Money, MoneyField } from '@/components/finance/money';
@@ -104,8 +104,8 @@ export function AdvancesTab() {
   const [paying, setPaying] = useState<{ advance: AdvanceDTO; mode: 'pay' | 'repay' } | null>(null);
   const approve = useFinanceMutation((id: string) => payApi.approveAdvance(id), { success: 'Advance approved. Pay it out from the bank, then record it.' });
   return (
-    <div className="space-y-4">
-      <TabIntro title="Advances">{ADVANCES_INTRO}</TabIntro>
+    <section className="space-y-3" aria-label="Advances and loans">
+      <HelpHeading title="Advances and loans" help={ADVANCES_INTRO} helpLabel="About advances" className="text-base font-bold" />
       <Can permission="payroll:input:manage">
         <Button size="sm" onClick={() => setAdding(true)}>
           <Plus /> New Advance
@@ -147,6 +147,6 @@ export function AdvancesTab() {
       )}
       {adding && <NewAdvance onClose={() => setAdding(false)} />}
       {paying && <PayDialog advance={paying.advance} mode={paying.mode} onClose={() => setPaying(null)} />}
-    </div>
+    </section>
   );
 }

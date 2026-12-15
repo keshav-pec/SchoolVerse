@@ -331,9 +331,13 @@ export const listAwardsQuerySchema = paginationQuerySchema.extend({ status: z.en
 
 // ───────────────────────────────────────────────────────────── late fees (FEE-07)
 
+const lateFeeIdsSchema = z.array(uuidSchema).max(200);
 export const createLateFeePolicySchema = z
   .object({
+    name: z.string().trim().min(1).max(80).default('Late fee'),
     feeHeadId: uuidSchema,
+    locationIds: lateFeeIdsSchema.default([]),
+    classIds: lateFeeIdsSchema.default([]),
     kind: z.enum(LATE_FEE_KINDS),
     period: z.enum(LATE_FEE_PERIODS),
     value: z.number().int().min(1),
@@ -342,7 +346,21 @@ export const createLateFeePolicySchema = z
   })
   .strict();
 export type CreateLateFeePolicyData = z.output<typeof createLateFeePolicySchema>;
-export const updateLateFeePolicySchema = z.object({ value: z.number().int().min(1).optional(), period: z.enum(LATE_FEE_PERIODS).optional(), graceDays: z.number().int().min(0).max(90).optional(), capPaise: paiseSchema.nullable().optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional() }).strict();
+export const updateLateFeePolicySchema = z
+  .object({
+    name: z.string().trim().min(1).max(80).optional(),
+    feeHeadId: uuidSchema.optional(),
+    locationIds: lateFeeIdsSchema.optional(),
+    classIds: lateFeeIdsSchema.optional(),
+    kind: z.enum(LATE_FEE_KINDS).optional(),
+    value: z.number().int().min(1).optional(),
+    period: z.enum(LATE_FEE_PERIODS).optional(),
+    graceDays: z.number().int().min(0).max(90).optional(),
+    capPaise: paiseSchema.nullable().optional(),
+    status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
+  })
+  .strict();
+export type UpdateLateFeePolicyData = z.output<typeof updateLateFeePolicySchema>;
 export const lateFeeRunSchema = z.object({ asOf: optionalDateSchema, locationId: uuidSchema.optional() }).strict();
 
 // ───────────────────────────────────────────────────────────── billing (FEE-09, 10)

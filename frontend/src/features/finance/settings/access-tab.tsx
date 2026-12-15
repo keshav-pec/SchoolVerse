@@ -7,7 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { InfoTip } from '@/components/ui/tooltip';
 import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
-import { HelpHeading, TabIntro } from '@/components/sv/help';
+import { HelpHeading } from '@/components/sv/help';
 import { messageFor } from '@/lib/errors';
 import { financeApi, useFinanceAccess, useFinanceMutation } from '../api';
 import { ACCESS_INTRO, TIP_BUNDLES } from '../help-copy';
@@ -30,12 +30,9 @@ export function AccessTab() {
 
   return (
     <div className="space-y-4">
-      <TabIntro title="Access" need="required">
-        {ACCESS_INTRO}
-      </TabIntro>
       <Card>
         <CardHeader>
-          <HelpHeading title="Who can do what" help={TIP_BUNDLES} />
+          <HelpHeading title="Who can do what" help={<>{ACCESS_INTRO}{TIP_BUNDLES}</>} />
         </CardHeader>
         {error && (
           <Alert tone="danger" className="mb-3">

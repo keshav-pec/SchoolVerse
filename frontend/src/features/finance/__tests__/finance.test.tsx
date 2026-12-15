@@ -276,8 +276,7 @@ describe('fee plans and smart assignment (FEE-01 to 04, FUX-05)', () => {
       [`GET ${F}/accounts`]: { data: accountsEmpty },
       [`GET ${F}/outstanding`]: { data: emptyAging },
     });
-    expect(await screen.findByText(/164 eligible · 157 ready · 7 need review/)).toBeInTheDocument();
-    expect(screen.getByText(/expected this year from these students: ₹41\.2 lakh/i)).toBeInTheDocument();
+    expect(await screen.findByText(/All classes: 164 students/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Assign 157 Students' }));
     expect(await screen.findByText(/done 157\. 7 need your decision/i)).toBeInTheDocument();
     expect(mock.callsTo('/fee-plan-assignments/bulk', 'POST')[0]!.body).toEqual({ sessionId: SESSION_ID, locationId: LOCATION_ID });
@@ -592,20 +591,163 @@ describe('student account, explanation and family (FEE-12 to 14, FUX-07, 08)', (
   });
 });
 
+// ───────────────────────────────────────────────────────────── late fee rules
+
+describe('late fee rules (FEE-07)', () => {
+  const lateHead = { feeHeadId: 'h-late', code: 'LATEFEE', name: 'Late Fee', category: 'LATE_FEE', incomeAccountId: 'a7', incomeAccountName: 'Late Fee Income', taxCodeId: 't1', taxCodeName: 'Exempt', priceMode: 'EXCLUSIVE', isRecurring: false, isOptional: false, isRefundableDeposit: false, status: 'ACTIVE', inUse: true };
+  const rule = (over: Record<string, unknown> = {}) => ({ policyId: 'r1', name: 'Late fee after 5 days', feeHeadId: 'h-late', locationIds: [], classIds: [], kind: 'FIXED', period: 'ONCE', value: 10_000, graceDays: 5, capPaise: null, status: 'ACTIVE', ...over });
+
+  it('(FEE-07) with no rule yet, "Use ₹100 After 5 Days" fills the form, shows the rule in words with an example, and saves it for the whole school', async () => {
+    const user = userEvent.setup();
+    const mock = renderFinance('/finance/fees?tab=latefees', {
+      [`GET ${F}/late-fee-policies`]: { data: [] },
+      [`GET ${F}/fee-heads`]: { data: [lateHead] },
+      [`POST ${F}/late-fee-policies`]: { data: rule() },
+    });
+    expect(await screen.findByText('No late fee rule yet')).toBeInTheDocument();
+    expect(screen.getByText('Add a rule above first.')).toBeInTheDocument(); // nothing to charge with yet, and it says why
+    await user.click(screen.getByRole('button', { name: 'Use ₹100 After 5 Days' }));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getByLabelText(/^rule name/i)).toHaveValue('Late fee after 5 days');
+    expect(within(drawer).getByText('₹100 once, starting 5 days after the due date.')).toBeInTheDocument();
+    expect(within(drawer).getByText('Example: a ₹5,000 bill paid 20 days after the due date gets ₹100.')).toBeInTheDocument();
+    expect(within(drawer).queryByLabelText(/^counted as/i)).toBeNull(); // the late-fee type is picked for them, behind More Options
+    await user.click(within(drawer).getByRole('button', { name: 'Save Rule' }));
+    await waitFor(() => expect(mock.callsTo('/late-fee-policies', 'POST')).toHaveLength(1));
+    expect(mock.callsTo('/late-fee-policies', 'POST')[0]!.body).toEqual({ name: 'Late fee after 5 days', feeHeadId: 'h-late', kind: 'FIXED', period: 'ONCE', value: 10_000, graceDays: 5, capPaise: null, locationIds: [], classIds: [] });
+  });
+
+  it('(FEE-07) a percent rule for one class sends basis points and the class; a rule can be turned off', async () => {
+    const user = userEvent.setup();
+    const mock = renderFinance('/finance/fees?tab=latefees', {
+      [`GET ${F}/late-fee-policies`]: { data: [rule()] },
+      [`GET ${F}/fee-heads`]: { data: [lateHead] },
+      [`POST ${F}/late-fee-policies`]: { data: rule({ policyId: 'r2', name: 'Class 8', kind: 'PERCENT', value: 250 }) },
+      [`PATCH ${F}/late-fee-policies/r1`]: { data: rule({ status: 'INACTIVE' }) },
+    });
+    const rules = await screen.findByRole('list', { name: 'Rules' });
+    expect(await within(rules).findByText(/Whole school/)).toBeInTheDocument();
+    expect(within(rules).getByText('On')).toBeInTheDocument();
+    await user.click(within(rules).getByRole('button', { name: 'Turn off Late fee after 5 days' }));
+    await waitFor(() => expect(mock.callsTo('/late-fee-policies/r1', 'PATCH')[0]?.body).toEqual({ status: 'INACTIVE' }));
+
+    await user.click(screen.getByRole('button', { name: 'Add Rule' }));
+    const drawer = await screen.findByRole('dialog');
+    await user.type(within(drawer).getByLabelText(/^rule name/i), 'Class 8');
+    await user.click(within(drawer).getByRole('radio', { name: /a percent/i }));
+    await user.type(within(drawer).getByLabelText(/^percent/i), '2.5');
+    await pickOption(user, within(drawer).getByRole('combobox', { name: /how often/i }), 'Every month it stays unpaid');
+    await user.click(within(drawer).getByLabelText(classOffering.displayName));
+    expect(within(drawer).getByText('2.5% of what is unpaid for every month it stays unpaid, starting the day after the due date.')).toBeInTheDocument();
+    await user.click(within(drawer).getByRole('button', { name: 'Save Rule' }));
+    await waitFor(() => expect(mock.callsTo('/late-fee-policies', 'POST')).toHaveLength(1));
+    expect(mock.callsTo('/late-fee-policies', 'POST')[0]!.body).toMatchObject({ name: 'Class 8', kind: 'PERCENT', period: 'PER_MONTH', value: 250, graceDays: 0, classIds: [classOffering.classId], locationIds: [] });
+  });
+
+  it('(FEE-07) Check Who Gets One lists each late fee with its rule and sum, and Charge asks first, then charges once', async () => {
+    const user = userEvent.setup();
+    const mock = renderFinance('/finance/fees?tab=latefees', {
+      [`GET ${F}/late-fee-policies`]: { data: [rule()] },
+      [`POST ${F}/late-fees/preview`]: {
+        data: {
+          asOf: '2026-12-01', count: 1, totalPaise: 10_000,
+          items: [
+            { billId: 'b1', billNumber: 'BILL/2026-27/000001', studentId: STUDENT_ID, studentName: 'Riya Sharma', overduePaise: 400_000, daysLate: 16, feePaise: 10_000, formula: '₹100 = ₹100', alreadyCharged: false, policyId: 'r1', ruleName: 'Late fee after 5 days' },
+            { billId: 'b2', billNumber: 'BILL/2026-27/000002', studentId: 's2', studentName: 'Aman Verma', overduePaise: 400_000, daysLate: 16, feePaise: 10_000, formula: '₹100 = ₹100', alreadyCharged: true, policyId: 'r1', ruleName: 'Late fee after 5 days' },
+          ],
+        },
+      },
+      [`POST ${F}/late-fees/commit`]: { data: { created: 1, skipped: 0 } },
+    });
+    await user.click(await screen.findByRole('button', { name: /check who gets one/i }));
+    const list = await screen.findByRole('list', { name: 'Bills that get a late fee' });
+    expect(within(list).getByText(/BILL\/2026-27\/000001 · 16 days late · Late fee after 5 days/)).toBeInTheDocument();
+    expect(within(list).getByText('Already charged.')).toBeInTheDocument();
+    expect(screen.getByText(/already have one/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Charge 1 Late Fee' }));
+    const confirm = await screen.findByRole('alertdialog');
+    expect(confirm).toHaveTextContent('Total charged₹100');
+    expect(mock.callsTo('/late-fees/commit', 'POST')).toHaveLength(0);
+    await user.click(within(confirm).getByRole('button', { name: 'Charge Late Fees' }));
+    expect(await screen.findByText('1 late fee charged')).toBeInTheDocument();
+    expect(mock.callsTo('/late-fees/commit', 'POST')).toHaveLength(1);
+  });
+});
+
+// ───────────────────────────────────────────────────────────── merged pages: old addresses still land in the right place
+
+describe('simpler finance pages (old addresses still work)', () => {
+  it('(FIN-SIMPLE) Student Fees has five tabs; the old Adjustments address opens Billing with Corrections to bills', async () => {
+    renderFinance('/finance/fees?tab=adjustments', {
+      [`GET ${F}/billing-runs`]: { data: { items: [], total: 0, page: 1, pageSize: 20 } },
+      [`GET ${F}/fee-documents`]: { data: { items: [], total: 0, page: 1, pageSize: 25 } },
+    });
+    const tabs = await screen.findByRole('tablist', { name: 'Student fees sections' });
+    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Students', 'Billing', 'Fee Plans', 'Concessions', 'Late Fees']);
+    expect(within(tabs).getByRole('tab', { name: 'Billing' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByLabelText('Corrections to bills')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /late fee preview/i })).toBeNull(); // late fees moved to their own tab
+  });
+
+  it('(FIN-SIMPLE) Payroll is Monthly Payroll in numbered steps; old tab addresses open the matching step', async () => {
+    renderOps('/finance/payroll?tab=payments&month=2026-11', { [`GET ${P}/runs`]: { data: { items: [], total: 0, page: 1, pageSize: 24 } }, [`GET ${P}/employee-assignments`]: { data: [] } });
+    const tabs = await screen.findByRole('tablist', { name: 'Payroll sections' });
+    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Monthly Payroll', 'Salary Setup', 'Reports']);
+    const steps = screen.getByRole('navigation', { name: 'Payroll steps' });
+    expect(within(steps).getAllByRole('button').map((b) => b.textContent)).toEqual(['1Days Worked', '2Work Out Salaries', '3Pay Salaries', '4Payslips']);
+    expect(within(steps).getByRole('button', { name: /pay salaries/i })).toHaveAttribute('aria-current', 'step');
+  });
+
+  it('(FIN-SIMPLE) Reports & Books opens on Reports, holds GST, and the old Journals address opens Books → Entries', async () => {
+    renderOps('/finance/accounting?tab=journals', { [`GET ${F}/journals`]: { data: { items: [], total: 0, page: 1, pageSize: 25 } } });
+    expect(await screen.findByRole('heading', { name: 'Reports & Books' })).toBeInTheDocument();
+    const tabs = screen.getByRole('tablist', { name: 'Reports and books sections' });
+    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Reports', 'GST', 'Month Close', 'Books']);
+    expect(within(tabs).getByRole('tab', { name: 'Books' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('radio', { name: 'Entries' })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('(FIN-SIMPLE) Finance Settings has five tabs; Years & Accounts holds both, and the old Years address lands there', async () => {
+    renderFinance('/finance/settings?tab=years', { [`GET ${F}/chart-of-accounts`]: { data: [] } });
+    const tabs = await screen.findByRole('tablist', { name: 'Finance settings sections' });
+    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Setup Checklist', 'School & Tax', 'Bank & Cash', 'Years & Accounts', 'Approvals & Access']);
+    expect(within(tabs).getByRole('tab', { name: 'Years & Accounts' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByLabelText('Add a financial year')).toBeInTheDocument();
+  });
+});
+
 // ───────────────────────────────────────────────────────────── overview
 
 describe('overview (FUX-02)', () => {
-  it('(FUX-02) shows the three Finance Pulse tiles and the setup checklist card, with a fix link for what is missing', async () => {
+  it('(FUX-02) shows the money tiles, the to-do list (once Needs Attention) and what is left of the setup, each with a fix link', async () => {
     renderFinance('/finance', {
       [`GET ${F}/pulse`]: { data: { month: '2026-11', billedPaise: 1_250_000, billCount: 3 } },
       [`GET ${F}/outstanding`]: { data: { ...emptyAging, totalPaise: 800_000, buckets: [{ bucket: 'CURRENT', count: 1, totalPaise: 300_000 }, { bucket: 'D1_30', count: 1, totalPaise: 500_000 }] } },
       [`GET ${F}/readiness`]: { data: readiness([{ key: 'bank_account', title: 'Bank account', status: 'NEEDS_ATTENTION', sentence: 'Add the school bank account.', fix: { label: 'Add Bank Account', path: '/finance/settings?tab=bank' } }]) },
+      [`GET ${F}/attention`]: {
+        data: {
+          total: 4,
+          groups: [
+            { key: 'COLLECTIONS', title: 'Collections', count: 4, items: ['a', 'b', 'c', 'd'].map((id) => ({ id, label: `A payment is waiting to be verified (${id})`, fix: { action: 'VERIFY', label: 'Verify', path: '/finance/collect?tab=verify' } })) },
+            { key: 'TAX', title: 'Tax', count: 0, items: [] },
+          ],
+        },
+      },
     });
     const tiles = await screen.findByLabelText('Finance pulse');
     await waitFor(() => expect(within(within(tiles).getByRole('group', { name: 'Billed this month' })).getByText('₹12,500')).toBeInTheDocument());
-    expect(within(within(tiles).getByRole('group', { name: 'Outstanding' })).getByText('₹8,000')).toBeInTheDocument();
-    expect(within(within(tiles).getByRole('group', { name: 'Overdue' })).getByText('₹5,000')).toBeInTheDocument();
+    expect(within(tiles).getByRole('link', { name: /still to collect/i })).toHaveTextContent('₹8,000');
+    expect(within(tiles).getByRole('link', { name: /overdue/i })).toHaveTextContent('₹5,000');
     expect(await screen.findByRole('link', { name: 'Add Bank Account' })).toHaveAttribute('href', '/finance/settings?tab=bank');
+
+    const todo = await screen.findByLabelText('To do');
+    expect(await within(todo).findByText('4 left')).toBeInTheDocument();
+    expect(within(todo).queryByRole('region', { name: 'Tax' })).toBeNull(); // empty groups are left out
+    const group = within(todo).getByRole('region', { name: 'Collections' });
+    expect(within(group).getAllByRole('link', { name: /^Verify:/ })).toHaveLength(3); // the first three, the rest folded
+    await userEvent.setup().click(within(group).getByRole('button', { name: 'Show 1 More' }));
+    expect(within(group).getAllByRole('link', { name: /^Verify:/ })).toHaveLength(4);
+    expect(within(group).getAllByRole('link', { name: /^Verify:/ })[0]).toHaveAttribute('href', '/finance/collect?tab=verify');
   });
 });
 
@@ -808,11 +950,13 @@ describe('verification, cheques and refunds (COL-04, 07, 10)', () => {
   it('(COL-07) a cheque gets its receipt only when it clears', async () => {
     const user = userEvent.setup();
     const cheque = collection({ method: 'CHEQUE', status: 'RECEIVED', receiptId: null, receiptNumber: null, provisionalNumber: 'ACK/2026-27/000001', cheque: { number: '000123', bankName: 'HDFC', chequeDate: '2026-11-18', payerName: null } });
+    // the old Cheques tab is now a section of To Check; its old address still lands there
     const mock = renderOps('/finance/collect?tab=cheques', {
       [`GET ${F}/collections`]: { data: { items: [cheque], total: 1, page: 1, pageSize: 25 } },
       [`POST ${F}/collections/col1/clear`]: { data: result({ method: 'CHEQUE', status: 'CLEARED' }) },
     });
-    expect(await screen.findByText(/a receipt is made only after the cheque clears/i)).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: /to check/i })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('region', { name: 'Cheques' })).toBeInTheDocument();
     const list = await screen.findByRole('list', { name: 'Cheques' });
     expect(within(list).queryByText(/Receipt RCT/)).toBeNull();
     await user.click(within(list).getByRole('button', { name: /^Clear cheque 000123/ }));
@@ -894,7 +1038,7 @@ describe('payroll (FUX-11, 12, PAY-10)', () => {
     expect(screen.getByText('Net pay is ₹6,250 more than October.')).toBeInTheDocument();
     const needs = await screen.findByRole('region', { name: 'Needs action' });
     expect(within(needs).getByText('Days not entered:')).toBeInTheDocument();
-    expect(within(needs).getByRole('link', { name: 'Add Days' })).toHaveAttribute('href', '/finance/payroll?tab=inputs');
+    expect(within(needs).getByRole('link', { name: 'Add Days' })).toHaveAttribute('href', '/finance/payroll?tab=month&step=inputs&month=2026-11');
     const ready = screen.getByText(/^Ready · 2/).closest('details')!;
     expect(ready).not.toHaveAttribute('open');
     // exception first: the Needs action card comes before the folded Ready list

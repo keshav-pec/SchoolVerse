@@ -492,7 +492,13 @@ export interface ConcessionSuggestionDTO {
 
 export interface LateFeePolicyDTO {
   policyId: string;
+  /** "Monthly fee late charge". Older rules without a name read "Late fee". */
+  name: string;
   feeHeadId: string;
+  /** Campuses the rule covers. Empty = every campus. */
+  locationIds: string[];
+  /** Classes (`classId`, the same in every year) the rule covers. Empty = every class. */
+  classIds: string[];
   kind: LateFeeKind;
   period: LateFeePeriod;
   /** FIXED: paise. PERCENT: basis points of the overdue balance. */
@@ -506,7 +512,7 @@ export interface LateFeePreviewDTO {
   asOf: string;
   count: number;
   totalPaise: number;
-  items: { billId: string; billNumber: string; studentId: string; studentName: string; overduePaise: number; daysLate: number; feePaise: number; formula: string; alreadyCharged: boolean }[];
+  items: { billId: string; billNumber: string; studentId: string; studentName: string; overduePaise: number; daysLate: number; feePaise: number; formula: string; alreadyCharged: boolean; policyId: string; ruleName: string }[];
 }
 
 export interface BillingRunDTO {

@@ -145,16 +145,16 @@ export function BillDrawer({ documentId, onClose, onOpenJournal }: { documentId:
 /** Where a journal's source record lives, so an entry can be traced back to the bill, receipt, payslip or expense it came from. */
 const SOURCE_PAGE: Record<string, { word: string; path: (id: string) => string }> = {
   collection: { word: 'Payment', path: () => '/finance/collect?tab=receipts' },
-  refund: { word: 'Refund', path: () => '/finance/collect?tab=refunds' },
+  refund: { word: 'Refund', path: () => '/finance/collect?tab=receipts' },
   cash_deposit: { word: 'Cash deposit', path: () => '/finance/collect?tab=shift' },
   student: { word: 'Student account', path: (id) => `/finance/fees/students/${id}` },
-  payroll_run: { word: 'Payroll run', path: () => '/finance/payroll?tab=runs' },
-  payroll_batch: { word: 'Salary payment', path: () => '/finance/payroll?tab=payments' },
-  employee_advance: { word: 'Salary advance', path: () => '/finance/payroll?tab=advances' },
+  payroll_run: { word: 'Payroll run', path: () => '/finance/payroll?tab=month&step=run' },
+  payroll_batch: { word: 'Salary payment', path: () => '/finance/payroll?tab=month&step=pay' },
+  employee_advance: { word: 'Salary advance', path: () => '/finance/payroll?tab=setup' },
   expense: { word: 'Expense', path: () => '/finance/expenses' },
   vendor_bill: { word: 'Vendor bill', path: () => '/finance/expenses?tab=vendors' },
   vendor_payment: { word: 'Vendor payment', path: () => '/finance/expenses?tab=vendors' },
-  gst_payment: { word: 'GST payment', path: () => '/finance/tax' },
+  gst_payment: { word: 'GST payment', path: () => '/finance/accounting?tab=gst' },
   bank_statement_line: { word: 'Bank line', path: () => '/finance/banking' },
 };
 

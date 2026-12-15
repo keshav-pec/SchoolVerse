@@ -26,7 +26,7 @@ type Kind = 'CREDIT_NOTE' | 'WAIVER' | 'LATE_FEE_REVERSAL' | 'DEBIT_NOTE';
 export function AdjustmentDrawer({ documentId, onClose }: { documentId: string | null; onClose: () => void }) {
   return (
     <Drawer open={documentId !== null} onOpenChange={(o) => !o && onClose()}>
-      <DrawerContent title="New adjustment" description="Correct a bill with a credit note or a debit note.">
+      <DrawerContent title="Correct a bill" description="An issued bill never changes. The correction is a new paper: less to pay (credit note) or more to pay (debit note).">
         {documentId && <AdjustmentForm key={documentId} documentId={documentId} onClose={onClose} />}
       </DrawerContent>
     </Drawer>

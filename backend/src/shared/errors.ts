@@ -238,6 +238,7 @@ export const ERROR_CODES = {
   IDEMPOTENCY_KEY_REQUIRED: { status: 400, message: 'Send an Idempotency-Key header so a retry cannot repeat this action.' },
   FINANCE_NOT_READY: { status: 409, message: 'Finish the finance setup first (financial year, chart of accounts and fee heads).' },
   ADJUSTMENT_INVALID: { status: 422, message: 'This adjustment is not valid for this bill.' },
+  LATE_FEE_RULE_OVERLAP: { status: 409, message: 'Another late fee rule already covers the same bills. Change or turn off that rule first.' },
 
   // Finance, Part 3: collections, banking, payroll, expenses, close
   NO_OPEN_SHIFT: { status: 409, message: 'Open your cash shift first. Go to Cashier Shift and choose Open Shift, then take the payment.' },

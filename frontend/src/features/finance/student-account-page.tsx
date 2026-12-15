@@ -198,7 +198,7 @@ export function StudentAccountPage() {
 
       <Card>
         <CardHeader>
-          <HelpHeading title="Bills" help={<p>Every bill for this student. Open one to see its lines, tax and PDF. To correct a bill, use New Adjustment.</p>} />
+          <HelpHeading title="Bills" help={<p>Every bill for this student. Open one to see its lines, tax and PDF. To correct a bill, press Correct.</p>} />
         </CardHeader>
         {bills.isLoading ? (
           <Skeleton className="h-24" />
@@ -220,8 +220,8 @@ export function StudentAccountPage() {
                   </span>
                   <Can permission="finance:adjustment:create">
                     {b.kind !== 'CREDIT_NOTE' && b.status !== 'CANCELLED' && (
-                      <Button size="sm" variant="outline" onClick={() => setAdjustId(b.documentId)} aria-label={`New adjustment on ${b.number}`}>
-                        <FilePlus2 /> Adjust
+                      <Button size="sm" variant="outline" onClick={() => setAdjustId(b.documentId)} aria-label={`Correct ${b.number}`}>
+                        <FilePlus2 /> Correct
                       </Button>
                     )}
                   </Can>

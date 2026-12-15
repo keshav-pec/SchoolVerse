@@ -9,7 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Can } from '@/components/sv/can';
 import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
-import { TabIntro } from '@/components/sv/help';
+import { HelpHeading } from '@/components/sv/help';
 import { Modal } from '@/components/sv/modal';
 import { Pager } from '@/components/sv/pager';
 import { ApprovalBanner } from '@/components/finance/approval-banner';
@@ -187,8 +187,8 @@ export function RefundsTab() {
   const reject = useFinanceMutation((v: { id: string; reason: string }) => collectApi.rejectRefund(v.id, v.reason), { success: 'Refund rejected.' });
   const pages = Math.max(1, Math.ceil((list.data?.total ?? 0) / 25));
   return (
-    <div className="space-y-4">
-      <TabIntro title="Refunds">{REFUNDS_INTRO}</TabIntro>
+    <section className="space-y-3" aria-label="Refunds">
+      <HelpHeading title="Refunds" help={REFUNDS_INTRO} helpLabel="About refunds" className="text-base font-bold" />
       <div className="flex flex-wrap items-center gap-2">
         {FILTERS.map((f) => (
           <button
@@ -285,6 +285,6 @@ export function RefundsTab() {
           <TextareaField label="Why?" required value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} />
         </Modal>
       )}
-    </div>
+    </section>
   );
 }

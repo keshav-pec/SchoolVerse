@@ -60,7 +60,7 @@ A bundle never widens a campus: a Staff user with a Chandigarh assignment sees C
 
 ## 5. Month-end routine
 
-1. Issue the month's billing run. Late fees (preview, then apply) if the school charges them.
+1. Issue the month's billing run. Late fees, if the school charges them: **Student Fees → Late Fees → Check Who Gets One**, then **Charge**.
 2. Verify every waiting payment. Clear or return every cheque.
 3. Import the bank statement, run auto-match, then work through the exception list. Post bank charges and interest from the line.
 4. Close every cash shift, sign off any difference, deposit the cash.

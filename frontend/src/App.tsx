@@ -10,9 +10,7 @@ import { StatementImportPage } from '@/features/finance/banking/import-page';
 import { CollectPage } from '@/features/finance/collect/collect-page';
 import { PayrollPage } from '@/features/finance/payroll/payroll-page';
 import { AccountingPage } from '@/features/finance/accounting/accounting-page';
-import { FinanceAttentionPage } from '@/features/finance/attention-page';
 import { ExpensesPage } from '@/features/finance/expenses/expenses-page';
-import { TaxPage } from '@/features/finance/tax-page';
 import { MySalaryPage } from '@/features/me/my-salary-page';
 import { FeesPage } from '@/features/finance/fees-page';
 import { FinanceOverviewPage } from '@/features/finance/overview-page';
@@ -463,17 +461,15 @@ const router = createBrowserRouter([
                             element: <RequireFinancePermission any={['payroll:setup:manage', 'payroll:structure:manage', 'payroll:input:manage', 'payroll:run:prepare', 'payroll:run:approve', 'payroll:disbursement:manage', 'payroll:disbursement:verify', 'payroll:report:view']} />,
                             children: [{ path: 'payroll', element: <PayrollPage /> }],
                           },
-                          { path: 'attention', element: <FinanceAttentionPage /> },
+                          // Needs Attention is now the to-do list on the Overview; Tax & GST is a tab of Reports & Books
+                          { path: 'attention', element: <Navigate to="/finance" replace /> },
+                          { path: 'tax', element: <Navigate to="/finance/accounting?tab=gst" replace /> },
                           {
                             element: <RequireFinancePermission any={['finance:expense:record']} />,
                             children: [{ path: 'expenses', element: <ExpensesPage /> }],
                           },
                           {
-                            element: <RequireFinancePermission any={['finance:tax:review', 'finance:tax:manage', 'finance:report:view']} />,
-                            children: [{ path: 'tax', element: <TaxPage /> }],
-                          },
-                          {
-                            element: <RequireFinancePermission any={['finance:accounting:view', 'finance:report:view', 'finance:period:close']} />,
+                            element: <RequireFinancePermission any={['finance:accounting:view', 'finance:report:view', 'finance:period:close', 'finance:tax:review', 'finance:tax:manage']} />,
                             children: [{ path: 'accounting', element: <AccountingPage /> }],
                           },
                         ],

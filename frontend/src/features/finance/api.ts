@@ -83,6 +83,7 @@ export const useFinanceAccess = (enabled: boolean) => useQuery({ queryKey: [...F
 export const useFeeHeads = () => useQuery({ queryKey: [...FIN, 'fee-heads'], queryFn: () => api.get<FeeHeadDTO[]>('/finance/fee-heads') });
 export const useFeePlans = (sessionId: string | undefined) =>
   useQuery({ queryKey: [...FIN, 'plans', sessionId], queryFn: () => api.get<FeePlanDTO[]>(`/finance/fee-plans${qs({ sessionId })}`), enabled: !!sessionId });
+export const useLateFeePolicies = () => useQuery({ queryKey: [...FIN, 'late-fee-policies'], queryFn: () => api.get<LateFeePolicyDTO[]>('/finance/late-fee-policies') });
 export const useConcessionPolicies = () => useQuery({ queryKey: [...FIN, 'concession-policies'], queryFn: () => api.get<ConcessionPolicyDTO[]>('/finance/concession-policies') });
 export const useAwards = (params: { status?: string; page?: number }) =>
   useQuery({ queryKey: [...FIN, 'awards', params], queryFn: () => api.get<Paged<ConcessionAwardDTO>>(`/finance/concessions${qs({ ...params, pageSize: 25 })}`), placeholderData: keepPreviousData });

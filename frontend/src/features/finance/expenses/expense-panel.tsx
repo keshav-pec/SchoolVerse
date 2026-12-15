@@ -93,7 +93,7 @@ export function ExpensePanel() {
           </Alert>
         ) : saved.waitingForItc ? (
           <Alert tone="warning" title={`${saved.number} · Waiting for a tax decision`}>
-            Someone must decide whether to claim the GST before this is booked. Open Tax & GST.
+            Someone must decide whether to claim the GST before this is booked, in Reports & Books → GST.
           </Alert>
         ) : (
           <Alert tone="success" title={`${saved.number} is booked`}>

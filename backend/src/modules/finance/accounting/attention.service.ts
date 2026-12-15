@@ -63,10 +63,10 @@ export async function attention(ctx: ServiceContext, query: { locationId?: strin
     const returned = await Collection.find({ ...t, ...loc, status: 'RETURNED', returnedOn: { $gte: new Date(new Date(`${today}T00:00:00Z`).getTime() - 30 * 86_400_000).toISOString().slice(0, 10) } }).lean<CollectionDoc[]>();
     const shifts = await CashierShift.find({ ...t, ...loc, $or: [{ state: 'OPEN', openedAt: { $lt: new Date(`${today}T00:00:00Z`) } }, { state: 'CLOSED', variancePaise: { $ne: 0 } }] }).lean<{ _id: string; state: string }[]>();
     const items = [
-      ...claims.map((c) => ({ id: c._id, label: c.flags.length ? 'A reported payment looks like a duplicate' : 'A reported payment is waiting to be verified', fix: { action: 'VERIFY_CLAIM', label: 'Verify', path: '/finance/collect?tab=pending' } })),
-      ...waiting.map((c) => ({ id: c._id, label: `${c.method === 'CHEQUE' ? 'A cheque' : 'A payment'} is waiting${c.flags.includes('DUPLICATE_SUSPECTED') ? ' (possible duplicate)' : ''}`, fix: { action: 'VERIFY', label: c.method === 'CHEQUE' ? 'Clear Or Return' : 'Verify', path: '/finance/collect?tab=pending' } })),
-      ...returned.map((c) => ({ id: c._id, label: 'A cheque came back', fix: { action: 'FOLLOW_UP', label: 'Open Payment', path: '/finance/collect?tab=pending' } })),
-      ...shifts.map((s) => ({ id: s._id, label: s.state === 'OPEN' ? 'A cash shift from an earlier day is still open' : 'A cash difference needs a supervisor', fix: { action: 'SIGN_OFF', label: 'Open Cash Shifts', path: '/finance/collect?tab=shifts' } })),
+      ...claims.map((c) => ({ id: c._id, label: c.flags.length ? 'A reported payment looks like a duplicate' : 'A reported payment is waiting to be verified', fix: { action: 'VERIFY_CLAIM', label: 'Verify', path: '/finance/collect?tab=verify' } })),
+      ...waiting.map((c) => ({ id: c._id, label: `${c.method === 'CHEQUE' ? 'A cheque' : 'A payment'} is waiting${c.flags.includes('DUPLICATE_SUSPECTED') ? ' (possible duplicate)' : ''}`, fix: { action: 'VERIFY', label: c.method === 'CHEQUE' ? 'Clear Or Return' : 'Verify', path: '/finance/collect?tab=verify' } })),
+      ...returned.map((c) => ({ id: c._id, label: 'A cheque came back', fix: { action: 'FOLLOW_UP', label: 'Open Payment', path: '/finance/collect?tab=verify' } })),
+      ...shifts.map((s) => ({ id: s._id, label: s.state === 'OPEN' ? 'A cash shift from an earlier day is still open' : 'A cash difference needs a supervisor', fix: { action: 'SIGN_OFF', label: 'Open Cash Shifts', path: '/finance/collect?tab=shift' } })),
     ];
     group('COLLECTIONS', 'Collections', items, items.length);
   }
@@ -88,35 +88,35 @@ export async function attention(ctx: ServiceContext, query: { locationId?: strin
     const pendingRevisions = await ApprovalRequest.countDocuments({ ...t, action: 'SALARY_REVISION', decision: 'PENDING' });
     const items = [
       ...rows.map((r) => ({ id: r._id, label: `A payroll row needs action (${r.exceptions.map((e) => e.code.toLowerCase().replace(/_/g, ' ')).join(', ')})`, fix: { action: 'FIX_PAYROLL', label: 'Open Payroll', path: '/finance/payroll' } })),
-      ...missing.map((e) => ({ id: e._id, label: 'An employee has no salary assigned', fix: { action: 'ASSIGN_SALARY', label: 'Assign A Salary', path: '/finance/payroll?tab=salaries' } })),
-      ...exited.filter((e) => !settled.has(e._id)).map((e) => ({ id: e._id, label: 'A leaver is waiting for a full and final settlement', fix: { action: 'SETTLE', label: 'Start Settlement', path: '/finance/payroll?tab=settlements' } })),
+      ...missing.map((e) => ({ id: e._id, label: 'An employee has no salary assigned', fix: { action: 'ASSIGN_SALARY', label: 'Assign A Salary', path: '/finance/payroll?tab=setup' } })),
+      ...exited.filter((e) => !settled.has(e._id)).map((e) => ({ id: e._id, label: 'A leaver is waiting for a full and final settlement', fix: { action: 'SETTLE', label: 'Start Settlement', path: '/finance/payroll?tab=month&step=pay' } })),
       ...(pendingRevisions ? [{ id: 'revisions', label: `${pendingRevisions} salary change${pendingRevisions === 1 ? ' is' : 's are'} waiting for approval`, fix: { action: 'APPROVE', label: 'Open Approvals', path: '/finance/settings?tab=approvals' } }] : []),
     ];
     group('PAYROLL', 'Payroll', items, items.length);
     const unverified = await DisbursementItem.find({ ...t, ...emp, $or: [{ status: { $in: ['FAILED', 'RETURNED'] } }, { status: 'PAID', verified: false }] }).lean<{ _id: string; status: string }[]>();
-    group('PAYOUTS', 'Salary payments', unverified.map((i) => ({ id: i._id, label: i.status === 'PAID' ? 'A salary payment is recorded but not verified' : `A salary payment ${i.status.toLowerCase()}`, fix: { action: 'VERIFY_PAYOUT', label: 'Open Payments', path: '/finance/payroll?tab=payments' } })));
+    group('PAYOUTS', 'Salary payments', unverified.map((i) => ({ id: i._id, label: i.status === 'PAID' ? 'A salary payment is recorded but not verified' : `A salary payment ${i.status.toLowerCase()}`, fix: { action: 'VERIFY_PAYOUT', label: 'Open Payments', path: '/finance/payroll?tab=month&step=pay' } })));
   }
 
   // Approvals waiting for me
   const mine: { id: string; label: string; fix: { action: string; label: string; path: string } | null }[] = [];
   const requests = await ApprovalRequest.find({ ...t, decision: 'PENDING' }).sort({ createdAt: 1 }).lean<ApprovalRequestDoc[]>();
   for (const r of requests) if (can(ctx, APPROVER_PERMISSION[r.action]) && !(r.requestedBy === ctx.userId && r.differentApproverRequired)) mine.push({ id: r._id, label: r.summary, fix: { action: 'DECIDE', label: 'Decide', path: '/finance/settings?tab=approvals' } });
-  if (can(ctx, 'finance:refund:approve')) for (const r of await RefundRequest.find({ ...t, ...loc, state: { $in: ['ELIGIBLE', 'REQUESTED'] }, requestedBy: { $ne: ctx.userId } }).lean<{ _id: string; number: string }[]>()) mine.push({ id: r._id, label: `Refund ${r.number} is waiting for approval`, fix: { action: 'APPROVE_REFUND', label: 'Open Refunds', path: '/finance/collect?tab=refunds' } });
+  if (can(ctx, 'finance:refund:approve')) for (const r of await RefundRequest.find({ ...t, ...loc, state: { $in: ['ELIGIBLE', 'REQUESTED'] }, requestedBy: { $ne: ctx.userId } }).lean<{ _id: string; number: string }[]>()) mine.push({ id: r._id, label: `Refund ${r.number} is waiting for approval`, fix: { action: 'APPROVE_REFUND', label: 'Open Refunds', path: '/finance/collect?tab=receipts' } });
   if (can(ctx, 'finance:expense:approve')) {
     for (const e of await Expense.find({ ...t, ...loc, state: 'PENDING', needsApproval: true, approvedBy: null, createdBy: { $ne: ctx.userId } }).lean<{ _id: string; number: string }[]>()) mine.push({ id: e._id, label: `Expense ${e.number} is waiting for approval`, fix: { action: 'APPROVE_EXPENSE', label: 'Open Expenses', path: '/finance/expenses' } });
-    for (const b of await VendorBill.find({ ...t, ...loc, state: 'PENDING', needsApproval: true, approvedBy: null, createdBy: { $ne: ctx.userId } }).lean<{ _id: string; number: string }[]>()) mine.push({ id: b._id, label: `Vendor bill ${b.number} is waiting for approval`, fix: { action: 'APPROVE_BILL', label: 'Open Bills', path: '/finance/expenses?tab=bills' } });
+    for (const b of await VendorBill.find({ ...t, ...loc, state: 'PENDING', needsApproval: true, approvedBy: null, createdBy: { $ne: ctx.userId } }).lean<{ _id: string; number: string }[]>()) mine.push({ id: b._id, label: `Vendor bill ${b.number} is waiting for approval`, fix: { action: 'APPROVE_BILL', label: 'Open Bills', path: '/finance/expenses?tab=vendors' } });
   }
   if (can(ctx, 'payroll:run:approve')) {
     for (const r of await PayrollRun.find({ ...t, state: 'CALCULATED', preparedBy: { $ne: ctx.userId } }).lean<{ _id: string; number: string }[]>()) mine.push({ id: r._id, label: `Payroll run ${r.number} is waiting for approval`, fix: { action: 'APPROVE_RUN', label: 'Open Payroll', path: '/finance/payroll' } });
-    for (const a of await Advance.find({ ...t, state: 'REQUESTED', requestedBy: { $ne: ctx.userId } }).lean<{ _id: string }[]>()) mine.push({ id: a._id, label: 'A salary advance is waiting for approval', fix: { action: 'APPROVE_ADVANCE', label: 'Open Payroll', path: '/finance/payroll?tab=advances' } });
-    for (const r of await StatutoryRule.find({ ...t, state: 'DRAFT' }).lean<{ _id: string; kind: string }[]>()) mine.push({ id: r._id, label: `${r.kind} rules are waiting for approval`, fix: { action: 'APPROVE_RULES', label: 'Open Payroll Rules', path: '/finance/payroll?tab=rules' } });
+    for (const a of await Advance.find({ ...t, state: 'REQUESTED', requestedBy: { $ne: ctx.userId } }).lean<{ _id: string }[]>()) mine.push({ id: a._id, label: 'A salary advance is waiting for approval', fix: { action: 'APPROVE_ADVANCE', label: 'Open Payroll', path: '/finance/payroll?tab=setup' } });
+    for (const r of await StatutoryRule.find({ ...t, state: 'DRAFT' }).lean<{ _id: string; kind: string }[]>()) mine.push({ id: r._id, label: `${r.kind} rules are waiting for approval`, fix: { action: 'APPROVE_RULES', label: 'Open Payroll Rules', path: '/finance/payroll?tab=setup' } });
   }
   group('APPROVALS', 'Waiting for me', mine, mine.length);
 
   if (can(ctx, 'finance:tax:review')) {
     const lines = await TaxLine.find({ ...t, voided: false, itcStatus: 'NEEDS_REVIEW', ...loc }).lean<{ _id: string; sourceNumber: string }[]>();
     const noCode = await FeeHead.countDocuments({ ...t, status: 'ACTIVE', taxCodeId: null, isRefundableDeposit: false });
-    group('TAX', 'Tax', [...lines.map((l) => ({ id: l._id, label: `Input tax on ${l.sourceNumber} needs a decision`, fix: { action: 'DECIDE_ITC', label: 'Decide', path: '/finance/tax' } })), ...(noCode ? [{ id: 'codes', label: `${noCode} fee type${noCode === 1 ? ' has' : 's have'} no tax setting`, fix: { action: 'ADD_TAX_CODE', label: 'Add A Tax Code', path: '/finance/fees?tab=plans' } }] : [])], lines.length + noCode);
+    group('TAX', 'Tax', [...lines.map((l) => ({ id: l._id, label: `Input tax on ${l.sourceNumber} needs a decision`, fix: { action: 'DECIDE_ITC', label: 'Decide', path: '/finance/accounting?tab=gst' } })), ...(noCode ? [{ id: 'codes', label: `${noCode} fee type${noCode === 1 ? ' has' : 's have'} no tax setting`, fix: { action: 'ADD_TAX_CODE', label: 'Add A Tax Code', path: '/finance/fees?tab=plans' } }] : [])], lines.length + noCode);
   }
 
   if (can(ctx, 'finance:period:close') || can(ctx, 'finance:accounting:post')) {
@@ -194,7 +194,7 @@ export async function search(ctx: ServiceContext, q: string): Promise<SearchResu
   // Salary hits only for someone allowed to see salary. Never an amount, never an employee's name next to a figure.
   if (can(ctx, 'payroll:salary:view_sensitive')) {
     for (const r of await PayrollRun.find({ ...t, number: like }).limit(5).lean<{ _id: string; number: string; month: string }[]>()) out.push({ type: 'payroll_run', id: r._id, label: r.number, sub: r.month, path: '/finance/payroll' });
-    for (const p of await Payslip.find({ ...t, number: like }).limit(5).lean<{ _id: string; number: string; month: string }[]>()) out.push({ type: 'payslip', id: p._id, label: p.number, sub: p.month, path: '/finance/payroll?tab=payslips' });
+    for (const p of await Payslip.find({ ...t, number: like }).limit(5).lean<{ _id: string; number: string; month: string }[]>()) out.push({ type: 'payslip', id: p._id, label: p.number, sub: p.month, path: '/finance/payroll?tab=month&step=payslips' });
   }
   return out.slice(0, 40);
 }

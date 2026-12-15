@@ -249,7 +249,12 @@ export const ConcessionAward = model<ConcessionAwardDoc>('ConcessionAward', conc
 // ───────────────────────────────────────────────────────────── late fee policies (FEE-07)
 
 export interface LateFeePolicyDoc extends BaseDoc, FinanceCommon, AuditFields {
+  /** Missing on rules made before rules had names. */
+  name?: string;
   feeHeadId: string;
+  /** Empty (or missing on older rules) = every campus / every class. */
+  locationIds?: string[];
+  classIds?: string[];
   kind: LateFeeKind;
   period: LateFeePeriod;
   value: number;
@@ -260,8 +265,11 @@ export interface LateFeePolicyDoc extends BaseDoc, FinanceCommon, AuditFields {
 const lateFeePolicySchema = new Schema<LateFeePolicyDoc>(
   {
     ...uuidPrimaryKey, ...financeCommon,
-    feeHeadId: { type: String, required: true, immutable: true },
-    kind: { type: String, enum: LATE_FEE_KINDS, required: true, immutable: true },
+    name: { type: String, default: 'Late fee' },
+    feeHeadId: { type: String, required: true },
+    locationIds: { type: [String], default: [] },
+    classIds: { type: [String], default: [] },
+    kind: { type: String, enum: LATE_FEE_KINDS, required: true },
     period: { type: String, enum: LATE_FEE_PERIODS, required: true },
     value: { type: Number, required: true },
     graceDays: { type: Number, default: 0 },

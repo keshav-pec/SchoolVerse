@@ -189,7 +189,7 @@ function FullFinalCard() {
   const [bonus, setBonus] = useState<number | null>(0);
   const [gratuity, setGratuity] = useState<number | null>(0);
   const start = useFinanceMutation(() => payApi.fullFinal(employeeId, { lastWorkingDay: lastDay, leaveEncashmentDays: Number(leaveDays) || 0, leaveEncashmentRatePaise: leaveRate ?? 0, bonusPaise: bonus ?? 0, gratuityPaise: gratuity ?? 0 }), {
-    success: (r) => `Full & final run ${r.number} is ready. Review it in Payroll Runs for ${monthName(r.month)}.`,
+    success: (r) => `Full & final run ${r.number} is ready. Review it in Work Out Salaries for ${monthName(r.month)}.`,
   });
   return (
     <Card aria-label="Full and final">

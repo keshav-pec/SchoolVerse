@@ -1,4 +1,3 @@
-import { useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/sv/page-header';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/lib/auth';
@@ -9,65 +8,56 @@ import { ChartTab } from './settings/chart-tab';
 import { ChecklistTab } from './settings/checklist-tab';
 import { SchoolTaxTab } from './settings/school-tax-tab';
 import { YearsTab } from './settings/years-tab';
+import { useTabParam } from './tab-param';
 
-/** `/finance/settings`. The tab is kept in the address (`?tab=bank`), so the Fix buttons of the checklist can land on the right one. */
+const TABS = [
+  { id: 'checklist', label: 'Setup Checklist' },
+  { id: 'school', label: 'School & Tax' },
+  { id: 'bank', label: 'Bank & Cash' },
+  { id: 'accounts', label: 'Years & Accounts' },
+  { id: 'approvals', label: 'Approvals & Access' },
+] as const;
+
+/**
+ * `/finance/settings`, five tabs. Years and the chart of accounts share one tab, and so do approvals and who-can-do-what. The tab is kept
+ * in the address (`?tab=bank`) so the checklist's Fix buttons land on the right one; older names (`?tab=years`, `?tab=access` …) still work.
+ */
 export function FinanceSettingsPage() {
   const { can } = useAuth();
-  const [params, setParams] = useSearchParams();
-  const tabs = [
-    { id: 'checklist', label: 'Setup Checklist', show: true },
-    { id: 'school', label: 'School & Tax', show: true },
-    { id: 'chart', label: 'Chart of Accounts', show: true },
-    { id: 'years', label: 'Years & Periods', show: true },
-    { id: 'bank', label: 'Bank & Cash', show: true },
-    { id: 'approvals', label: 'Approvals', show: true },
-    { id: 'access', label: 'Access', show: can('finance:access:manage') },
-  ].filter((t) => t.show);
-  const requested = params.get('tab');
-  const tab = tabs.some((t) => t.id === requested) ? (requested as string) : 'checklist';
+  const { tab, setTab } = useTabParam(
+    TABS.map((t) => t.id),
+    { aliases: { 'school-tax': 'school', years: 'accounts', chart: 'accounts', opening: 'accounts', access: 'approvals' } },
+  );
   return (
     <>
       <PageHeader title="Finance Settings" />
-      <Tabs
-        value={tab}
-        onValueChange={(v) =>
-          setParams((p) => {
-            const next = new URLSearchParams(p);
-            next.set('tab', v);
-            return next;
-          })
-        }
-      >
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList aria-label="Finance settings sections">
-          {tabs.map((t) => (
+          {TABS.map((t) => (
             <TabsTrigger key={t.id} value={t.id}>
               {t.label}
             </TabsTrigger>
           ))}
         </TabsList>
-        <TabsContent value="checklist">
-          <ChecklistTab />
-        </TabsContent>
-        <TabsContent value="school">
-          <SchoolTaxTab />
-        </TabsContent>
-        <TabsContent value="chart">
-          <ChartTab />
-        </TabsContent>
-        <TabsContent value="years">
-          <YearsTab />
-        </TabsContent>
-        <TabsContent value="bank">
-          <BankTab />
+        <TabsContent value="checklist">{tab === 'checklist' && <ChecklistTab />}</TabsContent>
+        <TabsContent value="school">{tab === 'school' && <SchoolTaxTab />}</TabsContent>
+        <TabsContent value="bank">{tab === 'bank' && <BankTab />}</TabsContent>
+        <TabsContent value="accounts">
+          {tab === 'accounts' && (
+            <div className="space-y-6">
+              <YearsTab />
+              <ChartTab />
+            </div>
+          )}
         </TabsContent>
         <TabsContent value="approvals">
-          <ApprovalsTab />
+          {tab === 'approvals' && (
+            <div className="space-y-6">
+              <ApprovalsTab />
+              {can('finance:access:manage') && <AccessTab />}
+            </div>
+          )}
         </TabsContent>
-        {can('finance:access:manage') && (
-          <TabsContent value="access">
-            <AccessTab />
-          </TabsContent>
-        )}
       </Tabs>
     </>
   );

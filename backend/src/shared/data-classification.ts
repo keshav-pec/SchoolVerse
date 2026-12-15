@@ -430,7 +430,7 @@ export const FINANCE_DATA_CLASSIFICATION = {
   student_fee_assignment: { ...IDS, ...mark('INTERNAL', 'studentId', 'enrollmentId', 'sessionId', 'locationId', 'classOfferingId', 'planVersionId', 'optionalItemIds', 'effectiveFrom', 'effectiveTo', 'source', 'state') },
   concession_policy: { ...IDS, ...mark('INTERNAL', 'name', 'type', 'valueType', 'value', 'feeHeadIds', 'stackMode', 'capPercentBps', 'validFrom', 'validTo', 'needsEvidence', 'needsApproval', 'status') },
   student_concession_award: { ...IDS, ...mark('INTERNAL', 'studentId', 'policyId', 'status', 'validFrom', 'validTo', 'evidenceFileId', 'requestedBy', 'decidedBy', 'decidedAt'), ...mark('PERSONAL', 'value', 'reason', 'decisionReason') },
-  late_fee_policy: { ...IDS, ...mark('INTERNAL', 'feeHeadId', 'kind', 'period', 'value', 'graceDays', 'capPaise', 'status') },
+  late_fee_policy: { ...IDS, ...mark('INTERNAL', 'name', 'feeHeadId', 'locationIds', 'classIds', 'kind', 'period', 'value', 'graceDays', 'capPaise', 'status') },
   billing_run: { ...IDS, ...mark('INTERNAL', 'sessionId', 'locationId', 'classIds', 'periodKey', 'issueDate', 'dueDate', 'state', 'counts', 'totalPaise', 'checkpoint', 'commitKey', 'validatedAt', 'issuedAt') },
   billing_run_row: { ...IDS, ...mark('INTERNAL', 'runId', 'rowNo', 'studentId', 'enrollmentId', 'classOfferingId', 'status', 'reasonCode', 'reasonText', 'documentId', 'skipReason'), ...mark('PERSONAL', 'totalPaise') },
   fee_document: {

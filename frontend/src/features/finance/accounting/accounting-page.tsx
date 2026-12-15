@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
 import { CircleCheck, Plus, TriangleAlert, X } from 'lucide-react';
 import type { Permission } from '@shared';
 import { Button } from '@/components/ui/button';
@@ -28,6 +27,9 @@ import { useFinanceYear } from '../context';
 import { ACCOUNTING_INTRO, REPORTS_INTRO } from '../help-copy';
 import { bookApi, useCollectionReport, useFinancialReport, useGeneralLedger, useJournals, useTrialBalance } from '../ops-api';
 import { CloseTab } from './close-tab';
+import { TaxTab } from '../tax-page';
+import { useTabParam } from '../tab-param';
+import { cn } from '@/lib/utils';
 
 /** A hand-made entry. Debits must equal credits. Needs a second person; a closed month refuses it. */
 function ManualEntry({ onClose }: { onClose: () => void }) {
@@ -101,7 +103,6 @@ function JournalsTab() {
   const pages = Math.max(1, Math.ceil((list.data?.total ?? 0) / 25));
   return (
     <div className="space-y-4">
-      <TabIntro title="Journals">{ACCOUNTING_INTRO}</TabIntro>
       <div className="flex flex-wrap items-end gap-3">
         <TextField label="From" type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} containerClassName="w-44" />
         <TextField label="To" type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} containerClassName="w-44" />
@@ -305,35 +306,83 @@ function ReportsTab() {
 }
 
 const TABS: { id: string; label: string; any: Permission[] }[] = [
-  { id: 'journals', label: 'Journals', any: ['finance:accounting:view'] },
-  { id: 'ledger', label: 'Ledger', any: ['finance:accounting:view'] },
-  { id: 'trial', label: 'Trial Balance', any: ['finance:accounting:view'] },
-  { id: 'close', label: 'Close', any: ['finance:period:close', 'finance:accounting:post', 'finance:accounting:view'] },
   { id: 'reports', label: 'Reports', any: ['finance:report:view', 'finance:accounting:view'] },
+  { id: 'gst', label: 'GST', any: ['finance:tax:review', 'finance:tax:manage', 'finance:report:view'] },
+  { id: 'close', label: 'Month Close', any: ['finance:period:close', 'finance:accounting:post', 'finance:accounting:view'] },
+  { id: 'books', label: 'Books', any: ['finance:accounting:view'] },
 ];
 
-/** `/finance/accounting`: tabs Journals, Ledger, Trial Balance, Close, Reports (`?tab=close`). */
+const VIEWS = [
+  { id: 'entries', label: 'Entries' },
+  { id: 'ledger', label: 'Account Ledger' },
+  { id: 'trial', label: 'Trial Balance' },
+] as const;
+
+/** Old tab names that are now views inside Books. */
+const OLD_TAB_VIEW: Record<string, string> = { journals: 'entries', ledger: 'ledger', trial: 'trial' };
+
+/** The accountant's books in one tab: every entry, one account's ledger, and the trial balance, picked with a small switch. */
+function BooksTab() {
+  const { raw, params, setParams } = useTabParam(['books']);
+  const wanted = params.get('view') ?? (raw ? OLD_TAB_VIEW[raw] : undefined);
+  const view = VIEWS.find((v) => v.id === wanted)?.id ?? 'entries';
+  return (
+    <div className="space-y-4">
+      <TabIntro title="The books">{ACCOUNTING_INTRO}</TabIntro>
+      <div role="radiogroup" aria-label="What to show" className="flex flex-wrap gap-2">
+        {VIEWS.map((v) => (
+          <button
+            key={v.id}
+            type="button"
+            role="radio"
+            aria-checked={view === v.id}
+            onClick={() =>
+              setParams((p) => {
+                const n = new URLSearchParams(p);
+                n.set('tab', 'books');
+                n.set('view', v.id);
+                return n;
+              })
+            }
+            className={cn('rounded-lg border px-3 py-1.5 text-sm font-semibold', view === v.id ? 'border-brand bg-brand text-white' : 'border-line bg-white hover:border-brand/40')}
+          >
+            {v.label}
+          </button>
+        ))}
+      </div>
+      {view === 'entries' && <JournalsTab />}
+      {view === 'ledger' && <LedgerTab />}
+      {view === 'trial' && <TrialTab />}
+    </div>
+  );
+}
+
+/**
+ * `/finance/accounting`, shown as **Reports & Books**: Reports first (what most people want), GST (it was the Tax & GST page), Month Close
+ * and the Books. Older addresses (`?tab=journals`, `/finance/tax`) still land on the right place.
+ */
 export function AccountingPage() {
   const { can } = useAuth();
-  const [params, setParams] = useSearchParams();
   const tabs = TABS.filter((t) => t.any.some(can));
-  const tab = tabs.find((t) => t.id === params.get('tab'))?.id ?? tabs[0]?.id ?? 'reports';
+  const { tab, setTab } = useTabParam(
+    tabs.map((t) => t.id),
+    { aliases: { journals: 'books', ledger: 'books', trial: 'books', tax: 'gst' }, clear: ['view', 'month'] },
+  );
   return (
     <>
-      <PageHeader title="Accounting & Reports" />
-      <Tabs value={tab} onValueChange={(v) => setParams({ tab: v })}>
-        <TabsList aria-label="Accounting sections">
+      <PageHeader title="Reports & Books" />
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList aria-label="Reports and books sections">
           {tabs.map((t) => (
             <TabsTrigger key={t.id} value={t.id}>
               {t.label}
             </TabsTrigger>
           ))}
         </TabsList>
-        <TabsContent value="journals">{tab === 'journals' && <JournalsTab />}</TabsContent>
-        <TabsContent value="ledger">{tab === 'ledger' && <LedgerTab />}</TabsContent>
-        <TabsContent value="trial">{tab === 'trial' && <TrialTab />}</TabsContent>
-        <TabsContent value="close">{tab === 'close' && <CloseTab />}</TabsContent>
         <TabsContent value="reports">{tab === 'reports' && <ReportsTab />}</TabsContent>
+        <TabsContent value="gst">{tab === 'gst' && <TaxTab />}</TabsContent>
+        <TabsContent value="close">{tab === 'close' && <CloseTab />}</TabsContent>
+        <TabsContent value="books">{tab === 'books' && <BooksTab />}</TabsContent>
       </Tabs>
     </>
   );

@@ -82,8 +82,8 @@ function Tile({ label, paise, tip }: { label: string; paise: number; tip?: React
 }
 
 /** Where each payroll problem is fixed. */
-function fixFor(code: string, row: RunEmployeeDTO): { label: string; to: string } | null {
-  if (code === 'MISSING_INPUT') return { label: 'Add Days', to: '?tab=inputs' };
+function fixFor(code: string, row: RunEmployeeDTO, month: string): { label: string; to: string } | null {
+  if (code === 'MISSING_INPUT') return { label: 'Add Days', to: `?tab=month&step=inputs&month=${month}` };
   if (code === 'NO_SALARY_ASSIGNED') return { label: 'Set Salary', to: '?tab=setup' };
   if (code === 'PENDING_REVISION') return { label: 'Approve Change', to: '/finance/settings?tab=approvals' };
   if (code === 'BANK_UNVERIFIED') return { label: 'Add Bank Details', to: `/people/${row.employeeId}?tab=personal` };
@@ -152,7 +152,7 @@ function NeedsAction({ run, onExplain, onHold }: { run: PayrollRunDTO; onExplain
               </span>
             </p>
             {r.exceptions.map((e) => {
-              const fix = fixFor(e.code, r);
+              const fix = fixFor(e.code, r, run.month);
               return (
                 <p key={e.code} className="flex flex-wrap items-center gap-x-2 text-[13px]">
                   <span className={e.level === 'BLOCKER' ? 'font-semibold text-danger' : 'font-semibold text-warning'}>{PAYROLL_EXCEPTION_LABELS[e.code] ?? e.code}:</span>
@@ -332,7 +332,7 @@ function RunView({ run }: { run: PayrollRunDTO }) {
   );
 }
 
-/** Payroll Runs (FUX-11): the month's run, exception first. */
+/** Work Out Salaries (FUX-11, once the Payroll Runs tab): the month's run, exception first. */
 export function RunsTab() {
   const { can } = useAuth();
   const [month] = usePayrollMonth();
@@ -348,7 +348,7 @@ export function RunsTab() {
   const run = live.find((r) => r.runId === picked) ?? live.find((r) => r.type === 'MONTHLY') ?? live[0];
   return (
     <div className="space-y-4">
-      <TabIntro title="Payroll Runs">{PAYROLL_INTRO}</TabIntro>
+      <TabIntro title="Work out salaries">{PAYROLL_INTRO}</TabIntro>
       <div className="flex flex-wrap items-center gap-2">
         <MonthPicker />
         {live.length > 1 &&

@@ -91,7 +91,7 @@ test.describe('the whole chain', () => {
     await needs.getByRole('link', { name: 'Add Days' }).first().click();
     await admin.getByRole('button', { name: 'Mark Everyone Present' }).click();
     await expectToast(admin, /marked present/i);
-    await admin.getByRole('tab', { name: 'Payroll Runs' }).click();
+    await admin.getByRole('navigation', { name: 'Payroll steps' }).getByRole('button', { name: /work out salaries/i }).click();
     await admin.getByRole('button', { name: 'Calculate Again' }).click();
     await expectToast(admin, /calculated again/i);
     await expect(needs.getByText('Days not entered:')).toHaveCount(0);
@@ -288,13 +288,50 @@ test.describe('fees and billing', () => {
     await financeBar(page);
     const panel = page.getByRole('region', { name: 'Assign fee plans' });
     await chooseOption(panel.getByLabel('Class'), /class 8/i);
-    await expect(panel.getByText(/eligible · .* ready · .* need review/)).toBeVisible();
+    await expect(panel.getByText(/: \d+ students/)).toBeVisible();
     // the seed left a student with two matching plans in Class 8 (the "no plan" exception is checked in the component tests: the e2e data has a plan for every Class 8 student)
     const list = panel.getByRole('region', { name: 'Students that need a decision' });
     await expect(list.getByText('Two fee plans match. Choose the right one.')).toBeVisible();
     await expect(list.getByRole('button', { name: /^Choose plan for /i })).toHaveCount(1);
     await list.getByRole('button', { name: /^Choose plan for /i }).click();
     await expect(panel.getByText(/done 1/i)).toBeVisible();
+  });
+
+  test('(FEE-07) admin adds a late fee rule for one class beside the whole-school rule, checks who gets one, and turns it off again', async ({ page }) => {
+    await login(page, 'admin@greenfield.demo');
+    await page.goto('/finance/fees?tab=latefees');
+    await financeBar(page);
+    const rules = page.getByRole('list', { name: 'Rules' });
+    await expect(rules.getByText('Late fee for the whole school')).toBeVisible();
+    await expect(rules.getByText('₹100 once, starting 5 days after the due date.')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Add Rule' }).click();
+    const drawer = page.getByRole('dialog');
+    await drawer.getByLabel(/^rule name/i).fill('Class 8 late fee');
+    await drawer.getByRole('radio', { name: /a percent/i }).click();
+    await drawer.getByLabel(/^percent/i).fill('2');
+    await chooseOption(drawer.getByRole('combobox', { name: /how often/i }), 'Every month it stays unpaid');
+    await drawer.locator('label').filter({ hasText: /class 8/i }).first().click();
+    await expect(drawer.getByText(/^Example: a ₹5,000 bill/)).toBeVisible();
+    await drawer.getByRole('button', { name: 'Save Rule' }).click();
+    await expectToast(page, /class 8 late fee.* is saved/i);
+    await expect(rules.getByText('Class 8 late fee')).toBeVisible();
+
+    // a second whole-school rule would give a bill two answers, so it is refused in words
+    await page.getByRole('button', { name: 'Add Rule' }).click();
+    await page.getByRole('dialog').getByLabel(/^rule name/i).fill('Another school rule');
+    await page.getByRole('dialog').getByLabel(/^amount/i).fill('50');
+    await page.getByRole('dialog').getByRole('button', { name: 'Save Rule' }).click();
+    await expect(page.getByRole('dialog').getByText(/already covers some of the same bills/i)).toBeVisible();
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+
+    // checking charges nothing; the class rule wins for Class 8 bills
+    await page.getByRole('button', { name: /check who gets one/i }).click();
+    const preview = page.getByRole('list', { name: 'Bills that get a late fee' }).or(page.getByText('No bill gets a new late fee.'));
+    await expect(preview.first()).toBeVisible();
+
+    await page.getByRole('button', { name: 'Turn off Class 8 late fee' }).click();
+    await expectToast(page, /is off/i);
   });
 
   test('admin sees the sibling concession and its awards, and the line "a discount is not a payment"', async ({ page }) => {
@@ -533,7 +570,7 @@ test.describe('collecting money', () => {
     await expect(card).toContainText('A receipt is made only after the cheque clears.');
     expect(await outstandingOf(staff, student!.studentId)).toBe(before);
 
-    await staff.getByRole('tab', { name: 'Cheques' }).click();
+    await staff.getByRole('tab', { name: /^To Check/ }).click();
     await staff.getByRole('button', { name: /^Clear cheque 445566/ }).click();
     await staff.getByRole('button', { name: 'Mark Cleared' }).click();
     await expectToast(staff, /cleared\. receipt RCT/i);
@@ -615,8 +652,8 @@ test.describe('reconciliation', () => {
 
 test.describe('visual', () => {
   /**
-   * Visual pass for the Module 7, Part 4 screens at 1280px and 390px: Take Payment, the verification queue, reconciliation, a payroll
-   * run, the salary explanation, My Salary, close readiness and the parent's fees. Demo data only. No page may scroll sideways on a phone.
+   * Visual pass for the Finance screens at 1280px and 390px: the Overview with its to-do list, Late Fees, Take Payment, the verification
+   * queue, reconciliation, a payroll run, the salary explanation, My Salary, close readiness and the parent's fees. Demo data only. No page may scroll sideways on a phone.
    */
   async function shoot(browser: Browser, email: string, label: string, width: number, height: number, steps: (go: (path: string, name: string, ready: (page: import('@playwright/test').Page) => Promise<void>) => Promise<void>) => Promise<void>) {
     const { context, page, shot, noOverflow } = await visualPage(browser, 'finance', label, width, height);
@@ -634,6 +671,13 @@ test.describe('visual', () => {
   test('visual pass: Take Payment, verification, reconciliation, payroll, salary explanation, My Salary, close readiness and parent fees', async ({ browser }) => {
     for (const [label, width, height] of VIEWPORTS) {
       await shoot(browser, 'admin@greenfield.demo', label, width, height, async (go) => {
+        await go('/finance', 'overview', async (page) => {
+          await financeBar(page);
+          await expect(page.getByLabel('To do')).toBeVisible();
+        });
+        await go('/finance/fees?tab=latefees', 'late-fees', async (page) => {
+          await expect(page.getByRole('list', { name: 'Rules' }).getByText('Late fee for the whole school')).toBeVisible();
+        });
         await go('/finance/collect?tab=take', 'take-payment', async (page) => {
           await financeBar(page);
           await page.getByRole('textbox', { name: 'Find a student' }).fill('Arjun');
