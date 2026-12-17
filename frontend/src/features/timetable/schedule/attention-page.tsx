@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ArrowRight, CircleCheck, Wand2 } from 'lucide-react';
@@ -8,6 +8,7 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Combobox } from '@/components/ui/combobox';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ConfirmDialog } from '@/components/sv/confirm-dialog';
 import { EmptyState } from '@/components/sv/empty-state';
@@ -21,27 +22,41 @@ import { TT } from '../api';
 import { CreatePlanCard, useTimetablePlan } from '../context';
 import { ATTENTION_INTRO } from '../help-copy';
 import { useLessonActions } from './actions';
-import { calls, useAttention, useExplain, useRunItems, useVersions } from './api';
+import { calls, useAttention, useExplain, useRunItems } from './api';
 import { FIXABLE_RULES, FixThisForMe } from './dialogs';
 import { EditorProvider, SaveIndicator, useEditor } from './editor';
+import { draftsOf, publishedOf, scheduleUrl, versionHint, workingDraft } from './working';
 
 /** `/timetable/attention`: the short list of what is still to fix, each row with the one right button. */
 export function AttentionPage() {
-  const { plan, loading } = useTimetablePlan();
-  const versions = useVersions(plan?.planId);
-  const open = versions.data?.find((v) => v.status === 'DRAFT' || v.status === 'READY');
+  const { plan, versions, loading } = useTimetablePlan();
+  const [params, setParams] = useSearchParams();
+  const drafts = draftsOf(versions);
+  const open = workingDraft(versions, params.get('version'));
+  const live = publishedOf(versions);
   return (
     <>
       <PageHeader title="Needs Attention" />
       <div className="space-y-4">
         <TabIntro title="How this works">{ATTENTION_INTRO}</TabIntro>
-        {(loading || versions.isLoading) && <Skeleton className="h-48 rounded-card" role="status" aria-label="Loading" />}
+        {loading && <Skeleton className="h-48 rounded-card" role="status" aria-label="Loading" />}
         {!loading && !plan && <CreatePlanCard />}
-        {plan && versions.data && !open && (
-          <EmptyState title="There is no draft timetable yet" description="Start one first. Smart Draft or last year’s timetable fill most of it." action={<Button asChild><Link to="/timetable/schedule">Go To Schedule</Link></Button>} />
+        {!loading && plan && !open && (
+          <EmptyState
+            title={live ? 'Nothing to fix' : 'No timetable yet'}
+            description={live ? 'The timetable is published. This list fills when you work on a new version.' : 'Create one first. This list then shows what is still to fix.'}
+            action={
+              <Button asChild>
+                <Link to="/timetable/versions/new">Create New Version</Link>
+              </Button>
+            }
+          />
+        )}
+        {open && drafts.length > 1 && (
+          <Combobox aria-label="Draft" className="h-9 w-72" value={open.versionId} onChange={(id) => setParams({ version: id })} options={drafts.map((v) => ({ value: v.versionId, label: v.versionName, hint: versionHint(v) }))} searchPlaceholder="Search drafts…" />
         )}
         {open && (
-          <EditorProvider versionId={open.versionId}>
+          <EditorProvider key={open.versionId} versionId={open.versionId}>
             <Body versionId={open.versionId} />
           </EditorProvider>
         )}
@@ -55,8 +70,8 @@ const ruleOf = (row: ScheduleAttentionRowDTO): RuleCode | null => {
   return m && FIXABLE_RULES.includes(m[1] as RuleCode) ? (m[1] as RuleCode) : null;
 };
 
-function scheduleLink(row: ScheduleAttentionRowDTO, focus?: 'teacher' | 'room' | 'move') {
-  const q = new URLSearchParams({ view: row.sectionOfferingId ? 'section' : 'group' });
+function scheduleLink(versionId: string, row: ScheduleAttentionRowDTO, focus?: 'teacher' | 'room' | 'move') {
+  const q = new URLSearchParams({ version: versionId, view: row.sectionOfferingId ? 'section' : 'group' });
   const id = row.sectionOfferingId ?? row.teachingGroupId;
   if (id) q.set('id', id);
   if (row.entryId) q.set('entry', row.entryId);
@@ -97,7 +112,7 @@ function Body({ versionId }: { versionId: string }) {
         <span className="flex items-center gap-2">
           <SaveIndicator />
           <Button asChild variant="outline" size="sm">
-            <Link to="/timetable/schedule">Open Schedule</Link>
+            <Link to={scheduleUrl(versionId)}>Open Schedule</Link>
           </Button>
         </span>
       </div>
@@ -211,12 +226,12 @@ function Row({ row, versionId, item }: { row: ScheduleAttentionRowDTO; versionId
         )}
         {(row.fix === 'MOVE_ENTRY' || row.fix === 'PICK_TEACHER' || row.fix === 'PICK_ROOM') && row.entryId && (
           <Button asChild size="sm" variant="outline">
-            <Link to={scheduleLink(row, row.fix === 'MOVE_ENTRY' ? 'move' : row.fix === 'PICK_TEACHER' ? 'teacher' : 'room')}>{row.fixLabel}</Link>
+            <Link to={scheduleLink(versionId, row, row.fix === 'MOVE_ENTRY' ? 'move' : row.fix === 'PICK_TEACHER' ? 'teacher' : 'room')}>{row.fixLabel}</Link>
           </Button>
         )}
         {row.fix === 'PLACE_SLOT' && !row.slot && (
           <Button asChild size="sm" variant="outline">
-            <Link to={scheduleLink(row)}>
+            <Link to={scheduleLink(versionId, row)}>
               Open In Schedule <ArrowRight />
             </Link>
           </Button>

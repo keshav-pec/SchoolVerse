@@ -12,7 +12,7 @@ import { useBellResolution, useGroups, usePlanTeachers } from '../api';
 import { CreatePlanCard, useTimetablePlan } from '../context';
 import { VIEWS_INTRO } from '../help-copy';
 import { useView, type ViewKind } from './api';
-import { WeekView, type Perspective } from './effective-view';
+import { startsAfter, WeekView, type Perspective } from './effective-view';
 
 const KINDS: { id: ViewKind; label: string; perspective: Perspective; free: boolean }[] = [
   { id: 'section', label: 'Section', perspective: 'section', free: false },
@@ -22,10 +22,11 @@ const KINDS: { id: ViewKind; label: string; perspective: Perspective; free: bool
 ];
 
 export const todayIso = () => new Date().toLocaleDateString('en-CA');
+export const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** `/timetable/views`. Anyone who can look at the timetable sees what is really on: the weekly lessons with the one-day changes marked. */
 export function ViewsPage() {
-  const { plan, loading } = useTimetablePlan();
+  const { inUse: plan, loading } = useTimetablePlan();
   const [params, setParams] = useSearchParams();
   const kind = (KINDS.find((k) => k.id === params.get('kind'))?.id ?? 'section') as ViewKind;
   const [date, setDate] = useState(todayIso());
@@ -41,8 +42,12 @@ export function ViewsPage() {
     if (kind === 'teaching-group') return (groups.data ?? []).map((g) => ({ value: g.groupId, label: g.name, hint: g.subjectName ?? undefined }));
     return (resolution.data?.rows ?? []).map((s) => ({ value: s.sectionOfferingId, label: s.label, hint: s.className }));
   }, [kind, teachers.data, rooms.data, groups.data, resolution.data]);
-  const id = params.get('id') && options.some((o) => o.value === params.get('id')) ? (params.get('id') as string) : options[0]?.value;
+  // Open on a section that is on the timetable, not simply the first in the list.
+  const first = kind === 'section' ? (resolution.data?.rows.find((s) => s.periodsNeeded > 0)?.sectionOfferingId ?? options[0]?.value) : options[0]?.value;
+  const id = params.get('id') && options.some((o) => o.value === params.get('id')) ? (params.get('id') as string) : first;
   const view = useView(kind, id, { date, week });
+  // The timetable starts in the middle of this week: the days before it are shown from next week, so Monday is never missing.
+  const next = useView(kind, startsAfter(view.data) ? id : undefined, { date: addDays(date, 7), week });
   const current = KINDS.find((k) => k.id === kind)!;
 
   return (
@@ -56,7 +61,7 @@ export function ViewsPage() {
           <>
             <div className="flex flex-wrap items-end gap-3">
               <div role="tablist" aria-label="What to look at" className="flex rounded-control border border-line bg-white p-0.5">
-                {KINDS.map((k) => (
+                {KINDS.filter((k) => k.id !== 'teaching-group' || kind === 'teaching-group' || (groups.data?.length ?? 0) > 0).map((k) => (
                   <button key={k.id} type="button" role="tab" aria-selected={kind === k.id} onClick={() => setParams({ kind: k.id })} className={cn('rounded-lg px-3 py-1.5 text-sm font-semibold', kind === k.id ? 'bg-brand text-white' : 'text-muted hover:text-ink')}>
                     {k.label}
                   </button>
@@ -78,12 +83,7 @@ export function ViewsPage() {
             {view.isLoading && <Skeleton className="h-64 rounded-card" role="status" aria-label="Loading the timetable" />}
             {view.isError && <ErrorState error={view.error} onRetry={() => void view.refetch()} />}
             {view.data && (
-              <>
-                <p className="text-sm font-semibold text-muted" data-testid="view-title">
-                  {view.data.target.label}
-                </p>
-                <WeekView schedule={view.data} perspective={current.perspective} showFree={current.free} />
-              </>
+              <WeekView schedule={view.data} next={next.data} perspective={current.perspective} showFree={current.free} />
             )}
           </>
         )}

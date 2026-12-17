@@ -18,13 +18,15 @@ import type {
   WriteResultDTO,
 } from '@shared';
 import { CLASS_OFFERING_ID, SECTION_A_ID, TIMETABLE_PLAN_ID as PLAN_ID, academicSession, masterLocation, timetablePlan } from '@/test/fixtures';
-import { API, Ready, mockApi, renderWithApp, type Handlers } from '@/test/utils';
+import { API, Ready, mockApi, pickOption, renderWithApp, type Handlers } from '@/test/utils';
 import { RequireTimetableSchedule } from '@/routes/guards';
 import { TimetableLayout } from '../context';
 import { AttentionPage } from '../schedule/attention-page';
-import { SchedulePage } from '../schedule/schedule-page';
+import { NewVersionPage, SchedulePage } from '../schedule/schedule-page';
+import { TimetableSetupPage } from '../setup-page';
 
 const VERSION_ID = 'a2a2a2a2-0000-4000-8000-000000000002';
+const LIVE_ID = 'a3a3a3a3-0000-4000-8000-000000000003';
 const SUBJECT_MATH = 'c1c1c1c1-0000-4000-8000-000000000001';
 const SUBJECT_SCI = 'c2c2c2c2-0000-4000-8000-000000000002';
 const TEACHER_1 = 'd1d1d1d1-0000-4000-8000-000000000001';
@@ -35,7 +37,7 @@ const ENTRY_FIXED = 'e3e3e3e3-0000-4000-8000-000000000003';
 
 const plan = timetablePlan();
 
-const version: TimetableVersionDTO = { versionId: VERSION_ID, planId: PLAN_ID, versionNumber: 1, versionName: 'Draft 1', sourceVersionId: null, status: 'DRAFT', rev: 3, entryCount: 3, effectiveFrom: null, effectiveTo: null, publishedAt: null, createdAt: '2026-04-01T00:00:00.000Z', phase: 'DRAFT', publishedByName: null, publishedWarningCount: 0, publishedUnplacedCount: 0 };
+const version: TimetableVersionDTO = { versionId: VERSION_ID, planId: PLAN_ID, versionNumber: 1, versionName: 'Draft 1', sourceVersionId: null, status: 'DRAFT', rev: 3, entryCount: 3, effectiveFrom: null, effectiveTo: null, publishedAt: null, createdAt: '2026-04-01T00:00:00.000Z', updatedAt: '2026-04-01T00:00:00.000Z', phase: 'DRAFT', publishedByName: null, publishedWarningCount: 0, publishedUnplacedCount: 0 };
 
 const period = (n: number, startMin: number, endMin: number, schedulable = true) => ({
   periodId: `p${n}`,
@@ -151,7 +153,9 @@ const readiness = (over: Partial<TimetableReadinessDTO> = {}): TimetableReadines
   ...over,
 });
 
-const resolution: BellResolutionDTO = { planId: PLAN_ID, operatingDays: plan.operatingDays, rows: [{ sectionOfferingId: SECTION_A_ID, classOfferingId: CLASS_OFFERING_ID, label: '8-A', className: 'Class VIII', byDay: {}, missingDays: [] }], missing: [] };
+const blockedArea = (area: TimetableReadinessDTO['areas'][number]['area'], label: string, code: string, message: string, fixLabel: string, path: string): TimetableReadinessDTO['areas'][number] => ({ area, label, status: 'NEEDS_ACTION', summary: '1 thing to fix', items: [{ key: `${code}:p`, code, severity: 'BLOCKER', message, count: 0, examples: [], fix: { action: 'SET_DAILY_PERIODS', label: fixLabel, path } }] });
+
+const resolution: BellResolutionDTO = { planId: PLAN_ID, operatingDays: plan.operatingDays, rows: [{ sectionOfferingId: SECTION_A_ID, classOfferingId: CLASS_OFFERING_ID, label: '8-A', className: 'Class VIII', byDay: {}, missingDays: [], periodsNeeded: 11 }], missing: [] };
 const previousNone: PreviousSessionDTO = { available: false, previousSessionId: null, previousSessionName: null, versionId: null, lessons: 0, message: 'No earlier session.', alreadyCopied: false };
 const slotMapAll = (statuses: Record<string, 'OK' | 'WARNING' | 'BLOCKED'>) => ({
   versionId: VERSION_ID,
@@ -188,6 +192,9 @@ function renderAt(route: string) {
         <Route element={<RequireTimetableSchedule />}>
           <Route element={<TimetableLayout />}>
             <Route path="/timetable/schedule" element={<SchedulePage />} />
+            <Route path="/timetable/versions/new" element={<NewVersionPage />} />
+            <Route path="/timetable/versions" element={<p>Versions page</p>} />
+            <Route path="/timetable/setup" element={<TimetableSetupPage />} />
             <Route path="/timetable/attention" element={<AttentionPage />} />
           </Route>
         </Route>
@@ -200,33 +207,50 @@ function renderAt(route: string) {
 const lesson = (name: RegExp) => screen.findByRole('button', { name });
 const dt = { dataTransfer: { setData: () => undefined, effectAllowed: '' } };
 
-describe('Start page (TT-UX-05 to 08)', () => {
-  it('(TT-UX-05) with no draft it shows Reuse Last Year with its preview, Prepare Smart Draft with what it will use, and a small Start Empty link', async () => {
+const published: TimetableVersionDTO = { ...version, versionId: LIVE_ID, versionName: 'Version 1', status: 'PUBLISHED', phase: 'ACTIVE', effectiveFrom: '2026-07-01', effectiveTo: '2027-03-31', entryCount: 57 };
+const runDone = (over: Record<string, unknown> = {}) => ({ runId: 'r1', versionId: VERSION_ID, runType: 'SMART_DRAFT', mode: 'FILL_GAPS', status: 'DONE', startedAt: '', completedAt: '', totalRequirements: 6, totalPeriods: 1728, entriesCreated: 1642, unresolvedCount: 1, warningCount: 14, summary: '1,642 of 1,728 placed · 86 left · 0 clashes · 14 warnings', unresolved: [{ key: 'k', label: '8-A Science', remaining: 5, reason: 'NO_TEACHER', message: 'No teacher is assigned.' }], rev: 4, changeSetId: 'cs', ...over });
+
+describe('Starting a version (TT-UX-05 to 09)', () => {
+  it('(TT-UX-05) with no version it offers From scratch, Smart Draft (picked) and Reuse last year with its preview, and no grid', async () => {
     mockApi('SCHOOL_ADMIN', base({
       [`GET ${API}/timetable-plans/${PLAN_ID}/versions`]: { data: [] },
       [`GET ${API}/timetable-plans/${PLAN_ID}/previous-session`]: { data: { ...previousNone, available: true, lessons: 1496, message: "Last year's timetable is available: 1,496 lessons" } },
       [`POST ${API}/timetable-plans/${PLAN_ID}/copy-previous-session`]: { data: { mode: 'PREVIEW', total: 100, copied: 91, needLook: 9, byReason: {}, needsFilled: 0, summary: '91% carried over. 91 lessons copied. 9 need a look.', alreadyCopied: false, runId: null, rev: null } },
     }));
     renderAt('/timetable/schedule');
-    expect(await screen.findByRole('heading', { name: /Reuse Last Year/ })).toBeInTheDocument();
+    expect(await screen.findByRole('radio', { name: /Start from scratch/ })).toBeEnabled();
+    expect(screen.getByRole('radio', { name: /Smart Draft/ })).toBeChecked();
+    expect(await screen.findByRole('radio', { name: /Reuse last year/ })).toBeEnabled();
     expect(await screen.findByTestId('copy-preview')).toHaveTextContent('91% carried over. 91 lessons copied. 9 need a look.');
-    expect(await screen.findByTestId('smart-uses')).toHaveTextContent('36 sections, 42 teachers, 35 Home Classrooms, 8 special rooms');
-    expect(screen.getByRole('button', { name: 'Start Empty' })).toBeInTheDocument();
+    // Nothing is published, so there is nothing to copy.
+    expect(screen.queryByRole('radio', { name: /Copy a version/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
-  it('(TT-UX-08) if setup is not ready it shows the exact actions instead and Smart Draft stays off', async () => {
+  it('(TT-UX-08) with no Daily Periods nothing can be started, and the exact fix is shown instead', async () => {
     mockApi('SCHOOL_ADMIN', base({
       [`GET ${API}/timetable-plans/${PLAN_ID}/versions`]: { data: [] },
-      [`GET ${API}/timetable-plans/${PLAN_ID}/readiness`]: { data: readiness({ ready: false, canSmartDraft: false, smartDraftBlockedBy: ['Time is not ready: fix the Daily Periods first.'], areas: [{ area: 'TIME', label: 'Time', status: 'NEEDS_ACTION', summary: '1 thing to fix', items: [{ key: 'NO_DAILY_PERIODS:p', code: 'NO_DAILY_PERIODS', severity: 'BLOCKER', message: 'Daily Periods are not set up yet.', count: 0, examples: [], fix: { action: 'SET_DAILY_PERIODS', label: 'Set Daily Periods', path: '/timetable/setup?tab=periods' } }] }] }) },
+      [`GET ${API}/timetable-plans/${PLAN_ID}/readiness`]: { data: readiness({ ready: false, canSmartDraft: false, smartDraftBlockedBy: ['Time is not ready: fix the Daily Periods first.'], areas: [blockedArea('TIME', 'Time', 'NO_DAILY_PERIODS', 'Daily Periods are not set up yet.', 'Set Daily Periods', '/timetable/setup?tab=periods')] }) },
     }));
     renderAt('/timetable/schedule');
     expect(await screen.findByText('Daily Periods are not set up yet.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Set Daily Periods/ })).toHaveAttribute('href', '/timetable/setup?tab=periods');
-    expect(screen.getByRole('button', { name: 'Prepare Smart Draft' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Create Version' })).not.toBeInTheDocument();
   });
 
-  it('(TT-UX-09) Prepare Smart Draft makes the draft, runs it, and the workspace opens with the result card and Review Exceptions', async () => {
+  it('(TT-UX-08) with no Subject Needs only Smart Draft is off, with the reason; starting from scratch still works', async () => {
+    mockApi('SCHOOL_ADMIN', base({
+      [`GET ${API}/timetable-plans/${PLAN_ID}/versions`]: { data: [] },
+      [`GET ${API}/timetable-plans/${PLAN_ID}/readiness`]: { data: readiness({ ready: false, canSmartDraft: false, smartDraftBlockedBy: ['No Subject Needs are set yet.'], areas: [blockedArea('CLASSES_SUBJECTS', 'Classes & Subjects', 'NO_SUBJECT_NEEDS', 'Class VIII: 5 subjects have no Subject Needs yet.', 'Set Subject Needs', '/timetable/setup?tab=needs')] }) },
+    }));
+    renderAt('/timetable/schedule');
+    expect(await screen.findByRole('radio', { name: /Smart Draft/ })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: /Start from scratch/ })).toBeChecked();
+    expect(screen.getByText('Class VIII: 5 subjects have no Subject Needs yet.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create Version' })).toBeEnabled();
+  });
+
+  it('(TT-UX-09) Smart Draft makes the draft, runs it, and the workspace opens with the result card and Review Exceptions', async () => {
     let made = false;
     const mock = mockApi('SCHOOL_ADMIN', base({
       [`GET ${API}/timetable-plans/${PLAN_ID}/versions`]: () => ({ data: made ? [version] : [] }),
@@ -234,31 +258,179 @@ describe('Start page (TT-UX-05 to 08)', () => {
         made = true;
         return { status: 201, data: version };
       },
-      [`POST ${API}/timetable-versions/${VERSION_ID}/smart-draft`]: { data: { runId: 'r1', versionId: VERSION_ID, runType: 'SMART_DRAFT', mode: 'FILL_GAPS', status: 'DONE', startedAt: '', completedAt: '', totalRequirements: 6, totalPeriods: 1728, entriesCreated: 1642, unresolvedCount: 1, warningCount: 14, summary: '1,642 of 1,728 placed · 86 left · 0 clashes · 14 warnings', unresolved: [{ key: 'k', label: '8-A Science', remaining: 5, reason: 'NO_TEACHER', message: 'No teacher is assigned.' }], rev: 4, changeSetId: 'cs' } },
+      [`POST ${API}/timetable-versions/${VERSION_ID}/smart-draft`]: { data: runDone() },
     }));
     renderAt('/timetable/schedule');
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Prepare Smart Draft' }));
+    await user.click(await screen.findByRole('button', { name: 'Create Version' }));
     expect(await screen.findByTestId('run-summary')).toHaveTextContent('1,642 of 1,728 placed · 86 left · 0 clashes · 14 warnings');
-    expect(screen.getByRole('link', { name: 'Review Exceptions' })).toHaveAttribute('href', '/timetable/attention');
+    expect(await screen.findByRole('link', { name: 'Review Exceptions' })).toHaveAttribute('href', `/timetable/attention?version=${VERSION_ID}`);
     expect(screen.getByText('8-A Science')).toBeInTheDocument();
     expect(await screen.findByRole('table', { name: 'Weekly timetable' })).toBeInTheDocument();
     expect(mock.callsTo('/smart-draft', 'POST')[0]!.body).toMatchObject({ mode: 'FILL_GAPS' });
   });
+
+  it('with a published timetable, an Empty week keeps the setup in use and opens the Schedule, where Smart Draft can fill it', async () => {
+    let made = false;
+    // Every period is placed, but three sections still have no Home Classroom.
+    let left = 3;
+    const empty = { ...version, versionNumber: 2, versionName: 'January timetable', entryCount: 0 };
+    const mock = mockApi('SCHOOL_ADMIN', base({
+      [`GET ${API}/timetable-plans/${PLAN_ID}/versions`]: () => ({ data: made ? [empty, published] : [published] }),
+      [`GET ${API}/timetable-versions/${VERSION_ID}`]: { data: empty },
+      [`GET ${API}/timetable-versions/${VERSION_ID}/grid`]: { data: grid([]) },
+      [`GET ${API}/timetable-versions/${VERSION_ID}/attention`]: () => ({ data: attention({ total: left, groups: [] }) }),
+      [`POST ${API}/timetable-plans/${PLAN_ID}/versions`]: () => {
+        made = true;
+        return { status: 201, data: empty };
+      },
+      [`POST ${API}/timetable-versions/${VERSION_ID}/smart-draft`]: { data: runDone({ unresolvedCount: 0, warningCount: 0, unresolved: [], summary: '11 of 11 placed · 0 left · 0 clashes · 0 warnings' }) },
+    }));
+    renderAt('/timetable/versions/new');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('radio', { name: /Empty week/ }));
+    await user.type(screen.getByLabelText('Version name'), 'January timetable');
+    await user.click(screen.getByRole('button', { name: 'Create Version' }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Version' })).toHaveTextContent('January timetable'));
+    expect(mock.callsTo(`/timetable-plans/${PLAN_ID}/versions`, 'POST')[0]!.body).toEqual({ versionName: 'January timetable' });
+    expect(mock.callsTo('/clone', 'POST')).toHaveLength(0);
+
+    // An empty timetable says what to do, and Smart Draft can fill it from there.
+    const card = await screen.findByLabelText('Empty timetable');
+    await user.click(within(card).getByRole('button', { name: 'Fill With Smart Draft' }));
+    expect(await screen.findByTestId('run-summary')).toHaveTextContent('11 of 11 placed');
+    expect(await screen.findByRole('link', { name: 'Review Exceptions' })).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing is left to fix/)).not.toBeInTheDocument();
+    left = 0;
+    await user.click(within(card).getByRole('button', { name: 'Fill With Smart Draft' }));
+    expect(await screen.findByText(/Nothing is left to fix/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Review Exceptions' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Review And Publish/ })).toHaveAttribute('href', `/timetable/versions/${VERSION_ID}/publish`);
+  });
+
+  it('Copy a version copies the one you pick', async () => {
+    const older = { ...published, versionId: 'a4a4a4a4-0000-4000-8000-000000000004', versionName: 'Version 0', phase: 'SUPERSEDED' as const };
+    const mock = mockApi('SCHOOL_ADMIN', base({
+      [`GET ${API}/timetable-plans/${PLAN_ID}/versions`]: { data: [published, older] },
+      [`GET ${API}/timetable-versions/${LIVE_ID}`]: { data: published },
+      [`GET ${API}/timetable-versions/${LIVE_ID}/grid`]: { data: { ...grid(), status: 'PUBLISHED' } },
+      [`GET ${API}/timetable-versions/${LIVE_ID}/attention`]: { data: attention() },
+      [`POST ${API}/timetable-versions/${older.versionId}/clone`]: { status: 201, data: version },
+    }));
+    renderAt('/timetable/versions/new');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('radio', { name: /Copy a version/ }));
+    expect(screen.getByRole('combobox', { name: /Version to copy/ })).toHaveTextContent('Version 1');
+    await pickOption(user, screen.getByRole('combobox', { name: /Version to copy/ }), /Version 0/);
+    await user.click(screen.getByRole('button', { name: 'Create Version' }));
+    await waitFor(() => expect(mock.callsTo(`/timetable-versions/${older.versionId}/clone`, 'POST')).toHaveLength(1));
+  });
+
+  it('Start from scratch makes a version with a blank setup of its own, and opens the Setup on its first step', async () => {
+    const OWN_PLAN = 'b9b9b9b9-0000-4000-8000-000000000009';
+    let made = false;
+    const fresh = { ...version, planId: OWN_PLAN, versionNumber: 2, versionName: 'Draft 2', entryCount: 0 };
+    const blank = { ...plan, planId: OWN_PLAN, operatingDays: [], defaultBellScheduleId: null };
+    const mock = mockApi('SCHOOL_ADMIN', base({
+      [`GET ${API}/timetable-plans`]: () => ({ data: made ? [plan, blank] : [plan] }),
+      [`GET ${API}/timetable-plans/${PLAN_ID}/versions`]: () => ({ data: made ? [fresh, published] : [published] }),
+      [`POST ${API}/timetable-plans/${PLAN_ID}/versions`]: () => {
+        made = true;
+        return { status: 201, data: fresh };
+      },
+      [`GET ${API}/timetable-plans/${OWN_PLAN}/readiness`]: { data: readiness({ planId: OWN_PLAN, ready: false, canSmartDraft: false, counts: { sections: 3, teachers: 0, homeClassrooms: 3, specialRooms: 0, subjects: 0 }, areas: [blockedArea('TIME', 'Time', 'NO_DAILY_PERIODS', 'Daily Periods are not set up yet.', 'Set Daily Periods', '/timetable/setup?tab=periods')] }) },
+      [`GET ${API}/timetable-plans/${OWN_PLAN}/bell-schedules`]: { data: [] },
+    }));
+    renderAt('/timetable/versions/new');
+    const user = userEvent.setup();
+    expect(await screen.findByRole('radio', { name: /Start from scratch/ })).toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Create Version' }));
+    expect(await screen.findByRole('heading', { name: 'Timetable Setup' })).toBeInTheDocument();
+    expect(mock.callsTo(`/timetable-plans/${PLAN_ID}/versions`, 'POST')[0]!.body).toEqual({ freshSetup: true });
+    expect(await screen.findByText('This setup is only for this draft.')).toBeInTheDocument();
+    const steps = await screen.findByLabelText('Setup steps');
+    expect(within(steps).getAllByRole('listitem').map((li) => li.getAttribute('data-done'))).toEqual(['false', 'false', 'false']);
+    // No day is chosen for you.
+    expect(within(screen.getByRole('group', { name: 'School days' })).getAllByRole('button').every((day) => day.getAttribute('aria-pressed') === 'false')).toBe(true);
+  });
+
+  it('opens several drafts from one picker, keeps the one opened last, and never offers a discarded one', async () => {
+    localStorage.removeItem('sv.timetable.draft');
+    const other = { ...version, versionId: 'a7a7a7a7-0000-4000-8000-000000000007', versionNumber: 3, versionName: 'Exam term', updatedAt: '2026-05-01T00:00:00.000Z', entryCount: 12 };
+    const dropped = { ...version, versionId: 'a8a8a8a8-0000-4000-8000-000000000008', versionName: 'Draft 9', status: 'DISCARDED' as const, phase: 'DISCARDED' as const };
+    mockApi('SCHOOL_ADMIN', base({
+      [`GET ${API}/timetable-plans/${PLAN_ID}/versions`]: { data: [dropped, other, version, published] },
+      [`GET ${API}/timetable-versions/${other.versionId}`]: { data: other },
+      [`GET ${API}/timetable-versions/${other.versionId}/grid`]: { data: { ...grid(), versionId: other.versionId } },
+      [`GET ${API}/timetable-versions/${other.versionId}/attention`]: { data: attention() },
+    }));
+    const { unmount } = renderAt('/timetable/schedule');
+    const user = userEvent.setup();
+    // The draft changed last opens first.
+    const picker = await screen.findByRole('combobox', { name: 'Version' });
+    expect(picker).toHaveTextContent('Exam term');
+    await user.click(picker);
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Exam termDraft · 12 lessons', 'Draft 1Draft · 3 lessons', 'Version 1In use · 57 lessons']);
+    await user.click(screen.getByRole('option', { name: /Draft 1/ }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Version' })).toHaveTextContent('Draft 1'));
+    // Coming back later opens the same draft again.
+    unmount();
+    renderAt('/timetable/schedule');
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Version' })).toHaveTextContent('Draft 1'));
+  });
+
+  it('Save Draft gives the draft a name and goes back to Versions', async () => {
+    const mock = mockApi('SCHOOL_ADMIN', base({ [`PATCH ${API}/timetable-versions/${VERSION_ID}`]: { data: { ...version, versionName: 'Five-day week' } } }));
+    renderAt('/timetable/schedule');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Save Draft' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Save draft' });
+    const name = within(dialog).getByLabelText(/^version name/i);
+    expect(name).toHaveValue('Draft 1');
+    await user.clear(name);
+    expect(within(dialog).getByRole('button', { name: 'Save And Close' })).toBeDisabled();
+    await user.type(name, 'Five-day week');
+    await user.click(within(dialog).getByRole('button', { name: 'Save And Close' }));
+    expect(await screen.findByText('Versions page')).toBeInTheDocument();
+    expect(mock.callsTo(`/timetable-versions/${VERSION_ID}`, 'PATCH')[0]!.body).toEqual({ versionName: 'Five-day week' });
+    expect(await screen.findByText('“Five-day week” is saved. Open it again any time from Versions.')).toBeInTheDocument();
+  });
 });
 
 describe('Workspace grid (TT-UX-07, 13)', () => {
-  it('(TT-UX-07) shows the context line, the coverage line, lessons with teacher and room, and Add on a free period', async () => {
+  it('(TT-UX-07) says which version it is, and shows the coverage line, lessons with teacher and room, and Add on a free period', async () => {
     mockApi('SCHOOL_ADMIN', base());
     renderAt('/timetable/schedule');
     expect(await screen.findByTestId('coverage-line')).toHaveTextContent('Needs 11 · Placed 2 · Left 9');
-    expect(screen.getByTestId('context-line')).toHaveTextContent('Class VIII · 8-A');
+    expect(screen.getByRole('combobox', { name: 'Version' })).toHaveTextContent('Draft 1');
+    expect(screen.getByText('Not published yet. Every change is saved as you make it.')).toBeInTheDocument();
     const maths = await lesson(/^Mathematics, Rakesh Sharma, Room 101/);
     expect(maths).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Add a lesson on Tuesday, Period 1/ })).toBeInTheDocument();
-    expect(screen.getByTestId('progress-line')).toHaveTextContent('2 / 11 placed · 2 need attention');
+    expect(screen.getByRole('link', { name: 'Needs Attention (2)' })).toHaveAttribute('href', `/timetable/attention?version=${VERSION_ID}`);
+    expect(screen.getByRole('link', { name: /Review And Publish/ })).toHaveAttribute('href', `/timetable/versions/${VERSION_ID}/publish`);
+    // Nothing to undo yet, and no Teaching Groups, so neither is offered.
+    expect(screen.queryByRole('button', { name: 'Undo Last Change' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Group' })).not.toBeInTheDocument();
     // The break is drawn quietly and never has Add.
     expect(screen.getAllByText('Short Break').length).toBeGreaterThan(0);
+  });
+
+  it('opens on the first section that has Subject Needs, and a section without them says why it is empty', async () => {
+    const nursery = { ...resolution.rows[0]!, sectionOfferingId: 'f9f9f9f9-0000-4000-8000-000000000009', classOfferingId: 'c9c9c9c9-0000-4000-8000-000000000009', label: 'N-A', className: 'Nursery', periodsNeeded: 0 };
+    const mock = mockApi('SCHOOL_ADMIN', base({
+      [`GET ${API}/timetable-plans/${PLAN_ID}/bell-resolution`]: { data: { ...resolution, rows: [nursery, ...resolution.rows] } },
+      [`GET ${API}/timetable-versions/${VERSION_ID}/grid`]: (r) => ({ data: r.url.searchParams.get('id') === nursery.sectionOfferingId ? { ...grid([]), targetId: nursery.sectionOfferingId, coverage: { needed: 0, placed: 0, left: 0, line: 'Needs 0 · Placed 0 · Left 0', rows: [] } } : grid() }),
+    }));
+    renderAt('/timetable/schedule');
+    const user = userEvent.setup();
+    expect(await screen.findByTestId('coverage-line')).toHaveTextContent('Needs 11');
+    expect(screen.getByRole('combobox', { name: 'Class' })).toHaveTextContent('Class VIII');
+    expect(mock.callsTo('/grid', 'GET')[0]!.path).toContain(SECTION_A_ID);
+    await pickOption(user, screen.getByRole('combobox', { name: 'Class' }), 'Nursery');
+    expect(await screen.findByTestId('no-needs')).toHaveTextContent('Nursery has no Subject Needs yet, so nothing is planned for N-A.');
+    expect(screen.getByRole('link', { name: 'Set Subject Needs' })).toHaveAttribute('href', `/timetable/setup?version=${VERSION_ID}&tab=needs&classOfferingId=${nursery.classOfferingId}`);
+    expect(screen.queryByTestId('coverage-line')).not.toBeInTheDocument();
   });
 
   it('(TT-UX-13) starting to drag colours every slot green, amber or grey from the slot map, with the reason on a grey one', async () => {
@@ -464,6 +636,32 @@ describe('Inspector, pickers and Add (TT-UX-18, 19)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(mock.callsTo('/entries', 'POST')).toHaveLength(1));
     expect(mock.callsTo('/entries', 'POST')[0]!.body).toMatchObject({ weekday: 'TUE', periodId: 'p1', entryType: 'SUBJECT', subjectOfferingId: SUBJECT_MATH, sectionOfferingIds: [SECTION_A_ID], teacherIds: [TEACHER_1], physicalSpaceId: 'room-1' });
+  });
+});
+
+describe('A new lesson that clashes', () => {
+  it('(TT-UX-19) says why the assigned teacher is not free, and a better option adds the lesson there', async () => {
+    const busy = 'Rakesh Sharma is already teaching 8-B Mathematics on Tuesday, Period 1.';
+    const alternatives: AlternativeDTO[] = [{ kind: 'SLOT', label: 'Tuesday, Period 4', weekday: 'TUE', periodId: 'p4', physicalSpaceId: null, employeeId: null }];
+    let n = 0;
+    const mock = mockApi('SCHOOL_ADMIN', base({
+      [`GET ${API}/class-offerings/${CLASS_OFFERING_ID}/subjects`]: { data: [] },
+      [`GET ${API}/timetable/available-faculty`]: { data: [{ id: TEACHER_2, name: 'Meena Rao', ok: true, reason: null, recommended: false, detail: null }, { id: TEACHER_1, name: 'Rakesh Sharma', ok: false, reason: busy, recommended: true, detail: null }] },
+      [`GET ${API}/timetable/available-spaces`]: { data: [{ id: 'room-1', name: 'Room 101', ok: true, reason: null, recommended: true, detail: 'Home Classroom' }] },
+      [`POST ${API}/timetable-versions/${VERSION_ID}/entries`]: () => (++n === 1 ? { status: 409, error: { code: 'TIMETABLE_CLASH', message: busy, details: { blockers: [{ rule: 'TEACHER_BUSY', severity: 'CLASH', message: busy, who: [], when: null, overridable: false, overriddenReason: null, entryId: null, blockedBy: [], fix: null }], alternatives } } } : { status: 201, data: write({ label: 'Added 8-A Mathematics on Tuesday, Period 4' }) }),
+    }));
+    renderAt('/timetable/schedule');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /Add a lesson on Tuesday, Period 1/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a lesson' });
+    await user.click(within(dialog).getByRole('button', { name: /Mathematics · 5 left/ }));
+    expect(await within(dialog).findByText(busy)).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Add' })).toBeEnabled());
+    await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+    const why = await screen.findByRole('dialog', { name: 'Why Not Here?' });
+    await user.click(within(why).getByRole('button', { name: 'Tuesday, Period 4' }));
+    await waitFor(() => expect(mock.callsTo('/entries', 'POST')).toHaveLength(2));
+    expect(mock.callsTo('/entries', 'POST')[1]!.body).toMatchObject({ weekday: 'TUE', periodId: 'p4', subjectOfferingId: SUBJECT_MATH, sectionOfferingIds: [SECTION_A_ID] });
   });
 });
 

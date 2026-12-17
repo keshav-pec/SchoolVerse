@@ -4,6 +4,7 @@ import { sectionLabelOf, subjectNameOf } from '../facts';
 import { overlaps } from './board';
 import { makeEntry, type EntryInput } from './build';
 import { allowedTeachers, checkChange } from './check';
+import { emptyPeriodsAdded } from './compact';
 import { lessonsFor, type NeedItem } from './coverage';
 import { namerOf } from './messages';
 import type { EntryRec, Issue, PeriodRec, Snapshot } from './types';
@@ -161,6 +162,13 @@ export function evaluate(snap: Snapshot, target: Target, slot: Slot, opts: Evalu
   if (band === 'AFTERNOON' && slot.period.lessonIndex >= Math.floor(slot.period.lessonCount / 2)) {
     score += 5;
     why.push('Matches the afternoon wish');
+  }
+  // A class's day should have no empty periods: do not open one, and fill one when there is one.
+  const students = target.kind === 'SECTION' ? target.sectionIds : (snap.groups.get(target.groupId!)?.sectionPool ?? []);
+  if (students.length > 0) {
+    const added = students.reduce((c, s) => c + emptyPeriodsAdded(snap, s, slot.weekday, second ? [slot.period, second] : [slot.period]), 0) / students.length;
+    score -= 3 * added;
+    if (added < 0) why.push(`Fills an empty period on ${n.weekday(slot.weekday)}`);
   }
   // A tiny, stable preference for earlier days and periods, so ties never depend on chance.
   score -= snap.plan.operatingDays.indexOf(slot.weekday) * 0.01 + slot.period.lessonIndex * 0.001;

@@ -8,6 +8,7 @@ import { ComboboxField, TextareaField } from '@/components/ui/field';
 import { InfoTip } from '@/components/ui/tooltip';
 import { ConfirmDialog } from '@/components/sv/confirm-dialog';
 import { messageFor } from '@/lib/errors';
+import { formatDateOnly } from '@/lib/format';
 import { TT, useBellResolution } from '../api';
 import { DAILY_TIPS } from '../help-copy';
 import { newRequestId } from '../schedule/api';
@@ -57,7 +58,6 @@ export function CancelTab({ planId, locationId, day, date }: { planId: string; l
 
   return (
     <div className="space-y-4">
-      <p className="text-[13px] text-muted">The weekly timetable is not changed. Cancelling a change puts the lesson back.</p>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="space-y-3 p-4 sm:p-5" aria-label="Cancel a lesson">
           <h2 className="text-base font-bold">Cancel a lesson</h2>
@@ -122,7 +122,7 @@ export function CancelTab({ planId, locationId, day, date }: { planId: string; l
         open={confirm}
         onOpenChange={setConfirm}
         title={sections.length > 0 ? 'Cancel these classes for the day?' : 'Cancel the whole day?'}
-        description={`${target} lessons will be cancelled on ${date}. The weekly timetable is not changed. Each one can be brought back.`}
+        description={`${target} lessons will be cancelled on ${formatDateOnly(date)}. The weekly timetable is not changed. Each one can be brought back.`}
         confirmLabel="Cancel Lessons"
         loadingLabel="Cancelling…"
         tone="danger"

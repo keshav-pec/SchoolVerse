@@ -72,6 +72,8 @@ export interface TimetablePlanDoc extends BaseDoc, AuditFields {
   schoolId: string;
   locationId: string;
   academicSessionId: string;
+  /** 1 (or missing, on older rows) for the first setup of the campus and year. Each version started from scratch adds the next one. */
+  setupNumber: number;
   planName: string;
   effectiveFrom: string;
   effectiveTo: string;
@@ -91,6 +93,7 @@ const planSchema = new Schema<TimetablePlanDoc>(
     ...common,
     locationId: { type: String, required: true, immutable: true },
     academicSessionId: { type: String, required: true, immutable: true },
+    setupNumber: { type: Number, default: 1, immutable: true },
     planName: { type: String, required: true, trim: true, maxlength: 100 },
     effectiveFrom: { type: String, required: true },
     effectiveTo: { type: String, required: true },
@@ -106,7 +109,7 @@ const planSchema = new Schema<TimetablePlanDoc>(
   },
   baseSchemaOptions('timetable_plans'),
 );
-planSchema.index({ tenantId: 1, locationId: 1, academicSessionId: 1 }, { unique: true });
+planSchema.index({ tenantId: 1, locationId: 1, academicSessionId: 1, setupNumber: 1 }, { unique: true });
 planSchema.plugin(tenantScopePlugin);
 export const TimetablePlan = model<TimetablePlanDoc>('TimetablePlan', planSchema);
 
@@ -439,8 +442,6 @@ export interface TimetableVersionDoc extends BaseDoc, AuditFields {
   versionName: string;
   sourceVersionId: string | null;
   status: VersionStatus;
-  /** True while Draft or Ready. A partial unique index lets a plan have one open version. */
-  isOpen: boolean;
   /** Goes up by 1 on every saved change. Two writers to one draft take turns on it. */
   rev: number;
   effectiveFrom: string | null;
@@ -460,7 +461,6 @@ const versionSchema = new Schema<TimetableVersionDoc>(
     versionName: { type: String, required: true, trim: true, maxlength: 80 },
     sourceVersionId: { type: String, default: null },
     status: { type: String, enum: VERSION_STATUSES, default: 'DRAFT' },
-    isOpen: { type: Boolean, default: true },
     rev: { type: Number, default: 0 },
     effectiveFrom: { type: String, default: null },
     effectiveTo: { type: String, default: null },
@@ -472,7 +472,8 @@ const versionSchema = new Schema<TimetableVersionDoc>(
   baseSchemaOptions('timetable_versions'),
 );
 versionSchema.index({ tenantId: 1, planId: 1, versionNumber: 1 }, { unique: true });
-versionSchema.index({ tenantId: 1, planId: 1 }, { unique: true, partialFilterExpression: { isOpen: true } });
+// A plan may have several drafts side by side (the old one-draft index is dropped by `db/legacy-indexes.ts`).
+versionSchema.index({ tenantId: 1, planId: 1, status: 1 });
 versionSchema.plugin(tenantScopePlugin);
 export const TimetableVersion = model<TimetableVersionDoc>('TimetableVersion', versionSchema);
 

@@ -11,7 +11,7 @@ import type { RuleCode, TimetableIssueDTO, TimetableVersionDTO } from './timetab
 /** What a version is right now. Published versions get their phase from dates, so no nightly job is needed. */
 export const VERSION_PHASES = ['DRAFT', 'READY', 'UPCOMING', 'ACTIVE', 'SUPERSEDED', 'DISCARDED'] as const;
 export type VersionPhase = (typeof VERSION_PHASES)[number];
-export const VERSION_PHASE_LABELS: Record<VersionPhase, string> = { DRAFT: 'Draft', READY: 'Ready for review', UPCOMING: 'Published, starts later', ACTIVE: 'Published', SUPERSEDED: 'Superseded', DISCARDED: 'Discarded' };
+export const VERSION_PHASE_LABELS: Record<VersionPhase, string> = { DRAFT: 'Draft', READY: 'Ready for review', UPCOMING: 'Published, starts later', ACTIVE: 'Published', SUPERSEDED: 'Replaced', DISCARDED: 'Discarded' };
 
 /** Where to open the lesson in the Schedule: its section, or its Teaching Group. */
 export interface ValidationPlaceDTO {
@@ -61,8 +61,10 @@ export interface VersionValidationDTO {
   warningCount: number;
   warnings: ValidationWarningGroupDTO[];
   sections: ValidationSectionDTO[];
+  /** Sections on this timetable: they have Subject Needs, or at least one lesson. The rest of the campus is not counted. */
   sectionsTotal: number;
   sectionsComplete: number;
+  /** Sections that need lessons but have none. */
   emptySections: string[];
   /** Periods the plan asks for that are not placed. */
   unplacedCount: number;
@@ -463,7 +465,7 @@ export interface TimetableOverviewDTO {
   planId: string | null;
   locationId: string;
   planStatus: string | null;
-  /** The version the numbers describe: the open draft while there is one, else the running published one. */
+  /** The version the numbers describe: the draft changed last while there is one, else the running published one. */
   versionId: string | null;
   versionName: string | null;
   phase: VersionPhase | null;
@@ -471,6 +473,10 @@ export interface TimetableOverviewDTO {
   statusLine: string;
   publishedVersionId: string | null;
   draftVersionId: string | null;
+  /** How many drafts are being worked on. */
+  draftCount: number;
+  /** The name of the timetable the school follows now, to show beside a draft. */
+  publishedName: string | null;
   coveragePercent: number | null;
   needed: number;
   placed: number;

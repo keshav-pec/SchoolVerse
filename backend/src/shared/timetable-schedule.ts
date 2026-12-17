@@ -237,6 +237,8 @@ export interface TimetableVersionDTO {
   effectiveTo: string | null;
   publishedAt: string | null;
   createdAt: string;
+  /** The last change to the version. Drafts are listed by it, the newest first. */
+  updatedAt: string;
   /** Worked out from the status and the dates: Draft, Ready, Published (running), Upcoming, Superseded or Discarded. */
   phase: VersionPhase;
   /** Who published it. */
@@ -488,6 +490,8 @@ export interface CopyPreviousResultDTO {
   /** "91% carried over. 1,430 lessons copied. 66 need a look." */
   summary: string;
   alreadyCopied: boolean;
+  /** The draft that holds the copy. Null for a preview. */
+  versionId: string | null;
   runId: string | null;
   rev: number | null;
 }

@@ -1,27 +1,33 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { ArrowRight, GitCompareArrows, Plus } from 'lucide-react';
+import { ArrowRight, GitCompareArrows, MoreHorizontal, Plus } from 'lucide-react';
 import { VERSION_PHASE_LABELS, type TimetableVersionDTO, type VersionPhase } from '@shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
-import { InfoTip } from '@/components/ui/tooltip';
 import { ConfirmDialog } from '@/components/sv/confirm-dialog';
 import { ErrorState } from '@/components/sv/error-state';
 import { TabIntro } from '@/components/sv/help';
 import { PageHeader } from '@/components/sv/page-header';
 import { useAuth } from '@/lib/auth';
-import { formatDateOnly } from '@/lib/format';
-import { useVersions } from '../schedule/api';
+import { formatDateOnly, formatRelative } from '@/lib/format';
+import { NameDraft } from '../schedule/name-draft';
+import { draftsOf, isDraft, publishedOf, scheduleUrl } from '../schedule/working';
 import { useTimetableMutation } from '../api';
 import { CreatePlanCard, useTimetablePlan } from '../context';
-import { DAILY_TIPS, VERSIONS_INTRO } from '../help-copy';
+import { VERSIONS_INTRO } from '../help-copy';
 import { ops, useCompare } from './api';
 
 export const PHASE_TONE: Record<VersionPhase, 'neutral' | 'brand' | 'success' | 'warning' | 'danger'> = { DRAFT: 'warning', READY: 'brand', UPCOMING: 'brand', ACTIVE: 'success', SUPERSEDED: 'neutral', DISCARDED: 'neutral' };
 export const phaseLabel = (v: Pick<TimetableVersionDTO, 'phase'>) => (v.phase === 'ACTIVE' ? 'Published' : v.phase === 'UPCOMING' ? 'Upcoming' : v.phase === 'READY' ? 'Ready' : VERSION_PHASE_LABELS[v.phase]);
-const isOpen = (v: TimetableVersionDTO) => v.phase === 'DRAFT' || v.phase === 'READY';
+/** "From 1 Jul 2026 to 31 Mar 2027". A version replaced on (or before) the day it starts has no days of its own, so no end date is shown. */
+const datesOf = (v: TimetableVersionDTO) => {
+  if (!v.effectiveFrom) return 'Not published';
+  if (v.effectiveTo && v.effectiveTo < v.effectiveFrom) return `From ${formatDateOnly(v.effectiveFrom)}, replaced by a newer version for the same day`;
+  return `From ${formatDateOnly(v.effectiveFrom)}${v.effectiveTo ? ` to ${formatDateOnly(v.effectiveTo)}` : ''}`;
+};
 const isPublished = (v: TimetableVersionDTO) => v.phase === 'ACTIVE' || v.phase === 'UPCOMING' || v.phase === 'SUPERSEDED';
 
 function Compare({ version, previous }: { version: TimetableVersionDTO; previous: TimetableVersionDTO | undefined }) {
@@ -44,14 +50,18 @@ function Compare({ version, previous }: { version: TimetableVersionDTO; previous
   );
 }
 
-function Row({ version, previous, openDraft }: { version: TimetableVersionDTO; previous: TimetableVersionDTO | undefined; openDraft: TimetableVersionDTO | undefined }) {
+function Row({ version, previous }: { version: TimetableVersionDTO; previous: TimetableVersionDTO | undefined }) {
   const { can } = useAuth();
   const navigate = useNavigate();
   const [compare, setCompare] = useState(false);
   const [discard, setDiscard] = useState(false);
-  const revise = useTimetableMutation(() => ops.clone(version.versionId), { success: 'Revision made. Change it, then publish it.' });
+  const [rename, setRename] = useState(false);
+  const draft = isDraft(version);
+  const copy = useTimetableMutation(() => ops.clone(version.versionId), { success: (made) => `“${made.versionName}” is ready. Change it, then publish it.` });
   const discardIt = useTimetableMutation(() => ops.discard(version.versionId), { success: 'Draft discarded.' });
+  const restore = useTimetableMutation(() => ops.restore(version.versionId), { success: 'Draft is back, with all its lessons.' });
   const canDraft = can('timetable:draft:create');
+  const makeCopy = () => copy.mutate(undefined, { onSuccess: (made) => navigate(scheduleUrl(made.versionId)) });
   return (
     <Card className="p-4 sm:p-5" aria-label={version.versionName}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -61,65 +71,75 @@ function Row({ version, previous, openDraft }: { version: TimetableVersionDTO; p
             <Badge tone={PHASE_TONE[version.phase]}>{phaseLabel(version)}</Badge>
           </p>
           <p className="text-sm text-muted">
-            {version.effectiveFrom ? `From ${formatDateOnly(version.effectiveFrom)}${version.effectiveTo ? ` to ${formatDateOnly(version.effectiveTo)}` : ''}` : 'Not published'} · {version.entryCount} lessons
+            {version.status === 'PUBLISHED' ? datesOf(version) : `Last changed ${formatRelative(version.updatedAt)}`} · {version.entryCount} {version.entryCount === 1 ? 'lesson' : 'lessons'}
             {version.publishedByName ? ` · published by ${version.publishedByName}` : ''}
           </p>
           {isPublished(version) && (version.publishedUnplacedCount > 0 || version.publishedWarningCount > 0) && (
             <p className="text-[13px] text-muted">
-              Published with {version.publishedUnplacedCount} periods not placed and {version.publishedWarningCount} warnings.
+              Published with {[version.publishedUnplacedCount > 0 && `${version.publishedUnplacedCount} ${version.publishedUnplacedCount === 1 ? 'period' : 'periods'} not placed`, version.publishedWarningCount > 0 && `${version.publishedWarningCount} ${version.publishedWarningCount === 1 ? 'warning' : 'warnings'}`].filter(Boolean).join(' and ')}.
             </p>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
-          {isOpen(version) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {previous && version.phase !== 'DISCARDED' && (
+            <Button variant="ghost" size="sm" aria-expanded={compare} onClick={() => setCompare((c) => !c)}>
+              <GitCompareArrows /> Compare
+            </Button>
+          )}
+          {draft && (
             <>
-              <Button asChild variant="outline" size="sm">
-                <Link to="/timetable/schedule">Open Draft</Link>
+              <Button asChild size="sm">
+                <Link to={scheduleUrl(version.versionId)}>Open Draft</Link>
               </Button>
               {(can('timetable:review') || can('timetable:publish')) && (
-                <Button asChild size="sm">
+                <Button asChild variant="outline" size="sm">
                   <Link to={`/timetable/versions/${version.versionId}/publish`}>
                     Review And Publish <ArrowRight />
                   </Link>
                 </Button>
               )}
               {canDraft && (
-                <Button variant="ghost" size="sm" onClick={() => setDiscard(true)}>
-                  Discard Draft
-                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="icon-sm" aria-label={`More actions for ${version.versionName}`}>
+                      <MoreHorizontal />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => setRename(true)}>Rename</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={makeCopy}>Make A Copy</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setDiscard(true)}>Discard Draft</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               )}
             </>
           )}
-          {(version.phase === 'ACTIVE' || version.phase === 'UPCOMING') && (
+          {version.status === 'PUBLISHED' && (
             <>
-              {canDraft &&
-                (openDraft ? (
-                  <Button asChild variant="outline" size="sm">
-                    <Link to="/timetable/schedule">Open Draft</Link>
-                  </Button>
-                ) : (
-                  <Button size="sm" loading={revise.isPending} loadingText="Making a copy…" onClick={() => revise.mutate(undefined, { onSuccess: () => navigate('/timetable/schedule') })}>
-                    <Plus /> Create Revision
-                  </Button>
-                ))}
+              {canDraft && (
+                <Button variant="outline" size="sm" loading={copy.isPending} loadingText="Making a copy…" onClick={makeCopy}>
+                  Create Revision
+                </Button>
+              )}
               <Button asChild variant="outline" size="sm">
-                <Link to="/timetable/views">View</Link>
+                <Link to={scheduleUrl(version.versionId)}>View</Link>
               </Button>
             </>
           )}
-          {(previous || version.sourceVersionId) && version.phase !== 'DISCARDED' && (
-            <Button variant="ghost" size="sm" aria-expanded={compare} onClick={() => setCompare((c) => !c)}>
-              <GitCompareArrows /> Compare
+          {version.phase === 'DISCARDED' && canDraft && (
+            <Button variant="outline" size="sm" loading={restore.isPending} loadingText="Bringing it back…" onClick={() => restore.mutate(undefined)}>
+              Bring Back
             </Button>
           )}
         </div>
       </div>
       {compare && <Compare version={version} previous={previous} />}
+      {draft && <NameDraft version={version} open={rename} onClose={() => setRename(false)} />}
       <ConfirmDialog
         open={discard}
         onOpenChange={setDiscard}
-        title="Discard this draft?"
-        description="The draft stays in the list as history. It can no longer be changed or published."
+        title={`Discard ${version.versionName}?`}
+        description="It moves to the discarded drafts at the bottom of this page. You can bring it back later. The published timetable is not touched."
         confirmLabel="Discard Draft"
         loadingLabel="Discarding…"
         tone="danger"
@@ -131,35 +151,71 @@ function Row({ version, previous, openDraft }: { version: TimetableVersionDTO; p
   );
 }
 
-/** `/timetable/versions`: every version with its phase, and what you can do with it. */
+/** `/timetable/versions`: the drafts being worked on, then the published versions. New ones start here. */
 export function VersionsPage() {
-  const { plan, loading } = useTimetablePlan();
-  const versions = useVersions(plan?.planId);
-  const list = versions.data ?? [];
-  const openDraft = list.find(isOpen);
+  const { can } = useAuth();
+  const { plan, versions: all, loading } = useTimetablePlan();
+  const [showDiscarded, setShowDiscarded] = useState(false);
+  const drafts = draftsOf(all);
+  const published = all.filter(isPublished);
+  const discarded = all.filter((v) => v.phase === 'DISCARDED');
+  /** A draft is compared with what it would replace; a published version with the one before it. */
+  const previousOf = (v: TimetableVersionDTO) => (isDraft(v) ? publishedOf(all) : published[published.indexOf(v) + 1]);
   return (
     <>
-      <PageHeader title="Versions" />
-      <div className="space-y-4">
-        <TabIntro title="How this works">
-          {VERSIONS_INTRO}
-          <p className="flex items-center gap-1.5 text-[13px]">
-            What is a revision? <InfoTip label="About revisions">{DAILY_TIPS.revision}</InfoTip> What does superseded mean? <InfoTip label="About superseded">{DAILY_TIPS.superseded}</InfoTip>
-          </p>
-        </TabIntro>
-        {(loading || versions.isLoading) && <Skeleton className="h-40 rounded-card" role="status" aria-label="Loading" />}
-        {!loading && !plan && <CreatePlanCard />}
-        {versions.isError && <ErrorState error={versions.error} onRetry={() => void versions.refetch()} />}
-        {plan && versions.data && list.length === 0 && (
-          <Card className="space-y-2 p-6 text-center">
-            <h2 className="text-lg font-extrabold">No timetable yet</h2>
-            <p className="text-sm text-muted">Build the first one in the Schedule.</p>
-            <Button asChild className="mx-auto">
-              <Link to="/timetable/schedule">Go To Schedule</Link>
+      <PageHeader
+        title="Versions"
+        actions={
+          plan &&
+          can('timetable:draft:create') && (
+            <Button asChild>
+              <Link to="/timetable/versions/new">
+                <Plus /> Create New Version
+              </Link>
             </Button>
+          )
+        }
+      />
+      <div className="space-y-4">
+        <TabIntro title="How this works">{VERSIONS_INTRO}</TabIntro>
+        {loading && <Skeleton className="h-40 rounded-card" role="status" aria-label="Loading" />}
+        {!loading && !plan && <CreatePlanCard />}
+        {!loading && plan && drafts.length + published.length === 0 && (
+          <Card className="p-6 text-center">
+            <h2 className="text-base font-bold">No timetable yet</h2>
+            <p className="text-sm text-muted">Press Create New Version to make the first one.</p>
           </Card>
         )}
-        {plan && list.map((v, i) => <Row key={v.versionId} version={v} previous={list.slice(i + 1).find((o) => o.phase !== 'DISCARDED' && o.phase !== 'DRAFT' && o.phase !== 'READY')} openDraft={openDraft} />)}
+        {drafts.length > 0 && (
+          <section aria-label="Drafts" className="space-y-3">
+            <h2 className="text-base font-bold">Drafts ({drafts.length})</h2>
+            {drafts.map((v) => (
+              <Row key={v.versionId} version={v} previous={previousOf(v)} />
+            ))}
+          </section>
+        )}
+        {published.length > 0 && (
+          <section aria-label="Published versions" className="space-y-3">
+            <h2 className="text-base font-bold">Published</h2>
+            {published.map((v) => (
+              <Row key={v.versionId} version={v} previous={previousOf(v)} />
+            ))}
+          </section>
+        )}
+        {discarded.length > 0 && (
+          <div>
+            <Button size="sm" variant="ghost" className="-ml-2" aria-expanded={showDiscarded} onClick={() => setShowDiscarded((o) => !o)}>
+              {showDiscarded ? 'Hide discarded drafts' : `Show discarded drafts (${discarded.length})`}
+            </Button>
+            {showDiscarded && (
+              <div className="mt-2 space-y-3">
+                {discarded.map((v) => (
+                  <Row key={v.versionId} version={v} previous={undefined} />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </>
   );

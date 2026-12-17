@@ -62,7 +62,7 @@ import { TimetableLayout } from '@/features/timetable/context';
 import { TimetableOverviewPage } from '@/features/timetable/overview-page';
 import { TimetableSetupPage } from '@/features/timetable/setup-page';
 import { AttentionPage as ScheduleAttentionPage } from '@/features/timetable/schedule/attention-page';
-import { SchedulePage, StartRoute } from '@/features/timetable/schedule/schedule-page';
+import { NewVersionPage, SchedulePage } from '@/features/timetable/schedule/schedule-page';
 import { MyTimetablePage } from '@/features/me/my-timetable-page';
 import { ParentTimetablePage } from '@/features/parent/parent-timetable-page';
 import { DailyPage } from '@/features/timetable/ops/daily-page';
@@ -341,7 +341,6 @@ const router = createBrowserRouter([
                         element: <RequireTimetableSchedule />,
                         children: [
                           { path: 'schedule', element: <SchedulePage /> },
-                          { path: 'start', element: <StartRoute /> },
                           { path: 'attention', element: <ScheduleAttentionPage /> },
                         ],
                       },
@@ -349,6 +348,8 @@ const router = createBrowserRouter([
                         element: <RequireTimetableAny any={['timetable:draft:create', 'timetable:review', 'timetable:publish']} />,
                         children: [
                           { path: 'versions', element: <VersionsPage /> },
+                          { path: 'versions/new', element: <NewVersionPage /> },
+                          { path: 'start', element: <Navigate to="/timetable/versions/new" replace /> },
                           { path: 'versions/:id/publish', element: <PublishPage /> },
                         ],
                       },

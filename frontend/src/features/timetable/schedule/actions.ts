@@ -1,4 +1,4 @@
-import type { AlternativeDTO, GridCellDTO, Weekday } from '@shared';
+import type { AlternativeDTO, GridCellDTO, Weekday, WriteResultDTO } from '@shared';
 import { calls, withOptions, type Body } from './api';
 import { useEditor } from './editor';
 
@@ -33,7 +33,15 @@ export function useLessonActions() {
 
   const remove = (cell: GridCellDTO) => exec(`Remove ${lessonName(cell)}`, (o) => calls.deleteEntry(cell.entryId, withOptions({ expectedVersion: cell.version }, o)));
 
-  const add = (label: string, body: Body) => exec(label, (o) => calls.createEntry(versionId, withOptions(body, o)));
+  /** A new lesson that clashes offers the same "Better options" as a move: each one adds the lesson there instead. */
+  const add = (label: string, body: Body): Promise<WriteResultDTO | null> =>
+    exec(label, (o) => calls.createEntry(versionId, withOptions(body, o)), {
+      apply: (alt) => {
+        if (alt.kind === 'SLOT' && alt.weekday && alt.periodId) return add(label, { ...body, weekday: alt.weekday, periodId: alt.periodId });
+        if (alt.kind === 'ROOM') return add(label, { ...body, physicalSpaceId: alt.physicalSpaceId });
+        if (alt.kind === 'TEACHER' && alt.employeeId) return add(label, { ...body, teacherIds: [alt.employeeId] });
+      },
+    });
 
   return { move, swap, setTeacher, setRoom, setFixed, setNotes, remove, add, applyAlternative };
 }

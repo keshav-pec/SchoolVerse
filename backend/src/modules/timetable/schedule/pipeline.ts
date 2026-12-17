@@ -17,7 +17,7 @@ import type { EntryRec, Issue, Op, Snapshot } from '../engine/types';
 import { writablePlan } from '../guards';
 import { ChangeSet, ConflictOverride, EntryFaculty, EntrySection, TimetableEntry, TimetableVersion, type ChangeSetDoc, type TimetablePlanDoc } from '../models';
 import { entryDTO, issueDTO } from './mappers';
-import { assertEditable, loadVersion } from './version.service';
+import { assertEditable, loadVersion, OPEN } from './version.service';
 
 /**
  * The one way a lesson is changed. Every screen and every bulk action ends up here:
@@ -152,7 +152,7 @@ export async function runChange(ctx: ServiceContext, versionId: string, spec: Ch
 
 async function attempt(ctx: ServiceContext, plan: TimetablePlanDoc, versionId: string, spec: ChangeSpec, db: ClientSession): Promise<ChangeOutcome> {
   // 1. Lock the version. A second writer waits here (or retries) and then reads what the first one saved.
-  const locked = await TimetableVersion.findOneAndUpdate({ _id: versionId, tenantId: ctx.tenantId, isOpen: true }, { $set: { updatedBy: ctx.userId } }, { returnDocument: 'after', session: db }).lean();
+  const locked = await TimetableVersion.findOneAndUpdate({ _id: versionId, tenantId: ctx.tenantId, ...OPEN }, { $set: { updatedBy: ctx.userId } }, { returnDocument: 'after', session: db }).lean();
   if (!locked) {
     assertEditable(await loadVersion(ctx, versionId, db));
     throw AppError.notFound('Timetable version not found.');

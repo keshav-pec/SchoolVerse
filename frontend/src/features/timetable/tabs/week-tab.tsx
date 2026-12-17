@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { WEEKDAYS, WEEKDAY_LABELS, type TimetablePlanDTO, type Weekday } from '@shared';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { TabIntro } from '@/components/sv/help';
+import { HelpHeading, TabIntro } from '@/components/sv/help';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useTimetableMutation } from '../api';
@@ -33,7 +33,7 @@ function SchoolDays({ plan, canEdit }: { plan: TimetablePlanDTO; canEdit: boolea
           );
         })}
       </div>
-      {days.length === 0 && <p className="text-sm text-danger">Choose at least one school day.</p>}
+      {days.length === 0 && <p className={cn('text-sm', dirty ? 'text-danger' : 'text-muted')}>Choose at least one school day.</p>}
       {canEdit && (
         <Button disabled={!dirty || days.length === 0} loading={save.isPending} loadingText="Saving…" onClick={() => save.mutate(undefined)}>
           Save School Days
@@ -50,10 +50,8 @@ export function WeekTab({ plan, canEdit }: { plan: TimetablePlanDTO; canEdit: bo
       <TabIntro title="School Day Setup" need="required">
         {WEEK_INTRO}
       </TabIntro>
-      <SchoolDays plan={plan} canEdit={canEdit} />
-      <TabIntro title="Daily Setup" need="required">
-        {DAILY_PERIODS_INTRO}
-      </TabIntro>
+      <SchoolDays key={plan.version} plan={plan} canEdit={canEdit} />
+      <HelpHeading title="Daily Setup" help={DAILY_PERIODS_INTRO} />
       <DailySetupList plan={plan} canEdit={canEdit} />
     </div>
   );

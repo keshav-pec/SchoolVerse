@@ -59,7 +59,7 @@ The same rules apply as on the screens: your tenant, the caller's campus, and on
 
 ### Schedule for other modules
 
-Attendance, Homework, Communication and Exams read the schedule only through `timetableService` (`getEffectiveSchedule`, `getEntryContext`, `isClassHeld`, and for Attendance `getDayLessons`, `getEntryCampus`, `getSchoolDays`, `hasPublished`, `getGroupMembers`) and store `timetableEntryId` and `date`. **Do not rebuild versions and overrides yourself.** See `backend/src/modules/timetable/CONTRACTS.md`.
+Attendance, Homework, Communication and Exams read the schedule only through `timetableService` (`getEffectiveSchedule`, `getEntryContext`, `isClassHeld`, and for Attendance `getDayLessons`, `getEntryCampus`, `getSchoolDays`, `hasPublished`, `getGroupMembers`) and store `timetableEntryId` and `date`. **Do not rebuild versions and overrides yourself**, and never read `timetable_plans` directly: a campus and year can have several setups, and only the published version's counts. See `backend/src/modules/timetable/CONTRACTS.md`.
 
 ### Finance for other modules
 

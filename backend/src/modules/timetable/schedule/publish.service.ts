@@ -7,20 +7,20 @@ import { todayFor } from '../../staff/status';
 import { emitTimetableEvent, recordTimetableAudit } from '../audit';
 import { coverageRows } from '../engine/coverage';
 import { issuesFor } from '../engine/check';
-import { addDays } from '../engine/effective';
+import { addDays, niceDate } from '../engine/effective';
 import { loadLite } from '../engine/lite';
 import { namerOf, plural } from '../engine/messages';
 import { loadSnapshot } from '../engine/snapshot';
 import type { EntryRec, Snapshot } from '../engine/types';
-import { writablePlan } from '../guards';
+import { lockYear, setupsOf, writablePlan } from '../guards';
 import { ConflictOverride, EntryFaculty, EntrySection, Override, OverrideFaculty, TimetableEntry, TimetablePlan, TimetableVersion, type ConflictOverrideDoc, type EntryFacultyDoc, type EntrySectionDoc, type TimetableEntryDoc, type TimetableVersionDoc } from '../models';
 import { issueDTO } from './mappers';
-import { assertEditable, loadVersion, readableVersion, versionDTOs } from './version.service';
+import { assertEditable, loadVersion, nextVersionNumber, OPEN, readableVersion, versionDTOs } from './version.service';
 
 /**
  * TT-34 to 37 — checking a whole version, marking it ready, publishing it (now or on a future date), making a revision, discarding a draft
- * and comparing two versions. A published version never changes. Publishing and revising run in one transaction on the plan's one open
- * version, so two people doing it at once get one success.
+ * (and bringing it back) and comparing two versions. A published version never changes. A plan may have several drafts; publishing takes
+ * turns on the plan, so two people doing it at once never end up with two timetables in use.
  */
 
 const weekOrder = (e: Pick<EntryRec, 'weekday' | 'startMin' | 'id'>) => WEEKDAYS.indexOf(e.weekday) * 100_000 + e.startMin;
@@ -67,10 +67,13 @@ export function validateSnapshot(snap: Snapshot, rev: number): VersionValidation
   });
   // Incomplete sections first, the emptiest at the top.
   sections.sort((a, b) => Number(b.empty) - Number(a.empty) || b.left - a.left || a.label.localeCompare(b.label, 'en', { numeric: true }));
-  const complete = sections.filter((s) => s.left === 0 && !s.empty).length;
+  // A section with no Subject Needs and no lessons is not on this timetable, so it is not "incomplete".
+  const counted = sections.filter((s) => s.needed > 0 || !s.empty);
+  const complete = counted.filter((s) => s.left === 0 && !s.empty).length;
   const unplacedCount = rows.reduce((c, r) => c + r.left, 0);
   const entryCount = lessons.length;
-  const summary = `${complete === sections.length ? `All ${sections.length} sections complete.` : `${complete} of ${sections.length} sections complete.`} ${plural(clashCount, 'clash', 'clashes')}. ${plural(warningCount, 'warning')}.`;
+  const done = counted.length === 0 ? 'Nothing is placed yet.' : complete === counted.length && complete > 1 ? `All ${complete} sections complete.` : `${complete} of ${plural(counted.length, 'section')} complete.`;
+  const summary = `${done} ${plural(clashCount, 'clash', 'clashes')}. ${plural(warningCount, 'warning')}.`;
   return {
     versionId: snap.versionId,
     rev,
@@ -80,9 +83,9 @@ export function validateSnapshot(snap: Snapshot, rev: number): VersionValidation
     warningCount,
     warnings,
     sections,
-    sectionsTotal: sections.length,
+    sectionsTotal: counted.length,
     sectionsComplete: complete,
-    emptySections: sections.filter((s) => s.empty).map((s) => s.label),
+    emptySections: counted.filter((s) => s.empty).map((s) => s.label),
     unplacedCount,
     canPublish: clashCount === 0 && entryCount > 0,
     needsAcknowledge: unplacedCount > 0 || warningCount > 0,
@@ -114,25 +117,40 @@ export async function markReady(ctx: ServiceContext, versionId: string): Promise
   const check = validateSnapshot(await loadSnapshot(ctx, plan, version), version.rev);
   if (!check.canPublish) throw blocked(check, 'mark it ready');
   await withTransaction(async (db) => {
-    const done = await TimetableVersion.findOneAndUpdate({ _id: versionId, tenantId: ctx.tenantId, isOpen: true, rev: version.rev }, { $set: { status: 'READY', updatedBy: ctx.userId } }, { session: db });
+    const done = await TimetableVersion.findOneAndUpdate({ _id: versionId, tenantId: ctx.tenantId, ...OPEN, rev: version.rev }, { $set: { status: 'READY', updatedBy: ctx.userId } }, { session: db });
     if (!done) throw new AppError('VERSION_CONFLICT', 'Someone changed this timetable while it was being checked. Check it again.');
     await recordTimetableAudit(ctx, db, { entityType: 'timetable_version', entityId: versionId, action: 'timetable_version.marked_ready', planId: plan._id, locationId: plan.locationId, changes: [{ field: 'status', from: version.status, to: 'READY' }], metadata: { warnings: check.warningCount, unplaced: check.unplacedCount } });
   });
   return (await versionDTOs(ctx, [await loadVersion(ctx, versionId)]))[0]!;
 }
 
-/** Throws a draft away. It stays in the list as history. Published versions cannot be discarded. */
+/** Throws a draft away. It stays in the list and can be brought back. Published versions cannot be discarded. */
 export async function discardVersion(ctx: ServiceContext, versionId: string): Promise<TimetableVersionDTO> {
   const version = await loadVersion(ctx, versionId);
   const plan = await writablePlan(ctx, version.planId);
   if (version.status === 'DISCARDED') return (await versionDTOs(ctx, [version]))[0]!;
   assertEditable(version);
   await withTransaction(async (db) => {
-    const done = await TimetableVersion.findOneAndUpdate({ _id: versionId, tenantId: ctx.tenantId, isOpen: true }, { $set: { status: 'DISCARDED', isOpen: false, updatedBy: ctx.userId }, $inc: { rev: 1 } }, { session: db });
+    const done = await TimetableVersion.findOneAndUpdate({ _id: versionId, tenantId: ctx.tenantId, ...OPEN }, { $set: { status: 'DISCARDED', updatedBy: ctx.userId }, $inc: { rev: 1 } }, { session: db });
     if (!done) throw new AppError('VERSION_PUBLISHED', 'This timetable was just published, so it cannot be discarded.', { versionId });
     await recordTimetableAudit(ctx, db, { entityType: 'timetable_version', entityId: versionId, action: 'timetable_version.discarded', planId: plan._id, locationId: plan.locationId, changes: [{ field: 'status', from: version.status, to: 'DISCARDED' }] });
     await emitTimetableEvent(db, ctx.tenantId, 'timetable.version.discarded', { versionId, planId: plan._id });
   });
+  return (await versionDTOs(ctx, [await loadVersion(ctx, versionId)]))[0]!;
+}
+
+/** Brings a discarded draft back with all its lessons. It is a draft again, whatever it was before. */
+export async function restoreVersion(ctx: ServiceContext, versionId: string): Promise<TimetableVersionDTO> {
+  const version = await loadVersion(ctx, versionId);
+  const plan = await writablePlan(ctx, version.planId);
+  if (version.status === 'PUBLISHED') throw new AppError('VERSION_PUBLISHED', undefined, { versionId });
+  if (version.status === 'DISCARDED') {
+    await withTransaction(async (db) => {
+      const done = await TimetableVersion.findOneAndUpdate({ _id: versionId, tenantId: ctx.tenantId, status: 'DISCARDED' }, { $set: { status: 'DRAFT', updatedBy: ctx.userId }, $inc: { rev: 1 } }, { session: db });
+      if (!done) return; // Someone brought it back a moment ago.
+      await recordTimetableAudit(ctx, db, { entityType: 'timetable_version', entityId: versionId, action: 'timetable_version.restored', planId: plan._id, locationId: plan.locationId, changes: [{ field: 'status', from: 'DISCARDED', to: 'DRAFT' }] });
+    });
+  }
   return (await versionDTOs(ctx, [await loadVersion(ctx, versionId)]))[0]!;
 }
 
@@ -189,12 +207,14 @@ export async function publishVersion(ctx: ServiceContext, versionId: string, dat
   const today = await todayFor(ctx);
   const earliest = today > plan.effectiveFrom ? today : plan.effectiveFrom;
   const from = data.effectiveFrom ?? earliest;
-  if (from < earliest) throw new AppError('EFFECTIVE_DATE_INVALID', today > plan.effectiveFrom ? 'A timetable cannot start on a day that has passed. Choose today or a later day.' : `The timetable cannot start before the plan does (${plan.effectiveFrom}).`, { earliest });
-  if (from > plan.effectiveTo) throw new AppError('EFFECTIVE_DATE_INVALID', `The timetable cannot start after the plan ends (${plan.effectiveTo}).`, { latest: plan.effectiveTo });
+  if (from < earliest) throw new AppError('EFFECTIVE_DATE_INVALID', today > plan.effectiveFrom ? 'A timetable cannot start on a day that has passed. Choose today or a later day.' : `The timetable cannot start before the plan does (${niceDate(plan.effectiveFrom)}).`, { earliest });
+  if (from > plan.effectiveTo) throw new AppError('EFFECTIVE_DATE_INVALID', `The timetable cannot start after the plan ends (${niceDate(plan.effectiveTo)}).`, { latest: plan.effectiveTo });
 
   const out = await withTransaction(async (db) => {
-    // Lock the plan's one open version. A second publisher waits here, then finds it already published.
-    const locked = await TimetableVersion.findOneAndUpdate({ _id: versionId, tenantId: ctx.tenantId, isOpen: true }, { $set: { updatedBy: ctx.userId } }, { returnDocument: 'after', session: db }).lean<TimetableVersionDoc>();
+    // One publish at a time for the campus and year: two drafts published together must not both become the timetable in use. The second
+    // publisher of the same draft waits here too, then finds it already published.
+    await lockYear(ctx, plan, db);
+    const locked = await TimetableVersion.findOneAndUpdate({ _id: versionId, tenantId: ctx.tenantId, ...OPEN }, { $set: { updatedBy: ctx.userId } }, { returnDocument: 'after', session: db }).lean<TimetableVersionDoc>();
     if (!locked) {
       const now = await loadVersion(ctx, versionId, db);
       throw new AppError('VERSION_PUBLISHED', now.status === 'PUBLISHED' ? 'Someone just published this timetable.' : undefined, { versionId, status: now.status });
@@ -208,8 +228,8 @@ export async function publishVersion(ctx: ServiceContext, versionId: string, dat
     }
 
     // The timetable now running (the latest published) stops the day before the new one starts.
-    const tail = await TimetableVersion.findOne({ tenantId: ctx.tenantId, planId: plan._id, status: 'PUBLISHED' }).sort({ effectiveFrom: -1, versionNumber: -1 }).session(db).lean<TimetableVersionDoc>();
-    if (tail?.effectiveFrom && from < tail.effectiveFrom) throw new AppError('EFFECTIVE_DATE_INVALID', `The timetable that is published now starts on ${tail.effectiveFrom}. The new one cannot start before that day.`, { earliest: tail.effectiveFrom });
+    const tail = await TimetableVersion.findOne({ tenantId: ctx.tenantId, planId: { $in: (await setupsOf(ctx, plan, db)).map((p) => p._id) }, status: 'PUBLISHED' }).sort({ effectiveFrom: -1, versionNumber: -1 }).session(db).lean<TimetableVersionDoc>();
+    if (tail?.effectiveFrom && from < tail.effectiveFrom) throw new AppError('EFFECTIVE_DATE_INVALID', `The timetable that is published now starts on ${niceDate(tail.effectiveFrom)}. The new one cannot start before that day.`, { earliest: tail.effectiveFrom });
     const before = addDays(from, -1);
     let carried = { moved: 0, cancelled: 0 };
     if (tail) {
@@ -219,7 +239,7 @@ export async function publishVersion(ctx: ServiceContext, versionId: string, dat
 
     await TimetableVersion.updateOne(
       { _id: versionId, tenantId: ctx.tenantId },
-      { $set: { status: 'PUBLISHED', isOpen: false, ...(/^Draft \d+$/.test(locked.versionName) ? { versionName: `Version ${locked.versionNumber}` } : {}), effectiveFrom: from, effectiveTo: plan.effectiveTo, publishedAt: new Date(), publishedBy: ctx.userId, publishedWarningCount: check.warningCount, publishedUnplacedCount: check.unplacedCount, updatedBy: ctx.userId }, $inc: { rev: 1 } },
+      { $set: { status: 'PUBLISHED', ...(/^Draft \d+$/.test(locked.versionName) ? { versionName: `Version ${locked.versionNumber}` } : {}), effectiveFrom: from, effectiveTo: plan.effectiveTo, publishedAt: new Date(), publishedBy: ctx.userId, publishedWarningCount: check.warningCount, publishedUnplacedCount: check.unplacedCount, updatedBy: ctx.userId }, $inc: { rev: 1 } },
       { session: db },
     );
     if (plan.status === 'DRAFT') await TimetablePlan.updateOne({ _id: plan._id, tenantId: ctx.tenantId }, { $set: { status: 'ACTIVE', updatedBy: ctx.userId }, $inc: { version: 1 } }, { session: db });
@@ -244,27 +264,27 @@ export async function publishVersion(ctx: ServiceContext, versionId: string, dat
     previousRunsUntil: out.tail ? out.before : null,
     movedOverrides: out.carried.moved,
     cancelledOverrides: out.carried.cancelled,
-    message: startsLater ? `Published. It starts on ${from}.${out.tail ? ` The current timetable runs until ${out.before}.` : ''}` : 'Published. It is the timetable in use from today.',
+    message: `${startsLater ? `Published. It starts on ${niceDate(from)}.${out.tail?.effectiveFrom && out.tail.effectiveFrom < from ? ` The current timetable runs until ${niceDate(out.before)}.` : ''}` : 'Published. It is the timetable in use from today.'}${out.carried.cancelled > 0 ? ` ${plural(out.carried.cancelled, 'one-day change')} ${out.carried.cancelled === 1 ? 'was' : 'were'} cancelled, because the lesson is different now. Check Daily Operations.` : ''}`,
   };
 }
 
 // ───────────────────────────────────────────────────────────── revision
 
-/** Copies a published version into a new Draft with new lesson ids. Refused while the plan has a draft. */
+/**
+ * Copies a version into a new Draft with new lesson ids: a published one to revise it, or another draft to try something without losing it.
+ * The lineage always points at the published version it all started from, so a copy of a copy still knows which lessons are unchanged.
+ */
 export async function cloneVersion(ctx: ServiceContext, versionId: string, data: CloneVersionData): Promise<TimetableVersionDTO> {
   const source = await loadVersion(ctx, versionId);
   const plan = await writablePlan(ctx, source.planId);
-  if (source.status !== 'PUBLISHED') throw new AppError('VALIDATION_FAILED', 'Only a published timetable can be revised. Open the draft instead.', { fields: { versionId: 'Choose a published timetable.' } });
-  const open = await TimetableVersion.findOne({ tenantId: ctx.tenantId, planId: plan._id, isOpen: true }).select('_id').lean<{ _id: string }>();
-  if (open) throw new AppError('DRAFT_EXISTS', undefined, { versionId: open._id });
+  if (source.status === 'DISCARDED') throw new AppError('VERSION_PUBLISHED', 'This draft was discarded. Bring it back first.', { versionId, status: source.status });
+  const fromPublished = source.status === 'PUBLISHED';
 
   const id = await withTransaction(async (db) => {
-    const again = await TimetableVersion.findOne({ tenantId: ctx.tenantId, planId: plan._id, isOpen: true }).select('_id').session(db).lean<{ _id: string }>();
-    if (again) throw new AppError('DRAFT_EXISTS', undefined, { versionId: again._id });
-    const last = await TimetableVersion.findOne({ tenantId: ctx.tenantId, planId: plan._id }).sort({ versionNumber: -1 }).select('versionNumber').session(db).lean<{ versionNumber: number }>();
-    const number = (last?.versionNumber ?? 0) + 1;
+    await lockYear(ctx, plan, db);
+    const number = await nextVersionNumber(ctx, plan, db);
     const common = { tenantId: ctx.tenantId, schoolId: plan.schoolId, createdBy: ctx.userId, updatedBy: ctx.userId };
-    const [created] = await TimetableVersion.create([{ ...common, planId: plan._id, versionNumber: number, versionName: data.versionName ?? `Revision of ${source.versionName}`, sourceVersionId: source._id, status: 'DRAFT', isOpen: true, rev: 0 }], { session: db });
+    const [created] = await TimetableVersion.create([{ ...common, planId: plan._id, versionNumber: number, versionName: data.versionName ?? `${fromPublished ? 'Revision' : 'Copy'} of ${source.versionName}`.slice(0, 80), sourceVersionId: fromPublished ? source._id : source.sourceVersionId, status: 'DRAFT', rev: 0 }], { session: db });
     const newId = created!._id;
 
     const [entries, sections, faculty, overrides] = await Promise.all([
@@ -276,7 +296,7 @@ export async function cloneVersion(ctx: ServiceContext, versionId: string, data:
     const idMap = new Map(entries.map((e) => [e._id, randomUUID()]));
     if (entries.length > 0) {
       await TimetableEntry.create(
-        entries.map((e) => ({ _id: idMap.get(e._id)!, ...common, versionId: newId, planId: plan._id, weekday: e.weekday, periodId: e.periodId, startMin: e.startMin, endMin: e.endMin, entryType: e.entryType, subjectOfferingId: e.subjectOfferingId, activityName: e.activityName, teachingGroupId: e.teachingGroupId, physicalSpaceId: e.physicalSpaceId, isFixed: e.isFixed, source: e.source, copiedFromEntryId: e._id, notes: e.notes, version: 1, rev: 0 })),
+        entries.map((e) => ({ _id: idMap.get(e._id)!, ...common, versionId: newId, planId: plan._id, weekday: e.weekday, periodId: e.periodId, startMin: e.startMin, endMin: e.endMin, entryType: e.entryType, subjectOfferingId: e.subjectOfferingId, activityName: e.activityName, teachingGroupId: e.teachingGroupId, physicalSpaceId: e.physicalSpaceId, isFixed: e.isFixed, source: e.source, copiedFromEntryId: fromPublished ? e._id : e.copiedFromEntryId, notes: e.notes, version: 1, rev: 0 })),
         { session: db, ordered: true },
       );
       if (sections.length > 0) await EntrySection.create(sections.map((s) => ({ ...common, entryId: idMap.get(s.entryId)!, versionId: newId, sectionOfferingId: s.sectionOfferingId, weekday: s.weekday, periodId: s.periodId })), { session: db, ordered: true });
@@ -300,7 +320,12 @@ export async function compareVersions(ctx: ServiceContext, versionId: string, to
   const { version, plan } = await readableVersion(ctx, versionId);
   const baseId = toVersionId ?? version.sourceVersionId;
   const base = baseId ? await readableVersion(ctx, baseId) : null;
-  if (base && base.plan._id !== plan._id) throw AppError.notFound('Timetable version not found.');
+  if (base && (base.plan.locationId !== plan.locationId || base.plan.academicSessionId !== plan.academicSessionId)) throw AppError.notFound('Timetable version not found.');
+  if (base && base.plan._id !== plan._id) {
+    // Another setup has its own periods, so "moved from Period 2 to Period 3" would mean nothing. Say how big each one is instead.
+    const [mine, theirs] = await Promise.all([versionId, base.version._id].map((id) => TimetableEntry.countDocuments({ tenantId: ctx.tenantId, versionId: id })));
+    return { versionId, versionName: version.versionName, toVersionId: base.version._id, toVersionName: base.version.versionName, added: mine!, removed: theirs!, moved: 0, changed: 0, unchanged: 0, changes: [], summary: `It was set up from scratch, with its own school days and periods. It has ${plural(mine!, 'lesson')}; ${base.version.versionName} has ${theirs}.` };
+  }
   const book = await loadLite(ctx, plan, [versionId, ...(baseId ? [baseId] : [])]);
   await book.addTeachers([...book.recs.values()].flatMap((list) => list.flatMap((e) => e.teachers.map((t) => t.employeeId))));
   const n = namerOf(book);

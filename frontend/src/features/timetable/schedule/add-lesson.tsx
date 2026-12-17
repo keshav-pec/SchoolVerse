@@ -76,6 +76,10 @@ export function AddLesson({ target, grid, sectionId, classOfferingId, sections, 
     return out;
   }, [needed, others]);
 
+  // The assigned teacher cannot take this period: say so before Add is pressed. Add still works, and then offers better periods.
+  const assigned = (teachers.data ?? []).filter((c) => c.recommended);
+  const teacherNote = !teachers.data || teacher ? undefined : assigned.length === 0 ? 'No teacher is assigned to this subject yet. Assign one in People first.' : (assigned.find((c) => !c.ok)?.reason ?? undefined);
+
   const classSections = sections.filter((s) => s.classOfferingId === classOfferingId);
   const when = target ? `${WEEKDAY_LABELS[target.weekday]}, ${target.period.periodName} · ${target.period.start}–${target.period.end}` : '';
 
@@ -150,7 +154,8 @@ export function AddLesson({ target, grid, sectionId, classOfferingId, sections, 
                 label="Teacher"
                 value={teacher}
                 onChange={setTeacher}
-                options={(teachers.data ?? []).map((c) => ({ value: c.id, label: c.name, hint: c.ok ? (c.recommended ? 'Recommended' : undefined) : (c.reason ?? 'Not free'), disabled: !c.ok }))}
+                options={(teachers.data ?? []).map((c) => ({ value: c.id, label: c.name, hint: c.ok ? (c.recommended ? 'Recommended' : 'Not assigned to this subject') : (c.reason ?? 'Not free'), disabled: !c.ok }))}
+                hint={teacherNote}
                 placeholder={teachers.isLoading ? 'Looking…' : 'Choose a teacher'}
                 searchPlaceholder="Search teachers…"
               />
@@ -165,7 +170,7 @@ export function AddLesson({ target, grid, sectionId, classOfferingId, sections, 
             </div>
           )}
           <div className="flex justify-end">
-            <Button disabled={!subject} onClick={() => void addSubject()}>
+            <Button disabled={!subject || teachers.isLoading || rooms.isLoading} onClick={() => void addSubject()}>
               Add
             </Button>
           </div>

@@ -78,6 +78,10 @@ opsRouter.post('/timetable-versions/:id/discard', requirePermission('timetable:d
   ok(res, await publish.discardVersion(contextOf(req), req.params.id as string));
 });
 
+opsRouter.post('/timetable-versions/:id/restore', requirePermission('timetable:draft:create'), validate({ params: idParams }), async (req, res) => {
+  ok(res, await publish.restoreVersion(contextOf(req), req.params.id as string));
+});
+
 opsRouter.post('/timetable-versions/:id/clone', requirePermission('timetable:draft:create'), validate({ params: idParams, body: cloneVersionSchema }), async (req, res) => {
   created(res, await publish.cloneVersion(contextOf(req), req.params.id as string, req.body));
 });

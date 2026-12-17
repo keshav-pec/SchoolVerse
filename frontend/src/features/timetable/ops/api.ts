@@ -22,8 +22,9 @@ import { TT, qs } from '../api';
 
 /** Reads and calls for publishing, one-day changes, views and reports (Module 6, Part 6). Every key starts with `timetable`, so a change refreshes them all. */
 
-export const useOverview = (locationId: string | undefined, academicSessionId?: string) =>
-  useQuery({ queryKey: [...TT, 'overview', locationId, academicSessionId], queryFn: () => api.get<TimetableOverviewDTO>(`/timetable/overview${qs({ locationId, academicSessionId })}`), enabled: !!locationId });
+/** `versionId`: the draft being worked on, so the numbers are about the same draft as the other screens. */
+export const useOverview = (locationId: string | undefined, academicSessionId?: string, versionId?: string) =>
+  useQuery({ queryKey: [...TT, 'overview', locationId, academicSessionId, versionId], queryFn: () => api.get<TimetableOverviewDTO>(`/timetable/overview${qs({ locationId, academicSessionId, versionId })}`), enabled: !!locationId });
 
 /** The whole-version check. It is a POST because it is a heavy read; nothing is written. */
 export const useValidation = (versionId: string | undefined, rev: number | undefined, enabled = true) =>
@@ -99,7 +100,9 @@ export const reportPath = (type: string, params: Record<string, string | undefin
 export const ops = {
   markReady: (versionId: string) => api.post<TimetableVersionDTO>(`/timetable-versions/${versionId}/mark-ready`, {}),
   publish: (versionId: string, body: { effectiveFrom?: string; acknowledgeWarnings: boolean }) => api.post<PublishResultDTO>(`/timetable-versions/${versionId}/publish`, body),
-  clone: (versionId: string) => api.post<TimetableVersionDTO>(`/timetable-versions/${versionId}/clone`, {}),
+  clone: (versionId: string, body: { versionName?: string } = {}) => api.post<TimetableVersionDTO>(`/timetable-versions/${versionId}/clone`, body),
+  rename: (versionId: string, versionName: string) => api.patch<TimetableVersionDTO>(`/timetable-versions/${versionId}`, { versionName }),
+  restore: (versionId: string) => api.post<TimetableVersionDTO>(`/timetable-versions/${versionId}/restore`, {}),
   discard: (versionId: string) => api.post<TimetableVersionDTO>(`/timetable-versions/${versionId}/discard`, {}),
   recordAbsence: (body: AbsenceInput & { reason?: string }) => api.post<AbsenceDTO>('/faculty-absence', body),
   cancelAbsence: (absenceId: string) => api.post<AbsenceDTO>(`/faculty-absence/${absenceId}/cancel`, {}),

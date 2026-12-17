@@ -66,7 +66,7 @@ export function RoomsTab({ planId, locationId, date }: { planId: string; locatio
           <TextField label="From" required type="date" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} />
           <TextField label="To (optional)" type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
         </div>
-        <p className="text-[13px] text-muted">The weekly timetable is not changed. Mark the room closed in Space Setup if it is closed for the whole day.</p>
+        <p className="text-[13px] text-muted">If the room is closed for the whole day, also mark it closed in Space Setup.</p>
       </Card>
       {result && (
         <Alert tone={result.failed.length === 0 ? 'success' : 'warning'} title={result.message}>

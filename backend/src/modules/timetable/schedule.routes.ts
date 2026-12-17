@@ -7,6 +7,7 @@ import {
   bulkSchema,
   checkSchema,
   copyPreviousSchema,
+  renameVersionSchema,
   createEntrySchema,
   createVersionSchema,
   deleteEntrySchema,
@@ -57,6 +58,10 @@ scheduleRouter.post('/timetable-plans/:id/versions', requirePermission('timetabl
 
 scheduleRouter.get('/timetable-plans/:id/versions', requirePermission('timetable:view'), validate({ params: idParams }), async (req, res) => {
   ok(res, await versions.listVersions(contextOf(req), req.params.id as string));
+});
+
+scheduleRouter.patch('/timetable-versions/:id', requirePermission('timetable:draft:create'), validate({ params: idParams, body: renameVersionSchema }), async (req, res) => {
+  ok(res, await versions.renameDraft(contextOf(req), req.params.id as string, req.body));
 });
 
 scheduleRouter.get('/timetable-versions/:id', requirePermission('timetable:view'), validate({ params: idParams }), async (req, res) => {

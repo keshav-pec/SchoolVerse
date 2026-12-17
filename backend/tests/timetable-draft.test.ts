@@ -35,6 +35,14 @@ describe('Smart Draft (TT-UX-08 to 11)', () => {
     expect(await AuditEvent.countDocuments({ tenantId: one.tenantId, action: 'generation_run.smart_draft' })).toBe(1);
     expect(await GenerationRun.countDocuments({ tenantId: one.tenantId })).toBe(1);
 
+    // Days are compact and even (a Monday with holes was the bug). Two teachers cannot start three classes at once, so one or two empty
+    // periods are unavoidable here. The clean demo school, where none are needed, must have none at all (QA TT-63).
+    for (const c of ['A', 'B', 'C'] as const) {
+      const cells = (await grid(one, 'section', one.sections[c])).cells;
+      const days = (['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'] as const).map((d) => cells.filter((x) => x.weekday === d).map((x) => Number(x.periodCode.slice(1))));
+      for (const day of days) expect(Math.max(0, ...day) - day.length, `8-${c}: ${JSON.stringify(days)}`).toBeLessThanOrEqual(2);
+      expect(Math.max(...days.map((d) => d.length)) - Math.min(...days.map((d) => d.length))).toBeLessThanOrEqual(1);
+    }
     ok(await smartDraft(two));
     expect(await weekOf(two)).toEqual(await weekOf(one));
     // A second run has nothing left to place and changes nothing.
@@ -185,7 +193,7 @@ describe("last year's timetable (TT-UX-05 to 07)", () => {
     await put('A', 'MATH', 'TUE', 4, { physicalSpaceId: t.rooms.spare });
     await put('A', 'MATH', 'SAT', 7);
     await put('B', 'SCI', 'THU', 2);
-    await TimetableVersion.updateOne({ tenantId: t.tenantId, _id: t.versionId }, { $set: { status: 'PUBLISHED', isOpen: false } });
+    await TimetableVersion.updateOne({ tenantId: t.tenantId, _id: t.versionId }, { $set: { status: 'PUBLISHED' } });
 
     const next = data(await t.agent.post(`${API}/academic-sessions/${t.sessionId}/clone`).send({ name: 'Academic Year 2027-28', code: '2027-28', startDate: '2027-04-01', endDate: '2028-03-31' }).expect(201)) as { academicSessionId: string };
     await forceStatus(t.tenantId, t.sessionId, 'CLOSED');
@@ -203,7 +211,7 @@ describe("last year's timetable (TT-UX-05 to 07)", () => {
     for (const c of ['B', 'C'] as const) expect((await assign(t.sci, c, t.offerings.SCI)).status).toBe(201);
     await SectionOffering.updateOne({ tenantId: t.tenantId, _id: sections.C }, { $set: { status: 'INACTIVE' } });
     await PhysicalSpace.updateOne({ tenantId: t.tenantId, _id: t.rooms.spare }, { $set: { operationalStatus: 'ARCHIVED' } });
-    return { t, plan, sections, newOf, newSci, copy: (mode: string) => t.send('post', `/timetable-plans/${plan.planId}/copy-previous-session`, { mode }) };
+    return { t, plan, sections, newOf, newSci, copy: (mode: string, versionId?: string) => t.send('post', `/timetable-plans/${plan.planId}/copy-previous-session`, { mode, versionId }) };
   }
 
   it('QA TT-UX-05: the copy says what is available and previews without saving anything', async () => {
@@ -225,8 +233,8 @@ describe("last year's timetable (TT-UX-05 to 07)", () => {
     const periods = ok<{ periods: { periodId: string; schedulable: boolean }[] }[]>(await t.send('get', `/timetable-plans/${plan.planId}/bell-schedules`))[0]!.periods.filter((p) => p.schedulable);
     saved(await t.put({ weekday: 'THU', periodId: periods[1]!.periodId, sectionOfferingIds: [sections.B], subjectOfferingId: newOf(t.offerings.SCI) }, t.agent, draft.versionId));
 
-    const done = ok<CopyPreviousResultDTO>(await copy('COMMIT'));
-    expect(done).toMatchObject({ mode: 'COMMIT', total: 7, copied: 2, needLook: 5, needsFilled: 1, alreadyCopied: false });
+    const done = ok<CopyPreviousResultDTO>(await copy('COMMIT', draft.versionId));
+    expect(done).toMatchObject({ mode: 'COMMIT', total: 7, copied: 2, needLook: 5, needsFilled: 1, alreadyCopied: false, versionId: draft.versionId });
     expect(done.summary).toMatch(/^29% carried over\. 2 lessons copied\. 5 need a look\./);
     const lessons = await TimetableEntry.find({ tenantId: t.tenantId, versionId: draft.versionId, source: 'PREVIOUS_SESSION_COPY' }).lean();
     expect(lessons).toHaveLength(2);
@@ -241,8 +249,8 @@ describe("last year's timetable (TT-UX-05 to 07)", () => {
     expect(changed).toMatchObject({ label: '8-A Science, Monday Period 2', suggestion: `Use ${newSci.legalFirstName} ${newSci.legalLastName}`, hasSuggestion: true });
     expect(items.find((i) => i.reason === 'SECTION_NOT_FOUND')!.hasSuggestion).toBe(false);
 
-    const again = ok<CopyPreviousResultDTO>(await copy('COMMIT'));
-    expect(again).toMatchObject({ alreadyCopied: true, copied: 2 });
+    const again = ok<CopyPreviousResultDTO>(await copy('COMMIT', draft.versionId));
+    expect(again).toMatchObject({ alreadyCopied: true, copied: 2, versionId: draft.versionId });
     expect(await TimetableEntry.countDocuments({ tenantId: t.tenantId, versionId: draft.versionId })).toBe(3);
 
     // The group buttons: the clash fails with its reason and stays open; the rest are done once, and again is safe.
@@ -260,6 +268,13 @@ describe("last year's timetable (TT-UX-05 to 07)", () => {
     expect(ok<RunItemDTO>(await t.send('post', `/timetable-run-items/${room.itemId}/dismiss`)).status).toBe('DISMISSED');
     const attention = ok<ScheduleAttentionDTO>(await t.send('get', `/timetable-versions/${draft.versionId}/attention`));
     expect(attention.groups.find((g) => g.group === 'LAST_YEAR')!.rows.map((r) => r.fix)).toEqual(['ACCEPT_MAPPING', 'ACCEPT_MAPPING', 'ACCEPT_MAPPING']);
+
+    // Without a draft to fill, the copy gets a new draft of its own and leaves the other one alone.
+    const before = await TimetableEntry.countDocuments({ tenantId: t.tenantId, versionId: draft.versionId });
+    const own = ok<CopyPreviousResultDTO>(await copy('COMMIT'));
+    expect(own).toMatchObject({ alreadyCopied: false, copied: 3 });
+    expect(own.versionId).not.toBe(draft.versionId);
+    expect(await TimetableEntry.countDocuments({ tenantId: t.tenantId, versionId: draft.versionId })).toBe(before);
   });
 });
 
@@ -326,13 +341,13 @@ describe('isolation and permissions (TT-49)', () => {
     expect((await t.send('get', `/timetable-versions/${t.versionId}/grid?view=section&id=${t.sections.A}`, {}, staff.agent)).status).toBe(404);
   });
 
-  it('QA TT-49: the first draft of a plan is made once, deleting a draft session takes its lessons with it, and a closed session is read-only', async () => {
+  it('QA TT-49: a plan may have several drafts, deleting a draft session takes its lessons with it, and a closed session is read-only', async () => {
     const t = await scheduleSchool({ draft: false });
     const made = ok<{ versionId: string; status: string; rev: number; versionNumber: number }>(await t.send('post', `/timetable-plans/${t.planId}/versions`, { versionName: 'Term 1' }), 201);
     expect(made).toMatchObject({ status: 'DRAFT', rev: 0, versionNumber: 1 });
-    expect(expectError(await t.send('post', `/timetable-plans/${t.planId}/versions`, {}), 409, 'DRAFT_EXISTS').details.versionId).toBe(made.versionId);
+    expect(ok(await t.send('post', `/timetable-plans/${t.planId}/versions`, {}), 201)).toMatchObject({ status: 'DRAFT', versionNumber: 2, versionName: 'Draft 2' });
     saved(await t.put(t.lesson('A', 'MATH', 'MON', 1), t.agent, made.versionId));
-    expect(ok<{ entryCount: number }[]>(await t.send('get', `/timetable-plans/${t.planId}/versions`))[0]!.entryCount).toBe(1);
+    expect(ok<{ entryCount: number }[]>(await t.send('get', `/timetable-plans/${t.planId}/versions`)).map((v) => v.entryCount)).toEqual([0, 1]);
     // A lesson uses its period: it cannot be deleted, and removing Saturday with lessons on it names them.
     expect(expectError(await t.tt.del(`/bell-schedule-periods/${t.p[1]}`), 409, 'BELL_IN_USE').message).toMatch(/1 lesson uses this period/);
     saved(await t.put(t.lesson('A', 'SCI', 'SAT', 2), t.agent, made.versionId));

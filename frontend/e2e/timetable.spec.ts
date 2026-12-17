@@ -6,7 +6,8 @@ async function openClass8(page: Page) {
   await page.goto('/timetable/schedule');
   await financeBar(page);
   await chooseOption(page.getByRole('combobox', { name: 'Class' }), /^Class 8/);
-  await expect(page.getByTestId('context-line')).toContainText('Class 8');
+  await expect(page.getByRole('combobox', { name: 'Class' })).toHaveText(/Class 8/);
+  await expect(page.getByTestId('coverage-line')).toBeVisible();
 }
 
 test.describe('timetable setup', () => {
@@ -130,7 +131,7 @@ test.describe('timetable setup', () => {
 
   // ───────────────────────────────────────────────────────────── the Scheduling workspace (Module 6, Part 4)
 
-  test('admin starts from Smart Draft, sees the result card, and Needs Attention opens', async ({ page }) => {
+  test('admin starts from Smart Draft, sees the result card, and Needs Attention agrees with it', async ({ page }) => {
     await login(page, 'admin@greenfield.demo');
     // The people spec (which runs first) gives Asha Verma Maths in VIII-A and VIII-B next to Priya. Smart Draft never guesses between
     // two teachers, so the second one is taken off again here and Priya teaches Maths in every section, as in the demo.
@@ -141,12 +142,18 @@ test.describe('timetable setup', () => {
     }
     await page.goto('/timetable/schedule');
     await financeBar(page);
-    await page.getByRole('button', { name: 'Prepare Smart Draft' }).click();
+    await expect(page.getByRole('radio', { name: /Smart Draft/ })).toBeChecked();
+    await page.getByRole('button', { name: 'Create Version' }).click();
     await expect(page.getByTestId('run-summary')).toContainText(/\d+ of \d+ placed · \d+ left · 0 clashes/);
     await expect(page.getByRole('table', { name: 'Weekly timetable' })).toBeVisible();
-    await page.getByRole('link', { name: 'Review Exceptions' }).click();
-    await expect(page).toHaveURL(/\/timetable\/attention/);
-    await expect(page.getByTestId('attention-progress')).toContainText(/\d+ \/ \d+ placed/);
+    // The card and the Needs Attention page agree: either there is something to review, or both say there is not. (Which one depends on
+    // whether the spaces spec, which gives Class 8 its Home Classrooms, ran before this.)
+    const review = page.getByRole('link', { name: 'Review Exceptions' });
+    const allDone = page.getByText(/Nothing is left to fix/);
+    await expect(review.or(allDone)).toBeVisible();
+    const something = (await review.count()) > 0;
+    await page.goto('/timetable/attention');
+    await expect(page.getByTestId('attention-progress')).toContainText(something ? /[1-9]\d* need attention/ : /· 0 need attention/);
   });
 
   test('admin removes a lesson and puts it back with one click from the Smart Rail', async ({ page }) => {
@@ -257,7 +264,7 @@ test.describe('timetable setup', () => {
     await page.reload();
     await expect(page.getByTestId('validation-summary')).toContainText('0 clashes');
     await page.screenshot({ path: 'e2e/screenshots/timetable-desktop-review-and-publish.png', fullPage: true });
-    const tick = page.getByLabel(/I know \d+ periods are not placed/);
+    const tick = page.getByLabel(/^I know .* and I want to publish/);
     if (await tick.count()) await tick.check();
     await page.getByRole('button', { name: 'Publish' }).click();
     await expectToast(page, /published/i);
@@ -293,7 +300,7 @@ test.describe('timetable setup', () => {
     const later = plusDays(14);
     await page.getByLabel('Starts on').fill(later);
     await expect(page.getByTestId('starts-note')).toContainText('The current timetable runs until');
-    const tick = page.getByLabel(/I know \d+ periods are not placed/);
+    const tick = page.getByLabel(/^I know .* and I want to publish/);
     if (await tick.count()) await tick.check();
     await page.getByRole('button', { name: 'Publish' }).click();
     await expectToast(page, /starts on/i);
@@ -330,7 +337,7 @@ test.describe('timetable setup', () => {
     await expect(page.getByTestId('suggestion').first()).toBeVisible();
     await page.getByRole('button', { name: /Apply Suggestions/ }).click();
     await expect(page.getByText(/\d+ of \d+ saved|\d+ changes? saved/).first()).toBeVisible();
-    await page.getByRole('tab', { name: "Today's Exceptions" }).click();
+    await page.getByRole('tab', { name: 'Exceptions' }).click();
     await expect(page.getByLabel('Changes for the day')).toContainText(/Substitute/);
     expect(await weekly()).toBe(before);
     await page.screenshot({ path: 'e2e/screenshots/timetable-desktop-daily-operations.png', fullPage: true });
@@ -426,11 +433,100 @@ test.describe('timetable setup', () => {
     await second.context().close();
   });
 
+  test('admin starts a version from scratch with its own school days, periods and Subject Needs, saves it, starts another, comes back, and publishes it', async ({ page }) => {
+    await login(page, 'admin@greenfield.demo');
+    const { get, plan, running } = await ids(page);
+    const inUse = async () => JSON.stringify(await get(`/timetable-plans/${plan.planId}`)) + JSON.stringify(await get(`/timetable-plans/${plan.planId}/bell-schedules`));
+    const before = await inUse();
+
+    await page.goto('/timetable/versions');
+    await financeBar(page);
+    await page.getByRole('link', { name: 'Create New Version' }).click();
+    await expect(page.getByRole('radio', { name: /Start from scratch/ })).toBeChecked();
+    await page.getByLabel('Version name').fill('Five-day week');
+    await page.getByRole('button', { name: 'Create Version' }).click();
+
+    // Nothing is filled in. The steps say what comes next.
+    await expect(page).toHaveURL(/\/timetable\/setup\?version=/);
+    await expect(page.getByText('This setup is only for this draft.')).toBeVisible();
+    for (const day of ['Mon', 'Sat']) await expect(page.getByRole('button', { name: day, exact: true })).toHaveAttribute('aria-pressed', 'false');
+    for (const day of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']) await page.getByRole('button', { name: day, exact: true }).click();
+    await page.getByRole('button', { name: 'Save School Days' }).click();
+    await expectToast(page, /school days saved/i);
+    await page.getByRole('button', { name: 'Create New Daily Setup' }).click();
+    await chooseOption(page.getByRole('combobox', { name: /^class category/i }), 'Regular');
+    await expect(page.getByTestId('preview-summary')).toContainText(/\d+ lesson periods a day/);
+    await page.getByRole('button', { name: 'Create Daily Setup' }).click();
+    await expectToast(page, /daily setup “regular” created/i);
+    await page.getByLabel('Setup steps').getByRole('link', { name: /Set Subject Needs/ }).click();
+    await chooseOption(page.getByRole('combobox', { name: 'Class' }), /^Class 8/);
+    const maths = page.getByRole('listitem').filter({ hasText: /^Mathematics/ }).getByLabel(/periods a week/i);
+    await expect(maths).toHaveValue('0');
+    await maths.fill('4');
+    await page.getByRole('button', { name: 'Save Needs' }).click();
+    await expectToast(page, /subject needs saved/i);
+
+    // Fill it: one lesson by hand, a clash with a better option, then Smart Draft for the rest.
+    await page.getByLabel('Setup steps').getByRole('link', { name: /Go To Schedule/ }).click();
+    await expect(page.getByLabel('Empty timetable')).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Saturday' })).toHaveCount(0);
+    const addMaths = async () => {
+      await page.getByRole('button', { name: 'Add a lesson on Monday, Period 1' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Add a lesson' });
+      await dialog.getByRole('button', { name: /^Mathematics/ }).click();
+      await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+    };
+    await addMaths();
+    await expectToast(page, /added .*mathematics on monday, period 1/i);
+    await chooseOption(page.getByRole('combobox', { name: 'Section' }), '8-B');
+    await expect(page.getByTestId('coverage-line')).toContainText('Placed 0');
+    await addMaths();
+    await page.getByRole('dialog', { name: 'Why Not Here?' }).getByRole('button', { name: /Period \d/ }).first().click();
+    await expectToast(page, /added 8-B mathematics/i);
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Run Smart Draft' }).click();
+    await page.getByRole('dialog', { name: 'Run Smart Draft' }).getByRole('button', { name: 'Fill Gaps', exact: true }).click();
+    await expect(page.getByTestId('run-summary')).toContainText('0 left');
+
+    // Save it, start a second draft, and come back to the first.
+    await page.getByRole('button', { name: 'Save Draft' }).click();
+    await page.getByRole('dialog', { name: 'Save draft' }).getByRole('button', { name: 'Save And Close' }).click();
+    await expect(page).toHaveURL(/\/timetable\/versions$/);
+    await page.getByRole('link', { name: 'Create New Version' }).click();
+    await page.getByRole('radio', { name: /Empty week/ }).check();
+    await page.getByLabel('Version name').fill('Second idea');
+    await page.getByRole('button', { name: 'Create Version' }).click();
+    await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText(/Second idea/);
+    await expect(page.getByRole('columnheader', { name: 'Saturday' })).toBeVisible();
+    await page.goto('/timetable/versions');
+    await page.getByLabel('Five-day week', { exact: true }).getByRole('link', { name: 'Open Draft' }).click();
+    await expect(page.getByTestId('coverage-line')).toContainText('Left 0');
+    await page.goto('/timetable');
+    await page.goto('/timetable/schedule');
+    await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText(/Five-day week/);
+
+    // Nothing in the timetable the school follows has changed.
+    expect(await inUse()).toBe(before);
+    expect((await get<{ planId: string; versionId: string }[]>(`/timetable-plans/${plan.planId}/versions`)).find((v) => v.versionId === running!.versionId)!.planId).toBe(plan.planId);
+
+    // Publish on the first day it may start (a later version is already published).
+    await page.getByRole('link', { name: /Review And Publish/ }).click();
+    await expect(page.getByTestId('validation-summary')).toContainText('0 clashes');
+    await expect(page.getByTestId('starts-note')).toContainText(/It replaces/);
+    const tick = page.getByLabel(/^I know .* and I want to publish/);
+    if (await tick.count()) await tick.check();
+    await page.getByRole('button', { name: 'Publish' }).click();
+    await expectToast(page, /published/i);
+    await expect(page).toHaveURL(/\/timetable\/versions$/);
+    await expect(page.getByLabel('Five-day week', { exact: true })).toContainText('Upcoming');
+    await expect(page.getByRole('region', { name: 'Drafts' })).toContainText('Second idea');
+  });
+
   test('screenshots of the new screens at 1280px and 390px, with the demo data only', async ({ page }) => {
     await login(page, 'admin@greenfield.demo');
     for (const [label, size] of [['desktop', { width: 1280, height: 860 }], ['mobile', { width: 390, height: 844 }]] as const) {
       await page.setViewportSize(size);
-      for (const [name, path] of [['schedule-published', '/timetable/schedule'], ['versions', '/timetable/versions'], ['daily-operations', '/timetable/daily'], ['views', '/timetable/views'], ['reports', '/timetable/reports']] as const) {
+      for (const [name, path] of [['schedule-published', '/timetable/schedule'], ['versions', '/timetable/versions'], ['new-version', '/timetable/versions/new'], ['overview', '/timetable'], ['daily-operations', '/timetable/daily'], ['views', '/timetable/views'], ['reports', '/timetable/reports']] as const) {
         await page.goto(path);
         await financeBar(page);
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -443,10 +539,11 @@ test.describe('timetable setup', () => {
   test('a live plan keeps the year from closing until it is archived', async ({ page }) => {
     await login(page, 'admin@greenfield.demo');
     const plans = (await (await page.request.get('/api/v1/timetable-plans')).json()).data as { planId: string; academicSessionId: string }[];
-    expect(plans).toHaveLength(1);
+    // The first setup, and the one the version from scratch made for itself.
+    expect(plans).toHaveLength(2);
     const close = await page.request.post(`/api/v1/academic-sessions/${plans[0]!.academicSessionId}/close`);
     expect(close.status()).toBe(409);
     expect((await close.json()).error.code).toBe('ACADEMIC_HAS_DEPENDENCIES');
-    expect((await page.request.post(`/api/v1/timetable-plans/${plans[0]!.planId}/status`, { data: { to: 'ARCHIVED' } })).status()).toBe(200);
+    for (const p of plans) expect((await page.request.post(`/api/v1/timetable-plans/${p.planId}/status`, { data: { to: 'ARCHIVED' } })).status()).toBe(200);
   });
 });

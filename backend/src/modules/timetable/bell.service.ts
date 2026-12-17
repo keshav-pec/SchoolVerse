@@ -28,6 +28,7 @@ import { loadPlanFacts, requirePlanClass, requirePlanSection, sectionLabelOf } f
 import { readablePlan, writablePlan } from './guards';
 import { BellAssignment, BellPeriod, BellSchedule, TimetablePlan, type BellAssignmentDoc, type BellPeriodDoc, type BellScheduleDoc, type TimetablePlanDoc } from './models';
 import { sortDays } from './plan.service';
+import { effectiveBySection } from './requirement.service';
 import { findPeriodUsage } from './usage';
 
 /** TT-03 to TT-05 — Daily Periods (the bell): templates, periods, the generator, who uses which, and the resolution table. */
@@ -446,6 +447,7 @@ export async function clearBellAssignments(ctx: ServiceContext, planId: string, 
 export async function bellResolution(ctx: ServiceContext, planId: string): Promise<BellResolutionDTO> {
   const plan = await readablePlan(ctx, planId);
   const [facts, bell] = await Promise.all([loadPlanFacts(ctx, plan), loadBellContext(ctx, plan)]);
+  const needs = await effectiveBySection(ctx, plan, facts);
   const days = sortDays(plan.operatingDays);
   const rows = facts.sections.map((section) => {
     const byDay: BellResolutionDTO['rows'][number]['byDay'] = {};
@@ -457,7 +459,7 @@ export async function bellResolution(ctx: ServiceContext, planId: string): Promi
         missingDays.push(day);
       } else byDay[day] = { bellScheduleId: choice.templateId, bellScheduleName: bell.templates.get(choice.templateId)?.name ?? null, source: choice.source };
     }
-    return { sectionOfferingId: section._id, classOfferingId: section.classOfferingId, label: sectionLabelOf(facts, section._id), className: facts.classOf.get(section.classOfferingId)?.displayName ?? '', byDay, missingDays };
+    return { sectionOfferingId: section._id, classOfferingId: section.classOfferingId, label: sectionLabelOf(facts, section._id), className: facts.classOf.get(section.classOfferingId)?.displayName ?? '', byDay, missingDays, periodsNeeded: [...(needs.get(section._id)?.values() ?? [])].reduce((n, v) => n + v.periodsPerWeek, 0) };
   });
   return { planId, operatingDays: days, rows, missing: rows.filter((r) => r.missingDays.length > 0).map((r) => ({ sectionOfferingId: r.sectionOfferingId, label: r.label, days: r.missingDays })) };
 }

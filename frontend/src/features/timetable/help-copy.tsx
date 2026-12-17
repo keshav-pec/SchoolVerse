@@ -4,8 +4,8 @@ import type { ReactNode } from 'react';
 
 export const OVERVIEW_INTRO = (
   <>
-    <p>Set up the school week once. SchoolVerse already knows your classes, subjects, teachers and rooms, so it can build most of the timetable for you later.</p>
-    <p>This page shows what is still missing. Fix each item with its button, one by one.</p>
+    <p>Set up the school week once. SchoolVerse already knows your classes, subjects, teachers and rooms, so it can build most of the timetable for you.</p>
+    <p>After that, this page shows where the timetable stands and what is still missing.</p>
   </>
 );
 
@@ -54,10 +54,20 @@ export const GROUPS_INTRO = (
 
 export const START_INTRO = (
   <>
-    <p>Nobody builds the whole timetable by hand. Pick one way to fill it, then fix only what is left.</p>
-    <p>You can always change a lesson afterwards. Every change is checked for clashes before it is saved.</p>
+    <p>A version is one full weekly timetable. Make a new one, fill it, then publish it. Until then the school keeps following the current timetable.</p>
+    <p>Every lesson is checked for clashes before it is saved, so two classes never get the same teacher or room.</p>
   </>
 );
+
+/** One line under each way to start a version. */
+export const START_WAYS = {
+  fresh: 'A blank page. You choose the school days, the daily periods and the Subject Needs, then fill the week. Nothing is copied.',
+  sameSetup: 'Keep the school days, periods and Subject Needs you use now. Only the lessons start empty.',
+  empty: 'An empty week. You add the lessons, and we show the best free period for each one.',
+  smart: 'Keep the setup you use now, and we fill the week for you with no clashes. You can change anything after.',
+  copy: 'Start with the same lessons as an earlier version, then change only what is different.',
+  lastYear: 'We carry over what still fits. Anything that changed is listed for you to decide.',
+} as const;
 
 export const ATTENTION_INTRO = (
   <>
@@ -67,12 +77,12 @@ export const ATTENTION_INTRO = (
 );
 
 export const TIPS: Record<string, ReactNode> = {
+  published: <p>A published timetable never changes. Create Revision makes a copy you can edit. Create New Version starts again, from scratch or with Smart Draft. The school keeps following this one until you publish the new one.</p>,
   fixedPeriod: <p>A fixed period is locked in place, like Assembly. Smart Draft never moves it, and you must unlock it before you move or clear it.</p>,
   swap: <p>Swap puts two lessons in each other’s place. Both are checked together, so a swap only works if both sides fit.</p>,
   fillGaps: <p>Fill Gaps Only keeps every lesson that is already there and only adds what is missing. This is the safe choice.</p>,
   startFresh: <p>Start Fresh removes every lesson that is not fixed, then builds the timetable again. Lessons you placed by hand are removed too.</p>,
   leftToPlace: <p>Subjects that still have periods to place this week. Each shows the best slot we found. Press Place to use it.</p>,
-  startEmpty: <p>An empty timetable is rarely needed. Smart Draft or last year’s timetable fill most of it, and you only fix the rest.</p>,
   dailyPeriods: <p>Daily Periods are the bell of the school: each period with its start and end time, and the breaks between them. A lesson is placed in a period.</p>,
   specialRoom: <p>Choose this only if the subject cannot be taught in the section’s own classroom. Example: Computer Science needs a computer lab. Normal subjects use the Home Classroom, so leave this empty.</p>,
   doublePeriods: <p>Two periods in a row for one subject, like a practical or a long lesson. “Prefer” means we try. “Must” means the timetable needs it.</p>,
@@ -98,15 +108,14 @@ export const DAILY_INTRO = (
 
 export const VERSIONS_INTRO = (
   <>
-    <p>Every timetable you publish is kept here. The published one is what the school follows and it never changes.</p>
-    <p>To change it, press Create Revision. That makes a copy to work on. Nothing changes for anyone until you publish the copy.</p>
+    <p>Make as many drafts as you like. Each one is saved as you work, so you can leave it, open another, and come back.</p>
+    <p>The published version is what the school follows. It never changes: press Create Revision to work on a copy. The school sees a draft only after you publish it.</p>
   </>
 );
 
 export const PUBLISH_INTRO = (
   <>
-    <p>Check the timetable before the school follows it. Clashes must be fixed. Warnings and periods not placed can stay if you tick the box.</p>
-    <p>Choose the day it starts. A later day leaves the current timetable running until then.</p>
+    <p>Check the timetable, choose the day it starts, then press Publish. Clashes must be fixed first. Warnings and periods not placed can stay if you tick the box.</p>
   </>
 );
 
@@ -120,10 +129,7 @@ export const REPORTS_INTRO = (
 export const MY_TIMETABLE_INTRO = 'Today first, then the week. If a lesson is covered by someone else, or moved, it says so.';
 
 export const DAILY_TIPS = {
-  revision: 'A revision is a copy of the published timetable that you can change. The published one keeps running until you publish the copy.',
-  superseded: 'Superseded means a newer timetable took over. It is kept as history.',
   startsOn: 'The day the timetable starts. Today is the usual choice. A later day lets the school keep the current timetable until then.',
   swap: 'Two periods of the same section trade places for one day only. Both teachers and rooms are checked.',
   substitute: 'Another teacher takes the lesson for one day. People who are away, busy or not available are never suggested.',
-  unchanged: 'The weekly timetable is not changed. This is for the chosen day only.',
 } as const;

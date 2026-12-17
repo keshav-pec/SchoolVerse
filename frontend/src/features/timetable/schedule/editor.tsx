@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Lock, TriangleAlert } from 'lucide-react';
@@ -30,6 +31,8 @@ interface Saved {
   changeSetId: string | null;
   label?: string;
   message?: string;
+  /** Bulk changes only: what was skipped, and why. */
+  failed?: unknown[];
 }
 
 export interface ClashInfo {
@@ -110,11 +113,13 @@ export function EditorProvider({ versionId, children }: { versionId: string; chi
           clearTimeout(timer.current);
           timer.current = setTimeout(() => setStatus('idle'), 3000);
           const text = result.label ?? result.message ?? label;
+          // A bulk change may skip lessons that clash. That is not a plain success, so it does not look like one.
+          const say = (result.failed?.length ?? 0) > 0 ? toast.warning : toast.success;
           if (result.changeSetId) {
             const id = result.changeSetId;
             setUndo((s) => [...s, { changeSetId: id, label: text }].slice(-20));
-            if (!opts.quiet) toast.success(text, { action: { label: 'Undo', onClick: () => void undoById(id) } });
-          } else if (!opts.quiet) toast.success(text);
+            if (!opts.quiet) say(text, { action: { label: 'Undo', onClick: () => void undoById(id) } });
+          } else if (!opts.quiet) say(text);
           await refresh();
           return result;
         } catch (err) {
@@ -222,7 +227,7 @@ function WhyNotHere({ info, onClose }: { info: ClashInfo | null; onClose: () => 
       open={info !== null}
       onOpenChange={(open) => !open && onClose()}
       title="Why Not Here?"
-      description={info?.message}
+      description={info && !(info.blockers.length === 1 && info.blockers[0]!.message === info.message) ? info.message : undefined}
       footer={
         <Button variant="outline" onClick={onClose}>
           Close
@@ -241,6 +246,11 @@ function WhyNotHere({ info, onClose }: { info: ClashInfo | null; onClose: () => 
               </li>
             ))}
           </ul>
+          {info.blockers.some((b) => /Assign Classes/.test(b.message)) && (
+            <Link to="/people" className="inline-block text-sm font-semibold text-brand hover:underline">
+              Go To Assign Classes
+            </Link>
+          )}
           {info.alternatives.length > 0 && (
             <div>
               <p className="mb-2 text-sm font-semibold">Better options</p>

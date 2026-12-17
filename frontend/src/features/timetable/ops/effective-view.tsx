@@ -91,11 +91,12 @@ export function FreeSlots({ day }: { day: EffectiveDayDTO }) {
   );
 }
 
-export function DaySection({ day, perspective, showFree, heading = 'full' }: { day: EffectiveDayDTO; perspective: Perspective; showFree?: boolean; heading?: 'full' | 'short' }) {
+export function DaySection({ day, perspective, showFree, heading = 'full', note }: { day: EffectiveDayDTO; perspective: Perspective; showFree?: boolean; heading?: 'full' | 'short'; note?: string }) {
   const label = heading === 'full' ? `${WEEKDAY_LABELS[day.weekday]}, ${formatDateOnly(day.date)}` : WEEKDAY_LABELS[day.weekday];
   return (
     <section aria-label={label} className="space-y-2">
       <h3 className="text-sm font-extrabold tracking-wide text-ink uppercase">{label}</h3>
+      {note && <p className="text-[13px] text-muted">{note}</p>}
       {!day.isSchoolDay && <p className="rounded-xl border border-dashed border-line p-3 text-sm text-muted">Not a school day.</p>}
       {day.isSchoolDay && !day.versionId && <p className="rounded-xl border border-dashed border-line p-3 text-sm text-muted">No published timetable on this day.</p>}
       {day.isSchoolDay && day.versionId && day.items.length === 0 && <p className="rounded-xl border border-dashed border-line p-3 text-sm text-muted">Nothing is planned.</p>}
@@ -111,13 +112,24 @@ export function DaySection({ day, perspective, showFree, heading = 'full' }: { d
   );
 }
 
-/** Several days: a stack on a phone, columns on a wide screen. */
-export function WeekView({ schedule, perspective, showFree }: { schedule: EffectiveScheduleDTO; perspective: Perspective; showFree?: boolean }) {
-  const days = schedule.days;
+/** True when a school day of this week has no timetable, because the first one starts later in the week (or after it). */
+export const startsAfter = (schedule: EffectiveScheduleDTO | undefined) => !!schedule && schedule.days.length > 1 && schedule.days.some((d) => d.isSchoolDay && !d.versionId);
+
+/**
+ * Several days: a stack on a phone, columns on a wide screen. A timetable that starts on a Thursday has nothing for that week's Monday to
+ * Wednesday. With `next` (the week after) those days show their first real lessons instead, under their own date, so no day looks lost.
+ */
+export function WeekView({ schedule, next, perspective, showFree }: { schedule: EffectiveScheduleDTO; next?: EffectiveScheduleDTO; perspective: Perspective; showFree?: boolean }) {
+  const first = [...schedule.days, ...(next?.days ?? [])].find((d) => d.versionId)?.date;
+  const days: (EffectiveDayDTO & { note?: string })[] = schedule.days.map((d) => {
+    if (!d.isSchoolDay || d.versionId || (first && d.date > first)) return d;
+    const later = next?.days.find((n) => n.weekday === d.weekday && n.versionId);
+    return later ? { ...later, note: `Next week. The timetable starts on ${formatDateOnly(first)}.` } : d;
+  });
   return (
     <div className={cn('grid gap-4', days.length > 1 && 'md:grid-cols-2 xl:grid-cols-3')}>
       {days.map((d) => (
-        <DaySection key={d.date} day={d} perspective={perspective} showFree={showFree} heading={days.length > 1 ? 'full' : 'full'} />
+        <DaySection key={d.date} day={d} perspective={perspective} showFree={showFree} note={d.note} />
       ))}
     </div>
   );

@@ -11,8 +11,8 @@ import { emitTimetableEvent, recordTimetableAudit } from '../audit';
 import { namerOf, plural } from '../engine/messages';
 import { weekdayOf } from '../engine/effective';
 import { loadLite } from '../engine/lite';
-import { readablePlan, writablePlan } from '../guards';
-import { Override, OverrideFaculty, TimetableEntry, TimetablePlan, TimetableVersion, type OverrideDoc, type OverrideFacultyDoc, type TimetablePlanDoc, type TimetableVersionDoc } from '../models';
+import { lockPlan, readablePlan, writablePlan } from '../guards';
+import { Override, OverrideFaculty, TimetableEntry, TimetableVersion, type OverrideDoc, type OverrideFacultyDoc, type TimetablePlanDoc, type TimetableVersionDoc } from '../models';
 import { afterStep, applyToDay, checkDay, loadDay, OVERRIDE_EVENT, propose, type DayState, type OverrideSpec, type Proposal } from './day';
 import { issueDTO } from './mappers';
 import { withOverride, validateRefs } from './ops';
@@ -42,9 +42,6 @@ export async function runningVersion(ctx: ServiceContext, planId: string, date: 
   if (!version) throw new AppError('NO_PUBLISHED_TIMETABLE', `There is no published timetable on ${date}. Publish one first.`, { date });
   return version;
 }
-
-/** Serialises everyone who changes one day of this plan. */
-const lockPlan = (ctx: ServiceContext, planId: string, db: ClientSession) => TimetablePlan.updateOne({ _id: planId, tenantId: ctx.tenantId }, { $set: { updatedBy: ctx.userId } }, { session: db });
 
 // ───────────────────────────────────────────────────────────── writing
 

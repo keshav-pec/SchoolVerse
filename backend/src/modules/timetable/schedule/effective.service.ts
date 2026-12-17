@@ -11,6 +11,7 @@ import { loadLite, type LiteBook } from '../engine/lite';
 import { namerOf } from '../engine/messages';
 import { loadGroupFacts } from '../group.service';
 import { readablePlan } from '../guards';
+import { plansInUse, setupOn } from '../setup';
 import { AvailabilityException, TeachingGroup, TimetablePlan, TimetableVersion, type AvailabilityExceptionDoc, type TimetablePlanDoc, type TimetableVersionDoc } from '../models';
 import { loadOverrides } from './day';
 
@@ -145,8 +146,8 @@ interface Resolved {
   matches: (e: EffectiveRec, date: string, book: LiteBook) => boolean;
 }
 
-const plansOverlapping = (ctx: ServiceContext, from: string, to: string, where: Record<string, unknown>) =>
-  TimetablePlan.find({ tenantId: ctx.tenantId, status: { $ne: 'ARCHIVED' }, effectiveFrom: { $lte: to }, effectiveTo: { $gte: from }, ...where }).lean<TimetablePlanDoc[]>();
+const plansOverlapping = async (ctx: ServiceContext, from: string, to: string, where: Record<string, unknown>) =>
+  plansInUse(ctx, await TimetablePlan.find({ tenantId: ctx.tenantId, status: { $ne: 'ARCHIVED' }, effectiveFrom: { $lte: to }, effectiveTo: { $gte: from }, ...where }).lean<TimetablePlanDoc[]>());
 
 async function resolveTarget(ctx: ServiceContext, q: EffectiveQuery, from: string, to: string, options: { employeeId?: string }): Promise<Resolved> {
   if (q.sectionId) {
@@ -252,8 +253,12 @@ export async function readEffective(ctx: ServiceContext, q: EffectiveQuery, opti
     if (!label) label = target.kind === 'section' ? n.section(target.id) : target.kind === 'employee' ? (range.book.teacherNames.get(target.id) ?? n.teacher(target.id)) : target.kind === 'group' ? n.group(target.id) : label;
     for (const day of range.days) {
       const out = merged.get(day.date)!;
-      if (!day.version) continue;
-      out.isSchoolDay = out.isSchoolDay || day.isSchoolDay;
+      // The timetable that runs on the day says whether it is a school day. Only when none runs do the setups themselves decide.
+      if (!day.version) {
+        if (!out.versionId) out.isSchoolDay = out.isSchoolDay || day.isSchoolDay;
+        continue;
+      }
+      out.isSchoolDay = out.versionId ? out.isSchoolDay || day.isSchoolDay : day.isSchoolDay;
       out.versionId = out.versionId ?? day.version._id;
       out.versionName = out.versionName ?? day.version.versionName;
       const items = day.eff.filter((e) => target.matches(e, day.date, range.book)).map((e) => itemOf(range.book, day.date, day.version!, e, range.absences, options.hideRooms));
@@ -317,8 +322,9 @@ export const timetableService = {
    * change. A lesson that was cancelled or joined another one is `held: false`. Attendance builds its period registers from this.
    */
   async getDayLessons(ctx: ServiceContext, where: { locationId: string; academicSessionId: string; date: string }): Promise<DayLessons> {
-    const plans = await TimetablePlan.find({ tenantId: ctx.tenantId, locationId: where.locationId, academicSessionId: where.academicSessionId, status: { $ne: 'ARCHIVED' }, effectiveFrom: { $lte: where.date }, effectiveTo: { $gte: where.date } }).lean<TimetablePlanDoc[]>();
-    const out: DayLessons = { planId: plans[0]?._id ?? null, operatingDays: plans[0]?.operatingDays ?? null, published: false, isSchoolDay: false, lessons: [] };
+    const plans = await plansOverlapping(ctx, where.date, where.date, { locationId: where.locationId, academicSessionId: where.academicSessionId });
+    const main = plans.length > 1 ? await setupOn(ctx, where, where.date) : (plans[0] ?? null);
+    const out: DayLessons = { planId: main?._id ?? null, operatingDays: main?.operatingDays ?? null, published: false, isSchoolDay: false, lessons: [] };
     for (const plan of plans) {
       const range = await readRange(ctx, plan, where.date, where.date);
       const day = range.days[0]!;
@@ -352,7 +358,7 @@ export const timetableService = {
 
   /** The school days of the campus's timetable plan for a session, or null when there is no plan. */
   async getSchoolDays(ctx: ServiceContext, locationId: string, academicSessionId: string): Promise<TimetablePlanDoc['operatingDays'] | null> {
-    const plan = await TimetablePlan.findOne({ tenantId: ctx.tenantId, locationId, academicSessionId, status: { $ne: 'ARCHIVED' } }).select('operatingDays').lean<Pick<TimetablePlanDoc, 'operatingDays'>>();
+    const plan = await setupOn(ctx, { locationId, academicSessionId }, await todayFor(ctx));
     return plan?.operatingDays.length ? plan.operatingDays : null;
   },
 

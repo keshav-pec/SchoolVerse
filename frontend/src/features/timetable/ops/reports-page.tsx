@@ -22,7 +22,7 @@ const monthStart = () => `${todayIso().slice(0, 8)}01`;
 
 /** `/timetable/reports`: seven simple tables. Each says which version and dates it is based on. */
 export function ReportsPage() {
-  const { plan, loading } = useTimetablePlan();
+  const { inUse: plan, loading } = useTimetablePlan();
   const [type, setType] = useState<ReportType>('section-coverage');
   const [from, setFrom] = useState(monthStart());
   const [to, setTo] = useState('');

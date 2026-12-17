@@ -6,10 +6,9 @@ import { PageHeader } from '@/components/sv/page-header';
 import { cn } from '@/lib/utils';
 import { MY_TIMETABLE_INTRO } from '../timetable/help-copy';
 import { useEffective } from '../timetable/ops/api';
-import { DaySection, WeekView } from '../timetable/ops/effective-view';
-import { todayIso } from '../timetable/ops/views-page';
+import { DaySection, startsAfter, WeekView } from '../timetable/ops/effective-view';
+import { addDays, todayIso } from '../timetable/ops/views-page';
 
-const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const mondayOf = (date: string) => addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7));
 /** The Monday of the week to show: on a Sunday the week just ended is over, so the coming week is shown. */
 const weekToShow = (date: string) => (new Date(`${date}T00:00:00Z`).getUTCDay() === 0 ? addDays(date, 1) : mondayOf(date));
@@ -20,6 +19,8 @@ export function MyTimetablePage() {
   const monday = weekToShow(today);
   const [tab, setTab] = useState<'today' | 'week'>('today');
   const q = useEffective({ employeeId: 'me' }, tab === 'today' ? { from: today, to: today } : { from: monday, to: addDays(monday, 5) });
+  // The timetable starts later this week: the days before it are shown from next week.
+  const next = useEffective(tab === 'week' && startsAfter(q.data) ? { employeeId: 'me' } : null, { from: addDays(monday, 7), to: addDays(monday, 12) });
   return (
     <>
       <PageHeader title="My Timetable" description={MY_TIMETABLE_INTRO} />
@@ -38,7 +39,7 @@ export function MyTimetablePage() {
           <DaySection day={q.data.days[0]} perspective="teacher" showFree heading="short" />
         </>
       )}
-      {q.data && tab === 'week' && <WeekView schedule={q.data} perspective="teacher" showFree />}
+      {q.data && tab === 'week' && <WeekView schedule={q.data} next={next.data} perspective="teacher" showFree />}
     </>
   );
 }

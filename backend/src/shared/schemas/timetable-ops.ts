@@ -178,5 +178,6 @@ export const reportQuerySchema = z.object({
 export type ReportQuery = z.output<typeof reportQuerySchema>;
 export const reportTypeParams = z.object({ type: z.enum(REPORT_TYPES) });
 
-export const overviewQuerySchema = z.object({ locationId: uuidSchema, academicSessionId: uuidSchema.optional() });
+/** `versionId`: the draft the person is working on. Left out: the draft changed last. */
+export const overviewQuerySchema = z.object({ locationId: uuidSchema, academicSessionId: uuidSchema.optional(), versionId: uuidSchema.optional() });
 export type OverviewQuery = z.output<typeof overviewQuerySchema>;

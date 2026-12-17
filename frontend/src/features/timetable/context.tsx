@@ -1,7 +1,7 @@
-import { createContext, useContext, type ReactNode } from 'react';
-import { Outlet } from 'react-router';
+import { createContext, useContext, useEffect, type ReactNode } from 'react';
+import { Outlet, useSearchParams } from 'react-router';
 import { CalendarPlus } from 'lucide-react';
-import type { TimetablePlanDTO } from '@shared';
+import type { TimetablePlanDTO, TimetableVersionDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -11,14 +11,26 @@ import { api } from '@/lib/api';
 import { ContextBar } from '../students/students-layout';
 import { StudentContextProvider, useStudentContext } from '../students/context';
 import { useTimetableMutation, usePlans } from './api';
+import { useVersions } from './schedule/api';
+import { isDraft, publishedOf, rememberDraft, workingDraft } from './schedule/working';
 
+/**
+ * A campus and year usually has one setup (school days, Daily Periods, Subject Needs), which the server calls a plan. A version started
+ * from scratch has a setup of its own. So a screen asks for the plan it needs: the one of the version being worked on, or the one in use.
+ */
 interface PlanValue {
+  /** The setup of `version`. Setup, Schedule, Needs Attention and the Overview work on it. */
   plan: TimetablePlanDTO | undefined;
+  /** The setup of the timetable the school follows. Daily Operations, Views and Reports read it. */
+  inUse: TimetablePlanDTO | undefined;
+  plans: TimetablePlanDTO[];
+  versions: TimetableVersionDTO[];
+  /** The version in the address, else the draft being worked on, else the published one. Undefined while there is none at all. */
+  version: TimetableVersionDTO | undefined;
   loading: boolean;
 }
 const PlanCtx = createContext<PlanValue | null>(null);
 
-/** The plan of the campus and school year picked in the bar. There is at most one. */
 export function useTimetablePlan(): PlanValue {
   const value = useContext(PlanCtx);
   if (!value) throw new Error('useTimetablePlan needs <TimetableLayout>');
@@ -27,10 +39,25 @@ export function useTimetablePlan(): PlanValue {
 
 function PlanProvider({ children }: { children: ReactNode }) {
   const ctx = useStudentContext();
-  const plans = usePlans(ctx.locationId, ctx.sessionId);
-  const plan = plans.data?.[0];
-  if (plans.isError) return <ErrorState error={plans.error} onRetry={() => void plans.refetch()} />;
-  return <PlanCtx.Provider value={{ plan, loading: ctx.loading || plans.isLoading }}>{children}</PlanCtx.Provider>;
+  const [params] = useSearchParams();
+  const plansQ = usePlans(ctx.locationId, ctx.sessionId);
+  const plans = plansQ.data ?? [];
+  const versionsQ = useVersions(plans[0]?.planId);
+  const versions = versionsQ.data ?? [];
+  const asked = params.get('version');
+  const version = versions.find((v) => v.versionId === asked && v.phase !== 'DISCARDED') ?? workingDraft(versions) ?? publishedOf(versions);
+  const loading = ctx.loading || plansQ.isLoading || versionsQ.isLoading;
+  // Until the versions are known, so is nothing about the setup: a screen must not start with the wrong one and then jump.
+  const planOf = (v: TimetableVersionDTO | undefined) => (loading ? undefined : (plans.find((p) => p.planId === v?.planId) ?? plans[0]));
+  const plan = planOf(version);
+  const draftId = version && isDraft(version) ? version.versionId : undefined;
+  const planKey = plans[0]?.planId;
+  useEffect(() => {
+    if (planKey && draftId) rememberDraft(planKey, draftId);
+  }, [planKey, draftId]);
+  if (plansQ.isError) return <ErrorState error={plansQ.error} onRetry={() => void plansQ.refetch()} />;
+  if (versionsQ.isError) return <ErrorState error={versionsQ.error} onRetry={() => void versionsQ.refetch()} />;
+  return <PlanCtx.Provider value={{ plan, inUse: planOf(publishedOf(versions)), plans, versions, version, loading }}>{children}</PlanCtx.Provider>;
 }
 
 function NothingToShow() {

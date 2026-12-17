@@ -9,6 +9,7 @@ import {
   type UpdateTimetablePlanData,
   type Weekday,
 } from '@shared';
+import type { ClientSession } from 'mongoose';
 import { AppError } from '../../core/errors';
 import { pickDefined } from '../../core/objects';
 import { duplicateKeyFields } from '../../db/errors';
@@ -19,11 +20,11 @@ import { diffFields } from '../audit/diff';
 import { Location } from '../locations/location.model';
 import { assertLocationWritable, loadLocation } from '../spaces/guards';
 import { emitTimetableEvent, recordTimetableAudit } from './audit';
-import { assertInScope, assertSessionOpen, assertVersion, loadSession, readablePlan, requireSchool, timetableScope, writablePlan, inScope } from './guards';
+import { assertInScope, assertSessionOpen, assertVersion, loadSession, readablePlan, requireSchool, setupsOf, timetableScope, writablePlan, inScope } from './guards';
 import { TimetablePlan, type TimetablePlanDoc } from './models';
 import { findPeriodUsage } from './usage';
 
-/** TT-01, TT-02 — one plan per campus per session. The plan holds the school week, the capacity rule and the workload defaults. */
+/** TT-01, TT-02 — the timetable setup of a campus and session: the school week, the capacity rule and the workload defaults. A version started from scratch adds another one (`createFreshSetup`). */
 
 const AUDITED = ['planName', 'effectiveFrom', 'effectiveTo', 'operatingDays', 'capacityPolicy', 'transitionMinutes', 'defaultMaxPerDay', 'defaultMaxConsecutive', 'defaultMaxPerWeek', 'status'] as const;
 
@@ -110,13 +111,29 @@ export async function createPlan(ctx: ServiceContext, data: CreateTimetablePlanD
   return getPlan(ctx, id);
 }
 
+/**
+ * A blank setup beside the others of this campus and year, for a version started from scratch: no school days, no Daily Periods, no Subject
+ * Needs, no teacher times. Call it in the transaction that makes the version, after `lockYear`.
+ */
+export async function createFreshSetup(ctx: ServiceContext, beside: TimetablePlanDoc, db: ClientSession): Promise<TimetablePlanDoc> {
+  const session = await loadSession(ctx, beside.academicSessionId, db);
+  const last = Math.max(...(await setupsOf(ctx, beside, db)).map((p) => p.setupNumber ?? 1));
+  const [doc] = await TimetablePlan.create(
+    [{ tenantId: ctx.tenantId, schoolId: beside.schoolId, locationId: beside.locationId, academicSessionId: beside.academicSessionId, setupNumber: last + 1, planName: beside.planName, effectiveFrom: session.startDate, effectiveTo: session.endDate, operatingDays: [], transitionMinutes: DEFAULT_TRANSITION_MINUTES, createdBy: ctx.userId, updatedBy: ctx.userId }],
+    { session: db },
+  );
+  await recordTimetableAudit(ctx, db, { entityType: 'timetable_plan', entityId: doc!._id, action: 'timetable_plan.created', planId: doc!._id, locationId: beside.locationId, metadata: { academicSessionId: beside.academicSessionId, fromScratch: true } });
+  await emitTimetableEvent(db, ctx.tenantId, 'timetable.plan.created', { planId: doc!._id, locationId: beside.locationId, academicSessionId: beside.academicSessionId });
+  return doc!.toObject() as TimetablePlanDoc;
+}
+
 export async function listPlans(ctx: ServiceContext, query: ListTimetablePlansQuery): Promise<TimetablePlanDTO[]> {
   const scope = await timetableScope(ctx);
   const filter: Record<string, unknown> = { tenantId: ctx.tenantId };
   if (query.locationId) filter.locationId = query.locationId;
   if (query.academicSessionId) filter.academicSessionId = query.academicSessionId;
   if (!query.includeArchived) filter.status = { $ne: 'ARCHIVED' };
-  const docs = (await TimetablePlan.find(filter).sort({ effectiveFrom: -1, planName: 1 }).lean<TimetablePlanDoc[]>()).filter((d) => inScope(scope, d.locationId));
+  const docs = (await TimetablePlan.find(filter).sort({ effectiveFrom: -1, setupNumber: 1, createdAt: 1 }).lean<TimetablePlanDoc[]>()).filter((d) => inScope(scope, d.locationId));
   return toPlanDTOs(ctx, docs);
 }
 

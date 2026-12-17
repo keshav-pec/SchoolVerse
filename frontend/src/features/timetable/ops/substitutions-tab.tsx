@@ -133,7 +133,6 @@ export function SubstitutionsTab({ planId, locationId, date }: { planId: string;
             <TextField label="To time" required type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
           </div>
         )}
-        <p className="text-[13px] text-muted">The weekly timetable is not changed.</p>
       </Card>
 
       {result && <Result result={result} onClose={() => setResult(null)} />}

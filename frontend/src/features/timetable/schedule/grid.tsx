@@ -90,7 +90,7 @@ export function ScheduleGrid({ grid, editable, selectedId, multi, draggingId, co
         <table className="w-full min-w-0 table-fixed border-collapse text-sm" aria-label="Weekly timetable">
           <thead>
             <tr className="bg-canvas text-left">
-              <th scope="col" className="w-24 px-2 py-2 text-[13px] font-semibold text-muted">
+              <th scope="col" className="w-[5.75rem] px-2 py-2 text-[13px] font-semibold text-muted">
                 Period
               </th>
               {grid.days.map((d) => (
@@ -145,7 +145,9 @@ export function ScheduleGrid({ grid, editable, selectedId, multi, draggingId, co
                   <th scope="row" className="px-2 py-1.5 text-left text-[12px] font-semibold text-muted">
                     {row.label}
                   </th>
-                  <td colSpan={grid.days.length} className="px-2 py-1.5 text-[12px] text-muted">
+                  {/* A phone shows one day, so the break spans one column there. Spanning the hidden days would squeeze the lessons. */}
+                  <td className="px-2 py-1.5 text-[12px] text-muted md:hidden">{row.time}</td>
+                  <td colSpan={grid.days.length} className="hidden px-2 py-1.5 text-[12px] text-muted md:table-cell">
                     {row.time}
                   </td>
                 </tr>
@@ -258,14 +260,14 @@ function Lesson({ cell, view, editable, selected, picked, onSelect, onDragStart,
         }
       }}
       className={cn(
-        'relative z-10 w-full cursor-pointer rounded-lg border bg-white px-2 py-1.5 text-left text-[13px] leading-snug shadow-sm outline-none focus-visible:ring-4 focus-visible:ring-brand/25',
+        'relative z-10 w-full cursor-pointer rounded-lg border bg-white px-1.5 py-1.5 text-left text-[13px] leading-snug shadow-sm outline-none focus-visible:ring-4 focus-visible:ring-brand/25',
         cell.issues.clash > 0 ? 'border-danger' : problems > 0 ? 'border-warning' : 'border-line',
         (selected || picked) && 'border-brand bg-brand-soft/60 ring-2 ring-brand/40',
         editable && 'active:cursor-grabbing',
       )}
     >
       <span className="flex items-start justify-between gap-1">
-        <span className="font-bold text-ink">{titleOf(cell)}</span>
+        <span className="min-w-0 font-bold break-words text-ink">{titleOf(cell)}</span>
         <span className="flex shrink-0 items-center gap-0.5">
           {cell.isFixed && <Lock className="size-3.5 text-muted" aria-label="Fixed" />}
           {overridden && <ShieldCheck className="size-3.5 text-brand" aria-label="Allowed by a person with permission" />}

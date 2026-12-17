@@ -86,7 +86,7 @@ export const useExplain = (versionId: string | undefined, target: { sectionId?: 
 export type Body = Record<string, unknown>;
 
 export const calls = {
-  createDraft: (planId: string) => api.post<TimetableVersionDTO>(`/timetable-plans/${planId}/versions`, {}),
+  createDraft: (planId: string, body: { versionName?: string; freshSetup?: boolean } = {}) => api.post<TimetableVersionDTO>(`/timetable-plans/${planId}/versions`, body),
   createEntry: (versionId: string, body: Body) => api.post<WriteResultDTO>(`/timetable-versions/${versionId}/entries`, body),
   updateEntry: (entryId: string, body: Body) => api.patch<WriteResultDTO>(`/timetable-entries/${entryId}`, body),
   moveEntry: (entryId: string, body: Body) => api.post<WriteResultDTO>(`/timetable-entries/${entryId}/move`, body),

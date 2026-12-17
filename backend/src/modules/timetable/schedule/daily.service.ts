@@ -3,10 +3,11 @@ import { AppError } from '../../../core/errors';
 import type { ServiceContext } from '../../../platform/rbac/tenant-context';
 import { spaceService } from '../../spaces/spaceService';
 import { todayFor } from '../../staff/status';
-import { addDays, applyOverrides, daysBetween, mondayOf, weekdayOf } from '../engine/effective';
+import { addDays, applyOverrides, daysBetween, mondayOf, niceDate, weekdayOf } from '../engine/effective';
 import { loadLite } from '../engine/lite';
 import { namerOf, plural } from '../engine/messages';
 import { readablePlan } from '../guards';
+import { setupOn } from '../setup';
 import { TimetablePlan, type TimetablePlanDoc } from '../models';
 import { itemOf, readEffective, readRange } from './effective.service';
 import { canReadDrafts, readableVersion } from './version.service';
@@ -18,18 +19,21 @@ async function planOfCampus(ctx: ServiceContext, locationId: string, date: strin
   const plans = await TimetablePlan.find({ tenantId: ctx.tenantId, locationId, status: { $ne: 'ARCHIVED' } }).sort({ effectiveFrom: -1 }).lean<TimetablePlanDoc[]>();
   const plan = plans.find((p) => p.effectiveFrom <= date && date <= p.effectiveTo) ?? plans[0];
   if (!plan) throw AppError.notFound('This campus has no timetable plan yet.');
-  return readablePlan(ctx, plan._id);
+  return readablePlan(ctx, (await setupOn(ctx, plan, date))?._id ?? plan._id);
 }
 
 export async function dailySchedule(ctx: ServiceContext, query: DailyQuery): Promise<DailyScheduleDTO> {
-  const date = query.date ?? (await todayFor(ctx));
-  const plan = query.planId ? await readablePlan(ctx, query.planId) : await planOfCampus(ctx, query.locationId!, date);
+  const today = await todayFor(ctx);
+  const date = query.date ?? today;
+  const asked = query.planId ? await readablePlan(ctx, query.planId) : await planOfCampus(ctx, query.locationId!, date);
+  // The timetable in use on the date may have a setup of its own. The answer's `planId` is the one to send one-day changes to.
+  const plan = (await setupOn(ctx, asked, date)) ?? asked;
   const range = await readRange(ctx, plan, date, date);
   const day = range.days[0]!;
   const base = { date, weekday: day.weekday, planId: plan._id, locationId: plan.locationId, isSchoolDay: day.isSchoolDay, versionId: day.version?._id ?? null, versionName: day.version?.versionName ?? null };
   const empty: DailySummaryDTO = { lessons: 0, uncovered: 0, substituted: 0, roomChanged: 0, cancelled: 0, swapped: 0, changed: 0 };
-  if (!day.isSchoolDay) return { ...base, message: `${WEEKDAY_LABELS[day.weekday]} is not a school day in this plan.`, summary: empty, line: 'Not a school day', exceptions: [], uncovered: [], lessons: [] };
-  if (!day.version) return { ...base, message: `There is no published timetable on ${date}. Publish one to see the day.`, summary: empty, line: 'No published timetable', exceptions: [], uncovered: [], lessons: [] };
+  if (!day.isSchoolDay) return { ...base, message: `${WEEKDAY_LABELS[day.weekday]} is not a school day.`, summary: empty, line: 'Not a school day', exceptions: [], uncovered: [], lessons: [] };
+  if (!day.version) return { ...base, message: `There is no published timetable on ${niceDate(date)}.`, summary: empty, line: 'No published timetable', exceptions: [], uncovered: [], lessons: [] };
 
   const n = namerOf(range.book);
   const lessons: EffectiveItemDTO[] = day.eff.map((e) => itemOf(range.book, date, day.version!, e, range.absences)).sort((a, b) => a.startMin - b.startMin || a.entryId.localeCompare(b.entryId));
@@ -55,7 +59,7 @@ export async function dailySchedule(ctx: ServiceContext, query: DailyQuery): Pro
   if (summary.cancelled > 0) exceptions.push({ kind: 'CANCELLED', title: `${plural(summary.cancelled, 'lesson')} cancelled`, message: 'These lessons are not held today.', affected: summary.cancelled, uncovered: 0, employeeId: null, physicalSpaceId: null });
 
   const open = uncovered.length + exceptions.filter((e) => e.kind === 'ROOM').reduce((c, e) => c + e.uncovered, 0);
-  const line = uncovered.length > 0 ? `${plural(uncovered.length, 'period')} ${uncovered.length === 1 ? 'has' : 'have'} no teacher` : open > 0 ? `${plural(open, 'lesson')} need a new room` : exceptions.length > 0 ? 'Everything is covered' : 'Nothing unusual today';
+  const line = uncovered.length > 0 ? `${plural(uncovered.length, 'period')} ${uncovered.length === 1 ? 'has' : 'have'} no teacher` : open > 0 ? `${plural(open, 'lesson')} need a new room` : exceptions.length > 0 ? 'Everything is covered' : date === today ? 'Nothing unusual today' : 'Nothing unusual on this day';
   return { ...base, message: null, summary, line, exceptions, uncovered, lessons };
 }
 

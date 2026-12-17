@@ -27,7 +27,7 @@ import { allowedTeachers, checkChange } from '../engine/check';
 import { namerOf } from '../engine/messages';
 import { loadSnapshot } from '../engine/snapshot';
 import type { EntryRec, Snapshot } from '../engine/types';
-import { loadSession, readablePlan, writablePlan } from '../guards';
+import { loadSession, readablePlan, setupsOf, writablePlan } from '../guards';
 import {
   BellPeriod,
   EntryFaculty,
@@ -37,7 +37,6 @@ import {
   RunItem,
   TeachingGroup,
   TimetableEntry,
-  TimetablePlan,
   TimetableVersion,
   type BellPeriodDoc,
   type EntryFacultyDoc,
@@ -67,17 +66,17 @@ async function findPrevious(ctx: ServiceContext, plan: TimetablePlanDoc): Promis
   const session = await loadSession(ctx, plan.academicSessionId);
   if (!session.previousSessionId) return { previous: null, previousSessionId: null, previousSessionName: null, message: 'This session has no earlier session, so there is no timetable to copy.' };
   const earlier = await loadSession(ctx, session.previousSessionId).catch(() => null);
-  const prevPlan = await TimetablePlan.findOne({ tenantId: ctx.tenantId, locationId: plan.locationId, academicSessionId: session.previousSessionId }).lean<TimetablePlanDoc>();
+  const prevPlans = await setupsOf(ctx, { locationId: plan.locationId, academicSessionId: session.previousSessionId });
   const base = { previousSessionId: session.previousSessionId, previousSessionName: earlier?.name ?? null };
-  if (!prevPlan) return { previous: null, ...base, message: "This campus had no timetable plan last session." };
-  const version = await TimetableVersion.findOne({ tenantId: ctx.tenantId, planId: prevPlan._id, status: 'PUBLISHED' }).sort({ versionNumber: -1 }).lean<TimetableVersionDoc>();
+  if (prevPlans.length === 0) return { previous: null, ...base, message: "This campus had no timetable plan last session." };
+  const version = await TimetableVersion.findOne({ tenantId: ctx.tenantId, planId: { $in: prevPlans.map((p) => p._id) }, status: 'PUBLISHED' }).sort({ versionNumber: -1 }).lean<TimetableVersionDoc>();
   if (!version) return { previous: null, ...base, message: "Last session's timetable was never published, so it cannot be copied." };
   const lessons = await TimetableEntry.countDocuments({ tenantId: ctx.tenantId, versionId: version._id });
-  return { previous: { plan: prevPlan, version, sessionName: earlier?.name ?? 'the last session', lessons }, ...base, message: `Last year's timetable is available: ${fmt(lessons)} lessons` };
+  return { previous: { plan: prevPlans.find((p) => p._id === version.planId)!, version, sessionName: earlier?.name ?? 'the last session', lessons }, ...base, message: `Last year's timetable is available: ${fmt(lessons)} lessons` };
 }
 
-async function copiedBefore(ctx: ServiceContext, planId: string): Promise<boolean> {
-  return Boolean(await GenerationRun.exists({ tenantId: ctx.tenantId, planId, runType: 'PREVIOUS_COPY' }));
+async function copiedBefore(ctx: ServiceContext, planId: string, versionId?: string): Promise<boolean> {
+  return Boolean(await GenerationRun.exists({ tenantId: ctx.tenantId, planId, runType: 'PREVIOUS_COPY', ...(versionId ? { versionId } : {}) }));
 }
 
 export async function previousSession(ctx: ServiceContext, planId: string): Promise<PreviousSessionDTO> {
@@ -299,12 +298,13 @@ export async function copyPreviousSession(ctx: ServiceContext, planId: string, d
   if (!found.previous) throw new AppError('COPY_NOT_AVAILABLE', found.message);
   const previous = found.previous;
 
-  let version = await TimetableVersion.findOne({ tenantId: ctx.tenantId, planId, isOpen: true }).lean<TimetableVersionDoc>();
+  let version: TimetableVersionDoc | null = data.versionId ? await loadVersion(ctx, data.versionId) : null;
+  if (version && version.planId !== planId) throw AppError.notFound('Timetable version not found.');
   if (data.mode === 'COMMIT') {
-    if (await copiedBefore(ctx, planId)) {
-      const run = await GenerationRun.findOne({ tenantId: ctx.tenantId, planId, runType: 'PREVIOUS_COPY' }).sort({ startedAt: -1 }).lean();
+    if (version && (await copiedBefore(ctx, planId, version._id))) {
+      const run = await GenerationRun.findOne({ tenantId: ctx.tenantId, planId, versionId: version._id, runType: 'PREVIOUS_COPY' }).sort({ startedAt: -1 }).lean();
       const snapshot = (run?.configurationSnapshot ?? {}) as { total?: number; byReason?: CopyPreviousResultDTO['byReason']; needsFilled?: number };
-      return { mode: 'COMMIT', total: snapshot.total ?? run?.totalRequirements ?? 0, copied: run?.entriesCreated ?? 0, needLook: run?.unresolvedCount ?? 0, byReason: snapshot.byReason ?? {}, needsFilled: snapshot.needsFilled ?? 0, summary: (run?.configurationSnapshot as { summary?: string } | undefined)?.summary ?? '', alreadyCopied: true, runId: run?._id ?? null, rev: run?.rev ?? null };
+      return { mode: 'COMMIT', total: snapshot.total ?? run?.totalRequirements ?? 0, copied: run?.entriesCreated ?? 0, needLook: run?.unresolvedCount ?? 0, byReason: snapshot.byReason ?? {}, needsFilled: snapshot.needsFilled ?? 0, summary: (run?.configurationSnapshot as { summary?: string } | undefined)?.summary ?? '', alreadyCopied: true, versionId: version._id, runId: run?._id ?? null, rev: run?.rev ?? null };
     }
     if (!version) {
       const made = await createDraft(ctx, planId, { versionName: 'Copy of last year' });
@@ -315,7 +315,7 @@ export async function copyPreviousSession(ctx: ServiceContext, planId: string, d
   const mapped = await mapAll(ctx, plan, previous, snap);
   const needs = await mapNeeds(ctx, plan, previous, snap);
   const base = { total: mapped.total, copied: mapped.ready.length, needLook: mapped.items.length, byReason: byReasonOf(mapped.items), needsFilled: needs.classes };
-  if (data.mode === 'PREVIEW') return { mode: 'PREVIEW', ...base, summary: summaryOf(mapped.total, mapped.ready.length, mapped.items.length, needs.classes), alreadyCopied: await copiedBefore(ctx, planId), runId: null, rev: null };
+  if (data.mode === 'PREVIEW') return { mode: 'PREVIEW', ...base, summary: summaryOf(mapped.total, mapped.ready.length, mapped.items.length, needs.classes), alreadyCopied: await copiedBefore(ctx, planId), versionId: null, runId: null, rev: null };
 
   const versionId = version!._id;
   const startedAt = new Date();
@@ -337,7 +337,7 @@ export async function copyPreviousSession(ctx: ServiceContext, planId: string, d
   const planned: PlannedItem[] = mapped.ready.map((r) => ({ ref: r.rec.id, label: r.mapped.label, ops: [{ type: 'create', entry: r.rec }] }));
   if (planned.length === 0) {
     await withTransaction((db) => persist(db, { rev: version!.rev, changeSetId: null, clashed: new Map() }));
-    return { mode: 'COMMIT', ...base, copied: 0, summary: summaryOf(mapped.total, 0, items.length, needs.classes), alreadyCopied: false, runId, rev: version!.rev };
+    return { mode: 'COMMIT', ...base, copied: 0, summary: summaryOf(mapped.total, 0, items.length, needs.classes), alreadyCopied: false, versionId, runId, rev: version!.rev };
   }
   const outcome = await runChange(ctx, versionId, {
     kind: 'PREVIOUS_COPY',
@@ -351,7 +351,7 @@ export async function copyPreviousSession(ctx: ServiceContext, planId: string, d
   });
   const copied = outcome.done;
   const needLook = items.length + outcome.failed.length;
-  return { mode: 'COMMIT', total: mapped.total, copied, needLook, byReason: base.byReason, needsFilled: needs.classes, summary: summaryOf(mapped.total, copied, needLook, needs.classes), alreadyCopied: false, runId, rev: outcome.result.rev };
+  return { mode: 'COMMIT', total: mapped.total, copied, needLook, byReason: base.byReason, needsFilled: needs.classes, summary: summaryOf(mapped.total, copied, needLook, needs.classes), alreadyCopied: false, versionId, runId, rev: outcome.result.rev };
 }
 
 // ───────────────────────────────────────────────────────────── items

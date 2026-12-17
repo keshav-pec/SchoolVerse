@@ -508,7 +508,7 @@ export const FINANCE_DTO_ALLOWED_CLASSES = {
  */
 const TT_IDS = mark('INTERNAL', 'schoolId');
 export const TIMETABLE_DATA_CLASSIFICATION = {
-  timetable_plan: { ...TT_IDS, ...mark('INTERNAL', 'locationId', 'academicSessionId', 'planName', 'effectiveFrom', 'effectiveTo', 'operatingDays', 'defaultBellScheduleId', 'capacityPolicy', 'transitionMinutes', 'defaultMaxPerDay', 'defaultMaxConsecutive', 'defaultMaxPerWeek', 'status', 'version') },
+  timetable_plan: { ...TT_IDS, ...mark('INTERNAL', 'setupNumber', 'locationId', 'academicSessionId', 'planName', 'effectiveFrom', 'effectiveTo', 'operatingDays', 'defaultBellScheduleId', 'capacityPolicy', 'transitionMinutes', 'defaultMaxPerDay', 'defaultMaxConsecutive', 'defaultMaxPerWeek', 'status', 'version') },
   bell_schedule_template: { ...TT_IDS, ...mark('INTERNAL', 'planId', 'name', 'kind', 'status') },
   bell_schedule_period: { ...TT_IDS, ...mark('INTERNAL', 'planId', 'templateId', 'periodCode', 'periodName', 'startMin', 'endMin', 'periodType', 'schedulable', 'displayOrder') },
   bell_schedule_assignment: { ...TT_IDS, ...mark('INTERNAL', 'planId', 'scope', 'classOfferingId', 'sectionOfferingId', 'templateId', 'weekdays') },
@@ -519,7 +519,7 @@ export const TIMETABLE_DATA_CLASSIFICATION = {
   teaching_group: { ...TT_IDS, ...mark('INTERNAL', 'planId', 'academicSessionId', 'locationId', 'name', 'nameKey', 'kind', 'classOfferingId', 'subjectOfferingId', 'sectionPool', 'teacherIds', 'status', 'version') },
   teaching_group_membership: { ...TT_IDS, ...mark('INTERNAL', 'groupId', 'studentId', 'source', 'addedBy') },
   timetable_access_grant: { ...TT_IDS, ...mark('INTERNAL', 'userId', 'bundles', 'locationIds', 'grantedBy') },
-  timetable_version: { ...TT_IDS, ...mark('INTERNAL', 'planId', 'versionNumber', 'versionName', 'sourceVersionId', 'status', 'isOpen', 'rev', 'effectiveFrom', 'effectiveTo', 'publishedAt', 'publishedBy', 'publishedWarningCount', 'publishedUnplacedCount') },
+  timetable_version: { ...TT_IDS, ...mark('INTERNAL', 'planId', 'versionNumber', 'versionName', 'sourceVersionId', 'status', 'rev', 'effectiveFrom', 'effectiveTo', 'publishedAt', 'publishedBy', 'publishedWarningCount', 'publishedUnplacedCount') },
   timetable_entry: { ...TT_IDS, ...mark('INTERNAL', 'versionId', 'planId', 'weekday', 'periodId', 'startMin', 'endMin', 'entryType', 'subjectOfferingId', 'activityName', 'teachingGroupId', 'physicalSpaceId', 'isFixed', 'source', 'copiedFromEntryId', 'notes', 'version', 'rev') },
   timetable_entry_section: { ...TT_IDS, ...mark('INTERNAL', 'entryId', 'versionId', 'sectionOfferingId', 'weekday', 'periodId') },
   timetable_entry_faculty: { ...TT_IDS, ...mark('INTERNAL', 'entryId', 'versionId', 'employeeId', 'role', 'weekday', 'periodId') },

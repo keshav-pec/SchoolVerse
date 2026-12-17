@@ -1,12 +1,14 @@
 import { env } from './config/env';
 import { logger } from './core/logger';
 import { connectDatabase, disconnectDatabase } from './db/connection';
+import { dropLegacyIndexes } from './db/legacy-indexes';
 import { createApp } from './app';
 import { startStaffJobs } from './modules/staff/jobs';
 import { startStudentJobs } from './modules/students/jobs';
 
 async function main() {
   await connectDatabase(env.MONGODB_URI);
+  await dropLegacyIndexes();
   const app = createApp();
   const server = app.listen(env.PORT, () => {
     logger.info(`🚀 SchoolVerse API ready on http://localhost:${env.PORT}/api/v1`);

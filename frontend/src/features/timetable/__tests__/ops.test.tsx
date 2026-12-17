@@ -44,7 +44,8 @@ const SECTION = 'f1f1f1f1-0000-4000-8000-000000000001';
 const KID = 'aaaaaaaa-0000-4000-8000-000000000001';
 const TODAY = new Date().toLocaleDateString('en-CA');
 
-const plan = timetablePlan({ status: 'ACTIVE', version: 2 });
+// Ends far away, so a start day picked in a test is always inside the school year.
+const plan = timetablePlan({ status: 'ACTIVE', version: 2, effectiveTo: '2099-12-31' });
 
 const version = (id: string, over: Partial<TimetableVersionDTO> = {}): TimetableVersionDTO => ({
   versionId: id,
@@ -59,6 +60,7 @@ const version = (id: string, over: Partial<TimetableVersionDTO> = {}): Timetable
   effectiveTo: '2027-03-31',
   publishedAt: '2026-06-20T00:00:00.000Z',
   createdAt: '2026-06-01T00:00:00.000Z',
+  updatedAt: '2026-06-01T00:00:00.000Z',
   phase: 'ACTIVE' as VersionPhase,
   publishedByName: 'Aarav Mehta',
   publishedWarningCount: 0,
@@ -162,6 +164,8 @@ const overview = (over: Partial<TimetableOverviewDTO> = {}): TimetableOverviewDT
   statusLine: 'Version 1 · Published · from 1 Jul 2026',
   publishedVersionId: LIVE_ID,
   draftVersionId: null,
+  draftCount: 0,
+  publishedName: 'Version 1',
   coveragePercent: 94,
   needed: 100,
   placed: 94,
@@ -184,7 +188,7 @@ function base(extra: Handlers = {}): Handlers {
     [`GET ${API}/timetable-versions/${DRAFT_ID}/compare`]: { data: compare },
     [`GET ${API}/timetable-versions/${LIVE_ID}/compare`]: { data: compare },
     [`GET ${API}/timetable-plans/${PLAN_ID}/teachers`]: { data: [{ employeeId: T_RAKESH, fullName: 'Rakesh Sharma', employeeCode: 'FAC-001' }, { employeeId: T_MEENA, fullName: 'Meena Rao', employeeCode: 'FAC-002' }] },
-    [`GET ${API}/timetable-plans/${PLAN_ID}/bell-resolution`]: { data: { planId: PLAN_ID, operatingDays: plan.operatingDays, rows: [{ sectionOfferingId: SECTION, classOfferingId: CLASS_OFFERING_ID, label: '8-A', className: 'Class VIII', byDay: {}, missingDays: [] }], missing: [] } },
+    [`GET ${API}/timetable-plans/${PLAN_ID}/bell-resolution`]: { data: { planId: PLAN_ID, operatingDays: plan.operatingDays, rows: [{ sectionOfferingId: SECTION, classOfferingId: CLASS_OFFERING_ID, label: '8-A', className: 'Class VIII', byDay: {}, missingDays: [], periodsNeeded: 11 }], missing: [] } },
     [`GET ${API}/teaching-groups`]: { data: [] },
     [`GET ${API}/timetable-overrides`]: { data: [] },
     ...extra,
@@ -230,7 +234,7 @@ describe('Review And Publish (TT-34 to 37)', () => {
     expect(within(sections).getByRole('img', { name: '9 of 11 placed' })).toBeInTheDocument();
     const user = userEvent.setup();
     await user.click(screen.getByText(/Too often in a day/));
-    expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute('href', `/timetable/schedule?view=section&id=${SECTION}&entry=${E1}`);
+    expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute('href', `/timetable/schedule?version=${DRAFT_ID}&view=section&id=${SECTION}&entry=${E1}`);
     expect(screen.getByRole('button', { name: 'Fix This For Me' })).toBeInTheDocument();
     const changes = await screen.findByLabelText('What changed');
     expect(changes).toHaveTextContent('1 moved. 2 lessons stay the same.');
@@ -262,6 +266,27 @@ describe('Review And Publish (TT-34 to 37)', () => {
     expect(mock.callsTo('/publish', 'POST')[0]!.body).toEqual({ effectiveFrom: '2099-01-01', acknowledgeWarnings: true });
   });
 
+  it('a version from scratch is compared with the timetable it replaces, skips sections with no needs, and cannot start before an upcoming version', async () => {
+    const scratch = { ...draft, versionName: 'Draft 3', sourceVersionId: null };
+    const upcoming = version('a6a6a6a6-0000-4000-8000-000000000006', { versionNumber: 2, versionName: 'Version 2', phase: 'UPCOMING', effectiveFrom: '2099-01-05' });
+    const nursery = { sectionOfferingId: 's9', label: 'N-A', needed: 0, placed: 0, left: 0, over: 0, empty: true };
+    const mock = mockApi('SCHOOL_ADMIN', base({
+      [`GET ${API}/timetable-plans/${PLAN_ID}/versions`]: { data: [scratch, upcoming, live] },
+      [`GET ${API}/timetable-versions/${DRAFT_ID}`]: { data: scratch },
+      [`POST ${API}/timetable-versions/${DRAFT_ID}/validate`]: { data: validation({ warningCount: 0, warnings: [], unplacedCount: 0, needsAcknowledge: false, sections: [{ ...validation().sections[1]! }, nursery], summary: '1 of 1 section complete. 0 clashes. 0 warnings.' }) },
+    }));
+    renderAt(`/timetable/versions/${DRAFT_ID}/publish`);
+    const starts = await screen.findByLabelText(/^starts on/i);
+    await waitFor(() => expect(starts).toHaveValue('2099-01-05'));
+    expect(screen.getByTestId('starts-note')).toHaveTextContent('It replaces Version 2, which was to start on the same day.');
+    expect(screen.getByLabelText('Sections')).toHaveTextContent('Not on this timetable, because they have no Subject Needs: N-A.');
+    expect(screen.queryByLabelText('Warnings')).not.toBeInTheDocument();
+    await waitFor(() => expect(mock.callsTo('/compare', 'GET')[0]?.path).toContain(upcoming.versionId));
+    fireEvent.change(starts, { target: { value: '2098-12-01' } });
+    expect(await screen.findByText('Choose 5 Jan 2099 or a later day.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Publish' })).toBeDisabled();
+  });
+
   it('a coordinator sees Mark Ready For Review and no Publish button', async () => {
     const mock = mockApi('STAFF', base({ [`GET ${API}/auth/me`]: coordinator(), [`POST ${API}/timetable-versions/${DRAFT_ID}/mark-ready`]: { data: { ...draft, status: 'READY', phase: 'READY' } } }));
     renderAt(`/timetable/versions/${DRAFT_ID}/publish`);
@@ -273,17 +298,65 @@ describe('Review And Publish (TT-34 to 37)', () => {
 });
 
 describe('Versions and revisions (TT-36)', () => {
-  it('lists phases and dates; with a draft open the published one offers Open Draft, not Create Revision', async () => {
+  it('lists the drafts first, then the published versions with their phase and dates; new versions and revisions can be made while a draft is open', async () => {
     mockApi('SCHOOL_ADMIN', base());
     renderAt('/timetable/versions');
     const published = await screen.findByLabelText('Version 1');
     expect(within(published).getByText('Published')).toBeInTheDocument();
     expect(published).toHaveTextContent('From 1 Jul 2026 to 31 Mar 2027');
     expect(published).toHaveTextContent('published by Aarav Mehta');
-    expect(within(published).queryByRole('button', { name: /Create Revision/ })).not.toBeInTheDocument();
-    expect(within(published).getByRole('link', { name: 'Open Draft' })).toHaveAttribute('href', '/timetable/schedule');
-    const rev = screen.getByLabelText('Revision of Version 1');
+    expect(within(published).getByRole('button', { name: /Create Revision/ })).toBeEnabled();
+    const drafts = screen.getByRole('region', { name: 'Drafts' });
+    const rev = within(drafts).getByLabelText('Revision of Version 1');
+    expect(within(rev).getByRole('link', { name: 'Open Draft' })).toHaveAttribute('href', `/timetable/schedule?version=${DRAFT_ID}`);
+    expect(screen.getByRole('link', { name: /Create New Version/ })).toHaveAttribute('href', '/timetable/versions/new');
     expect(within(rev).getByRole('link', { name: /Review And Publish/ })).toHaveAttribute('href', `/timetable/versions/${DRAFT_ID}/publish`);
+  });
+
+  it('a version replaced on the day it started says so instead of showing dates that run backwards, and discarded drafts are folded away', async () => {
+    const replaced = version('a5a5a5a5-0000-4000-8000-000000000005', { versionName: 'Version 0', phase: 'SUPERSEDED', effectiveFrom: '2026-07-01', effectiveTo: '2026-06-30' });
+    const dropped = { ...draft, versionName: 'Draft 3', status: 'DISCARDED' as const, phase: 'DISCARDED' as VersionPhase };
+    mockApi('SCHOOL_ADMIN', base({ [`GET ${API}/timetable-plans/${PLAN_ID}/versions`]: { data: [dropped, live, replaced] } }));
+    renderAt('/timetable/versions');
+    const old = await screen.findByLabelText('Version 0');
+    expect(within(old).getByText('Replaced')).toBeInTheDocument();
+    expect(old).toHaveTextContent('From 1 Jul 2026, replaced by a newer version for the same day');
+    expect(old).not.toHaveTextContent('30 Jun 2026');
+    expect(screen.queryByLabelText('Draft 3')).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Show discarded drafts (1)' }));
+    expect(within(screen.getByLabelText('Draft 3')).getByRole('button', { name: 'Bring Back' })).toBeEnabled();
+  });
+
+  it('a draft can be renamed, copied, discarded and brought back', async () => {
+    let status: 'DRAFT' | 'DISCARDED' = 'DRAFT';
+    const copied = { ...draft, versionId: 'a9a9a9a9-0000-4000-8000-000000000009', versionName: 'Copy of Revision of Version 1' };
+    const mock = mockApi('SCHOOL_ADMIN', base({
+      [`GET ${API}/timetable-plans/${PLAN_ID}/versions`]: () => ({ data: [{ ...draft, status, phase: status }, live] }),
+      [`PATCH ${API}/timetable-versions/${DRAFT_ID}`]: { data: draft },
+      [`POST ${API}/timetable-versions/${DRAFT_ID}/discard`]: () => ((status = 'DISCARDED'), { data: draft }),
+      [`POST ${API}/timetable-versions/${DRAFT_ID}/restore`]: () => ((status = 'DRAFT'), { data: draft }),
+      [`POST ${API}/timetable-versions/${DRAFT_ID}/clone`]: { status: 201, data: copied },
+    }));
+    renderAt('/timetable/versions');
+    const user = userEvent.setup();
+    const menu = async (item: string) => {
+      await user.click(await screen.findByRole('button', { name: 'More actions for Revision of Version 1' }));
+      await user.click(await screen.findByRole('menuitem', { name: item }));
+    };
+    await menu('Rename');
+    const dialog = await screen.findByRole('dialog', { name: 'Rename draft' });
+    await user.clear(within(dialog).getByLabelText(/^version name/i));
+    await user.type(within(dialog).getByLabelText(/^version name/i), 'Winter');
+    await user.click(within(dialog).getByRole('button', { name: 'Save Name' }));
+    await waitFor(() => expect(mock.callsTo(`/timetable-versions/${DRAFT_ID}`, 'PATCH')[0]!.body).toEqual({ versionName: 'Winter' }));
+    await menu('Discard Draft');
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Discard Draft' }));
+    await user.click(await screen.findByRole('button', { name: 'Show discarded drafts (1)' }));
+    await user.click(screen.getByRole('button', { name: 'Bring Back' }));
+    expect(await screen.findByRole('region', { name: 'Drafts' })).toBeInTheDocument();
+    await menu('Make A Copy');
+    expect(await screen.findByText('Schedule page')).toBeInTheDocument();
+    expect(mock.callsTo('/clone', 'POST')).toHaveLength(1);
   });
 
   it('Create Revision makes the copy and opens the Schedule', async () => {
@@ -322,9 +395,12 @@ describe('Overview (TT-UX-20)', () => {
     mockApi('SCHOOL_ADMIN', base({ [`GET ${API}/timetable-plans/${PLAN_ID}/readiness`]: { data: { planId: PLAN_ID, ready: true, needsActions: 0, message: 'Ready to build', areas: [], canSmartDraft: true, smartDraftBlockedBy: [], counts: { sections: 1, teachers: 1, homeClassrooms: 1, specialRooms: 0, subjects: 1 } } }, [`GET ${API}/timetable/overview`]: { data: overview() } }));
     renderAt('/timetable');
     expect(await screen.findByTestId('status-line')).toHaveTextContent('Version 1 · Published · from 1 Jul 2026');
-    expect(screen.getByTestId('coverage')).toHaveTextContent('94% (94 of 100)');
-    expect(screen.getByTestId('today-line')).toHaveTextContent('2 with no teacher · 1 away');
+    expect(screen.getByTestId('coverage')).toHaveTextContent('94 of 100');
+    expect(screen.getByTestId('today-line')).toHaveTextContent('2 with no teacher');
     expect(await screen.findByRole('link', { name: /Open Daily Operations/ })).toHaveAttribute('href', '/timetable/daily');
+    expect(screen.getByRole('link', { name: /Create New Version/ })).toHaveAttribute('href', '/timetable/versions/new');
+    // Setup is finished, so there is nothing to say about it.
+    expect(screen.queryByText('Ready to build')).not.toBeInTheDocument();
   });
 
   it('with a draft ready to check the button says Review And Publish and goes to that version', async () => {
@@ -342,7 +418,26 @@ describe('Daily Operations (TT-38 to 42)', () => {
     expect(screen.getByLabelText('Rakesh Sharma is away')).toHaveTextContent('2 periods of 2 still need a teacher.');
     const none = screen.getByLabelText('Periods with no teacher');
     expect(within(none).getAllByRole('button', { name: 'Find A Teacher' })).toHaveLength(2);
-    expect(screen.getAllByText('The weekly timetable is not changed.').length).toBeGreaterThan(0);
+    expect(screen.getByLabelText('How this works')).toHaveTextContent('The weekly timetable is not changed.');
+  });
+
+  it('a quiet day says so once under the date; a day off shows only why, without tabs that lead nowhere', async () => {
+    const quiet = daily({ summary: { lessons: 3, uncovered: 0, substituted: 0, roomChanged: 0, cancelled: 0, swapped: 0, changed: 0 }, line: 'Nothing unusual today', exceptions: [], uncovered: [] });
+    const sunday = daily({ date: '2099-01-04', weekday: 'SUN', isSchoolDay: false, versionId: null, versionName: null, message: 'Sunday is not a school day.', line: 'Not a school day', exceptions: [], uncovered: [], lessons: [] });
+    mockApi('SCHOOL_ADMIN', base({ [`GET ${API}/daily-schedule`]: (r) => ({ data: r.url.searchParams.get('date') === TODAY ? quiet : sunday }) }));
+    renderAt('/timetable/daily');
+    expect(await screen.findByTestId('daily-line')).toHaveTextContent('Nothing unusual today');
+    expect(screen.getAllByText(/Nothing unusual|No problems/)).toHaveLength(1);
+    expect(await screen.findByText(/No changes\. Is a teacher away/)).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Find A Substitute' }));
+    expect(screen.getByRole('tab', { name: 'Substitutions' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.change(screen.getByLabelText('Day'), { target: { value: '2099-01-04' } });
+    await waitFor(() => expect(screen.getByTestId('daily-line')).toHaveTextContent('Not a school day'));
+    expect(screen.getAllByText('Sunday is not a school day.')).toHaveLength(1);
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Today' }));
+    await waitFor(() => expect(screen.getByTestId('daily-line')).toHaveTextContent('Nothing unusual today'));
   });
 
   it('Teacher Absent lists the affected periods at once, suggests a teacher with the reasons, and Apply Suggestions shows who was set and which failed and why', async () => {
@@ -448,6 +543,23 @@ describe('Views, My Timetable and the parent timetable (TT-43)', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('tab', { name: 'Teacher' }));
     expect(await screen.findByLabelText('Free periods')).toHaveTextContent('Free · Period 2 08:45–09:30');
+  });
+
+  it('when the timetable starts in the middle of the week, Views shows next week\'s Monday under its own date instead of an empty day', async () => {
+    const day = (date: string, weekday: 'MON' | 'THU', running: boolean, items: EffectiveItemDTO[]) => ({ date, weekday, isSchoolDay: true, versionId: running ? LIVE_ID : null, versionName: running ? 'Version 1' : null, items, free: [] });
+    const week = (days: EffectiveScheduleDTO['days']): EffectiveScheduleDTO => ({ from: days[0]!.date, to: days.at(-1)!.date, target: { kind: 'section', id: SECTION, label: '8-A' }, planId: PLAN_ID, days });
+    const mock = mockApi('SCHOOL_ADMIN', base({
+      [`GET ${API}/timetable/section/${SECTION}`]: (r) => ({
+        data: r.url.searchParams.get('date') === TODAY ? week([day('2026-12-14', 'MON', false, []), day('2026-12-17', 'THU', true, [item(E1)])]) : week([day('2026-12-21', 'MON', true, [item(E2, { subjectName: 'Science' })]), day('2026-12-24', 'THU', true, [item(E3)])]),
+      }),
+    }));
+    renderAt('/timetable/views');
+    const monday = await screen.findByRole('region', { name: 'Monday, 21 Dec 2026' });
+    expect(monday).toHaveTextContent('Next week. The timetable starts on 17 Dec 2026.');
+    expect(monday).toHaveTextContent('Science');
+    expect(screen.getByRole('region', { name: 'Thursday, 17 Dec 2026' })).toHaveTextContent('Mathematics');
+    expect(screen.queryByRole('region', { name: 'Monday, 14 Dec 2026' })).not.toBeInTheDocument();
+    expect(mock.callsTo(`/timetable/section/${SECTION}`, 'GET')).toHaveLength(2);
   });
 
   it('My Timetable shows Today first with a free period and a substitution, then the week on request, and has no edit buttons', async () => {

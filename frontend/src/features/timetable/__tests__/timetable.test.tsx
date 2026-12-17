@@ -12,6 +12,7 @@ import type {
   PlanTeacherDTO,
   RequirementListDTO,
   TeachingGroupDTO,
+  TimetableOverviewDTO,
   TimetableReadinessDTO,
   WorkloadRulesDTO,
 } from '@shared';
@@ -124,12 +125,16 @@ const sections = [
   { sectionOfferingId: SECTION_B_ID, classOfferingId: CLASS_OFFERING_ID, sectionCode: 'B', displayName: 'B' },
 ];
 
+const noTimetable: TimetableOverviewDTO = { planId: PLAN_ID, locationId: LOCATION_ID, planStatus: 'DRAFT', versionId: null, versionName: null, phase: null, statusLine: 'No timetable yet', publishedVersionId: null, draftVersionId: null, draftCount: 0, publishedName: null, coveragePercent: null, needed: 0, placed: 0, clashes: 0, warnings: 0, today: null, next: 'OPEN_SCHEDULE', ux: { inheritedPercent: null, autoTeacherPercent: null, defaultRoomPercent: null, smartDraftCompletionPercent: null, manualPercent: null, unresolved: 0, lastYearReusePercent: null, fixesApplied: 0 } };
+
 function base(extra: Handlers = {}): Handlers {
   return {
     [`GET ${API}/academic-sessions`]: { data: [academicSession] },
     [`GET ${API}/master/locations`]: { data: [masterLocation] },
     [`GET ${API}/timetable-plans`]: { data: [plan] },
     [`GET ${API}/timetable-plans/${PLAN_ID}/readiness`]: { data: readiness() },
+    [`GET ${API}/timetable/overview`]: { data: noTimetable },
+    [`GET ${API}/timetable-plans/${PLAN_ID}/versions`]: { data: [] },
     [`GET ${API}/timetable-plans/${PLAN_ID}/bell-schedules`]: { data: [regular, junior] },
     [`GET ${API}/timetable-plans/${PLAN_ID}/bell-assignments`]: { data: { defaultBellScheduleId: BELL_ID, items: [] } satisfies BellAssignmentsDTO },
     [`GET ${API}/timetable-plans/${PLAN_ID}/bell-resolution`]: { data: { planId: PLAN_ID, operatingDays: plan.operatingDays, rows: [], missing: [] } satisfies BellResolutionDTO },
@@ -180,16 +185,17 @@ describe('Timetable overview (TT-UX-01)', () => {
     expect(screen.getByRole('link', { name: /Set Subject Needs/ })).toHaveAttribute('href', `/timetable/setup?tab=needs&classOfferingId=${CLASS_OFFERING_ID}`);
     expect(screen.getByRole('link', { name: /Go To Assign Classes/ })).toHaveAttribute('href', '/people');
     expect(screen.getByRole('link', { name: /Set Daily Periods/ })).toHaveAttribute('href', '/timetable/setup?tab=periods');
-    // Until the schedule screen exists the button is off, and says why.
-    expect(screen.getByRole('link', { name: /Open Schedule/ })).toHaveAttribute('href', '/timetable/schedule');
+    // Time is not ready, so there is nothing to start a timetable with yet.
+    expect(screen.queryByRole('link', { name: /Create Timetable/ })).not.toBeInTheDocument();
   });
 
-  it('(TT-UX-01) a ready plan says so in one line', async () => {
+  it('(TT-UX-01) when the setup is finished it is not mentioned at all: only the timetable and the button to create it', async () => {
     mockApi('SCHOOL_ADMIN', base({ [`GET ${API}/timetable-plans/${PLAN_ID}/readiness`]: { data: readiness({ ready: true, needsActions: 0, message: 'Ready to build', canSmartDraft: true, smartDraftBlockedBy: [], areas: readiness().areas.map((a) => ({ ...a, status: 'READY' as const, items: [], summary: 'All set' })) }) } }));
     renderAt('/timetable');
-    expect(await screen.findByText('Ready to build')).toBeInTheDocument();
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Show what is done (4)' }));
-    expect(screen.getAllByText('All set')).toHaveLength(4);
+    expect(await screen.findByRole('link', { name: /Create Timetable/ })).toHaveAttribute('href', '/timetable/versions/new');
+    expect(screen.getByTestId('status-line')).toHaveTextContent('No timetable yet');
+    expect(screen.queryByText('Ready to build')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Show what is done/ })).not.toBeInTheDocument();
   });
 
   it('(TT-49) Faculty are sent away from the timetable setup', async () => {

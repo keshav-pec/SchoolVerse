@@ -191,7 +191,7 @@ describe('lessons: adding and the clash rules (TT-13 to 17, 20)', () => {
   it('QA TT-19: a teacher who teaches at another campus at that time is busy, and one who has no time to travel gets a warning', async () => {
     const t = await scheduleSchool();
     const plan = ok<{ planId: string }>(await t.tt.post('/timetable-plans', { locationId: t.chd.locationId, academicSessionId: t.sessionId }), 201);
-    const version = await TimetableVersion.create({ tenantId: t.tenantId, schoolId: (await TimetableVersion.findOne({ tenantId: t.tenantId }).lean())!.schoolId, planId: plan.planId, versionNumber: 1, versionName: 'Published', status: 'PUBLISHED', isOpen: false, rev: 1 });
+    const version = await TimetableVersion.create({ tenantId: t.tenantId, schoolId: (await TimetableVersion.findOne({ tenantId: t.tenantId }).lean())!.schoolId, planId: plan.planId, versionNumber: 1, versionName: 'Published', status: 'PUBLISHED', rev: 1 });
     const entry = await TimetableEntry.create({ tenantId: t.tenantId, schoolId: version.schoolId, versionId: version._id, planId: plan.planId, weekday: 'MON', periodId: randomUUID(), startMin: 480, endMin: 525, entryType: 'ACTIVITY', activityName: 'Chandigarh class', source: 'MANUAL' });
     await EntryFaculty.create({ tenantId: t.tenantId, schoolId: version.schoolId, entryId: entry._id, versionId: version._id, employeeId: t.maths.employeeId, role: 'MAIN', weekday: 'MON', periodId: entry.periodId });
     const busy = refused(await t.put(t.lesson('A', 'MATH', 'MON', 1)));
@@ -281,7 +281,7 @@ describe('safe editing (TT-UX-15 to 19)', () => {
     expect(await TimetableEntry.countDocuments({ tenantId: t.tenantId })).toBe(0);
 
     const live = saved(await t.put(t.lesson('A', 'MATH', 'MON', 1))).entries[0]!;
-    await TimetableVersion.updateOne({ tenantId: t.tenantId, _id: t.versionId }, { $set: { status: 'PUBLISHED', isOpen: false } });
+    await TimetableVersion.updateOne({ tenantId: t.tenantId, _id: t.versionId }, { $set: { status: 'PUBLISHED' } });
     for (const res of [await t.put(t.lesson('A', 'MATH', 'TUE', 1)), await t.send('patch', `/timetable-entries/${live.entryId}`, { notes: 'y' }), await t.send('delete', `/timetable-entries/${live.entryId}`), await t.send('post', `/timetable-entries/${live.entryId}/move`, { weekday: 'TUE', periodId: t.p[1]! })]) {
       const err = expectError(res, 409, 'VERSION_PUBLISHED');
       expect(err.details).toMatchObject({ action: 'CREATE_REVISION' });

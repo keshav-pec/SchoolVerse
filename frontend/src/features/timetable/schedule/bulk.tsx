@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import { Copy, DoorClosed, Lock, LockOpen, MoveRight, Trash2, X } from 'lucide-react';
 import { ENTRY_TYPE_LABELS, WEEKDAY_LABELS, type BellResolutionRowDTO, type EntryType, type GridCellDTO, type GridDTO, type Weekday } from '@shared';
 import { Alert } from '@/components/ui/alert';
@@ -243,9 +244,12 @@ export function SectionActions({ action, onClose, grid, sectionId, classOffering
               disabled={days.length === 0 || !periodId}
               onClick={async () => {
                 close();
+                const missed: string[] = [];
                 for (const d of days) {
-                  await actions.add(`Add ${name || ENTRY_TYPE_LABELS[kind]} on ${WEEKDAY_LABELS[d]}`, { weekday: d, periodId, entryType: kind, activityName: name.trim() || ENTRY_TYPE_LABELS[kind], sectionOfferingIds: scoped, isFixed: true });
+                  const saved = await actions.add(`Add ${name || ENTRY_TYPE_LABELS[kind]} on ${WEEKDAY_LABELS[d]}`, { weekday: d, periodId, entryType: kind, activityName: name.trim() || ENTRY_TYPE_LABELS[kind], sectionOfferingIds: scoped, isFixed: true });
+                  if (!saved) missed.push(WEEKDAY_LABELS[d]);
                 }
+                if (missed.length > 0 && days.length > 1) toast.warning(`Not added on ${missed.join(', ')}. Something else is in that period.`);
               }}
             >
               Add Fixed Period

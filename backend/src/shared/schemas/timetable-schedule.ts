@@ -101,8 +101,11 @@ export type BulkData = z.output<typeof bulkSchema>;
 
 // ───────────────────────────────────────────────────────────── versions, grid, history
 
-export const createVersionSchema = z.object({ versionName: requiredText('Version name', 80).optional() }).strict();
+/** `freshSetup`: the version gets a blank setup of its own (school days, Daily Periods, Subject Needs). Left out: it uses the plan's setup. */
+export const createVersionSchema = z.object({ versionName: requiredText('Version name', 80).optional(), freshSetup: z.boolean().default(false) }).strict();
 export type CreateVersionData = z.output<typeof createVersionSchema>;
+export const renameVersionSchema = z.object({ versionName: requiredText('Version name', 80) }).strict();
+export type RenameVersionData = z.output<typeof renameVersionSchema>;
 
 export const gridQuerySchema = z.object({ view: z.enum(GRID_VIEWS).default('section'), id: uuidSchema });
 export type GridQuery = z.output<typeof gridQuerySchema>;
@@ -157,7 +160,8 @@ export type ApplyFixData = z.output<typeof applyFixSchema>;
 export const smartDraftSchema = z.object({ mode: z.enum(SMART_DRAFT_MODES).default('FILL_GAPS'), requestId: writeOptions.requestId, confirm: z.boolean().optional() }).strict();
 export type SmartDraftData = z.output<typeof smartDraftSchema>;
 
-export const copyPreviousSchema = z.object({ mode: z.enum(['PREVIEW', 'COMMIT']).default('PREVIEW'), requestId: writeOptions.requestId }).strict();
+/** `versionId`: copy into this draft. Left out: a new draft is made for the copy. */
+export const copyPreviousSchema = z.object({ mode: z.enum(['PREVIEW', 'COMMIT']).default('PREVIEW'), versionId: uuidSchema.optional(), requestId: writeOptions.requestId }).strict();
 export type CopyPreviousData = z.output<typeof copyPreviousSchema>;
 
 export const acceptItemSchema = z

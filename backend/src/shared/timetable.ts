@@ -208,6 +208,8 @@ export interface BellResolutionRowDTO {
   className: string;
   byDay: Partial<Record<Weekday, BellResolutionCellDTO>>;
   missingDays: Weekday[];
+  /** Periods a week this section needs, from Subject Needs. 0 means it is not on the timetable yet. */
+  periodsNeeded: number;
 }
 
 export interface BellResolutionDTO {

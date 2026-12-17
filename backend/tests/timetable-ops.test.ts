@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { AbsenceDTO, AbsenceImpactDTO, CompareDTO, DailyScheduleDTO, EffectiveScheduleDTO, OverrideBulkResultDTO, OverrideResultDTO, PublishResultDTO, SubstituteRecommendationDTO, OneDayRoomRecommendationDTO, RoomImpactDTO, TimetableOverviewDTO, TimetableReportDTO, TimetableVersionDTO, VersionValidationDTO } from '@shared';
+import type { AbsenceDTO, AbsenceImpactDTO, CompareDTO, DailyScheduleDTO, EffectiveScheduleDTO, GenerationRunDTO, OneDayRoomRecommendationDTO, OverrideBulkResultDTO, OverrideResultDTO, PublishResultDTO, RoomImpactDTO, SubstituteRecommendationDTO, TimetableOverviewDTO, TimetablePlanDTO, TimetableReadinessDTO, TimetableReportDTO, TimetableVersionDTO, VersionValidationDTO } from '@shared';
 import { AuditEvent } from '../src/modules/audit/audit.model';
 import { OutboxEvent } from '../src/modules/spaces/space.models';
 import { AcademicAssignment } from '../src/modules/staff/assignment.models';
-import { Availability, EntryFaculty, Override, TimetableEntry, TimetablePlan, TimetableVersion } from '../src/modules/timetable/models';
+import { Availability, EntryFaculty, EntrySection, Override, TimetableEntry, TimetablePlan, TimetableVersion } from '../src/modules/timetable/models';
 import { SecurityEvent } from '../src/platform/identity/security-event.model';
+import { dropLegacyIndexes } from '../src/db/legacy-indexes';
+import { timetableService } from '../src/modules/timetable/schedule/effective.service';
 import { seedDemo } from '../src/scripts/seed';
 import { permissionsFor } from '@shared';
 import { Tenant } from '../src/platform/tenants/tenant.model';
@@ -17,6 +19,8 @@ import { activatedParent, addActiveEmployee, addStudent, API, expectError, login
 useTestDatabase();
 
 
+/** "17 Dec 2026", as the messages write a date. */
+const nice = (date: string) => `${Number(date.slice(8))} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(date.slice(5, 7)) - 1]} ${date.slice(0, 4)}`;
 const publish = (t: ScheduleSchool, id = t.versionId, body: Record<string, unknown> = { acknowledgeWarnings: true }, agent = t.agent) => t.send('post', `/timetable-versions/${id}/publish`, body, agent);
 const override = (t: PublishedSchool, body: Record<string, unknown>, agent = t.agent) => t.send('post', '/timetable-overrides', body, agent);
 const sub = (t: PublishedSchool, entryId: string, date: string, substituteEmployeeId: string, extra: Record<string, unknown> = {}, agent = t.agent) => override(t, { type: 'SUBSTITUTE_FACULTY', entryId, date, substituteEmployeeId, ...extra }, agent);
@@ -85,7 +89,7 @@ describe('publishing a timetable (TT-34 to 37)', () => {
     expectError(await t.send('post', `/timetable-versions/${t.versionId}/mark-ready`), 409, 'PUBLISH_BLOCKED');
   });
 
-  it('QA TT-36: a revision copies the lessons with new ids, a second draft is refused, a discarded draft stays as history, and compare lists what changed', async () => {
+  it('QA TT-36: a revision copies the lessons with new ids, a discarded draft can be brought back, and compare lists what changed', async () => {
     const t = await publishedSchool();
     const before = await TimetableEntry.find({ tenantId: t.tenantId, versionId: t.versionId }).lean();
     const rev = ok<TimetableVersionDTO>(await t.send('post', `/timetable-versions/${t.versionId}/clone`, {}), 201);
@@ -94,8 +98,6 @@ describe('publishing a timetable (TT-34 to 37)', () => {
     expect(copies).toHaveLength(7);
     expect(copies.every((c) => !before.some((b) => b._id === c._id) && before.some((b) => b._id === c.copiedFromEntryId))).toBe(true);
     expect(await EntryFaculty.countDocuments({ tenantId: t.tenantId, versionId: rev.versionId })).toBe(7);
-    const second = expectError(await t.send('post', `/timetable-versions/${t.versionId}/clone`, {}), 409, 'DRAFT_EXISTS');
-    expect((second.details as unknown as { versionId: string }).versionId).toBe(rev.versionId);
 
     // Move one lesson, add one, remove one in the revision, then compare against the published version.
     const moved = copies.find((c) => c.copiedFromEntryId === t.lessons.monCMath)!;
@@ -113,6 +115,12 @@ describe('publishing a timetable (TT-34 to 37)', () => {
     expectError(await t.send('patch', `/timetable-entries/${moved._id}`, { notes: 'x' }), 409, 'VERSION_PUBLISHED');
     expectError(await t.send('post', `/timetable-versions/${t.versionId}/discard`), 409, 'VERSION_PUBLISHED');
     expect(ok<TimetableVersionDTO[]>(await t.send('get', `/timetable-plans/${t.planId}/versions`)).map((v) => v.phase)).toEqual(['DISCARDED', 'ACTIVE']);
+
+    // Discarding is not the end: the draft comes back with every lesson and can be changed again.
+    expectError(await t.send('post', `/timetable-versions/${rev.versionId}/clone`, {}), 409, 'VERSION_PUBLISHED');
+    expect(ok<TimetableVersionDTO>(await t.send('post', `/timetable-versions/${rev.versionId}/restore`))).toMatchObject({ status: 'DRAFT', phase: 'DRAFT', entryCount: 7 });
+    ok(await t.send('patch', `/timetable-entries/${moved._id}`, { notes: 'back again' }));
+    expectError(await t.send('post', `/timetable-versions/${t.versionId}/restore`), 409, 'VERSION_PUBLISHED');
   });
 
   it('QA TT-37: a future-dated revision leaves today on the old timetable, the resolver picks the right version on each date, and impossible start dates are refused', async () => {
@@ -125,7 +133,7 @@ describe('publishing a timetable (TT-34 to 37)', () => {
     expectError(await publish(t, rev.versionId, { effectiveFrom: '2028-01-01', acknowledgeWarnings: true }), 422, 'EFFECTIVE_DATE_INVALID');
     const start = plusDays(nextDate('MON'), 7);
     const done = ok<PublishResultDTO>(await publish(t, rev.versionId, { effectiveFrom: start, acknowledgeWarnings: true }));
-    expect(done).toMatchObject({ previousRunsUntil: plusDays(start, -1), message: `Published. It starts on ${start}. The current timetable runs until ${plusDays(start, -1)}.` });
+    expect(done).toMatchObject({ previousRunsUntil: plusDays(start, -1), message: `Published. It starts on ${nice(start)}. The current timetable runs until ${nice(plusDays(start, -1))}.` });
     expect(done.version.phase).toBe('UPCOMING');
     const versions = ok<TimetableVersionDTO[]>(await t.send('get', `/timetable-plans/${t.planId}/versions`));
     expect(versions.map((v) => [v.versionNumber, v.phase, v.effectiveFrom, v.effectiveTo])).toEqual([[2, 'UPCOMING', start, '2027-03-31'], [1, 'ACTIVE', today(), plusDays(start, -1)]]);
@@ -142,6 +150,140 @@ describe('publishing a timetable (TT-34 to 37)', () => {
     expectError(await publish(t, third.versionId, { effectiveFrom: plusDays(start, -3), acknowledgeWarnings: true }), 422, 'EFFECTIVE_DATE_INVALID');
     const windows = (await TimetableVersion.find({ tenantId: t.tenantId, status: 'PUBLISHED' }).sort({ versionNumber: 1 }).lean()).map((v) => [v.effectiveFrom!, v.effectiveTo!]);
     expect(windows[0]![1]! < windows[1]![0]!).toBe(true);
+  });
+
+  it('QA TT-36b: a new version can start empty beside the published one; replacing a version on the day it starts reads as Replaced, whether it was running or still to come', async () => {
+    const t = await publishedSchool();
+    const phases = async () => ok<TimetableVersionDTO[]>(await t.send('get', `/timetable-plans/${t.planId}/versions`)).map((v) => [v.versionName, v.phase]);
+    const scratch = async () => {
+      const made = ok<TimetableVersionDTO>(await t.send('post', `/timetable-plans/${t.planId}/versions`, {}), 201);
+      expect(made).toMatchObject({ status: 'DRAFT', entryCount: 0, sourceVersionId: null });
+      ok(await t.put(t.lesson('A', 'MATH', 'MON', 1), t.agent, made.versionId), 201);
+      return made.versionId;
+    };
+
+    // An empty version leaves the published one alone.
+    const second = await scratch();
+    expect(await phases()).toEqual([['Draft 2', 'DRAFT'], ['Version 1', 'ACTIVE']]);
+
+    // One-day changes made on lessons of the old timetable cannot follow, and the answer says so.
+    ok(await sub(t, t.lessons.monAMath, t.monday, t.spare.employeeId), 201);
+    const done = ok<PublishResultDTO>(await publish(t, second));
+    expect(done).toMatchObject({ cancelledOverrides: 1, movedOverrides: 0 });
+    expect(done.message).toBe('Published. It is the timetable in use from today. 1 one-day change was cancelled, because the lesson is different now. Check Daily Operations.');
+    expect(await phases()).toEqual([['Version 2', 'ACTIVE'], ['Version 1', 'SUPERSEDED']]);
+
+    // The same for a version that has not started yet: it must not stay "starts later" beside the one that replaced it.
+    const later = plusDays(today(), 14);
+    ok(await publish(t, await scratch(), { effectiveFrom: later, acknowledgeWarnings: true }));
+    const last = ok<PublishResultDTO>(await publish(t, await scratch(), { effectiveFrom: later, acknowledgeWarnings: true }));
+    expect(last.message).toBe(`Published. It starts on ${nice(later)}.`);
+    expect(await phases()).toEqual([['Version 4', 'UPCOMING'], ['Version 3', 'SUPERSEDED'], ['Version 2', 'ACTIVE'], ['Version 1', 'SUPERSEDED']]);
+  });
+
+  it('QA TT-36c: several drafts live side by side: each keeps its own lessons and name, one can be copied from another, and publishing one leaves the others alone', async () => {
+    const t = await publishedSchool();
+    const draft = async (body = {}) => ok<TimetableVersionDTO>(await t.send('post', `/timetable-plans/${t.planId}/versions`, body), 201);
+    const [one, two] = [await draft({ versionName: 'Exam term' }), await draft()];
+    expect([one, two].map((v) => [v.versionNumber, v.versionName, v.status])).toEqual([[2, 'Exam term', 'DRAFT'], [3, 'Draft 3', 'DRAFT']]);
+    ok(await t.put(t.lesson('A', 'MATH', 'MON', 1), t.agent, one.versionId), 201);
+    ok(await t.put(t.lesson('A', 'SCI', 'MON', 1), t.agent, two.versionId), 201);
+    ok(await t.put(t.lesson('B', 'SCI', 'MON', 2), t.agent, two.versionId), 201);
+
+    // A name makes a draft easy to find. Only drafts can be renamed, and an empty name is refused.
+    expect(ok<TimetableVersionDTO>(await t.send('patch', `/timetable-versions/${two.versionId}`, { versionName: 'Science first' })).versionName).toBe('Science first');
+    expectError(await t.send('patch', `/timetable-versions/${two.versionId}`, { versionName: ' ' }), 400, 'VALIDATION_FAILED');
+    expectError(await t.send('patch', `/timetable-versions/${t.versionId}`, { versionName: 'x' }), 409, 'VERSION_PUBLISHED');
+    const copy = ok<TimetableVersionDTO>(await t.send('post', `/timetable-versions/${two.versionId}/clone`, {}), 201);
+    expect(copy).toMatchObject({ versionName: 'Copy of Science first', entryCount: 2, sourceVersionId: null });
+
+    // A copy of a revision still knows the published lessons it came from, so one-day changes can follow it.
+    const revision = ok<TimetableVersionDTO>(await t.send('post', `/timetable-versions/${t.versionId}/clone`, {}), 201);
+    const revisionCopy = ok<TimetableVersionDTO>(await t.send('post', `/timetable-versions/${revision.versionId}/clone`, {}), 201);
+    expect(revisionCopy.sourceVersionId).toBe(t.versionId);
+    ok(await sub(t, t.lessons.monAMath, t.monday, t.spare.employeeId), 201);
+
+    const overview = ok<TimetableOverviewDTO>(await t.send('get', `/timetable/overview?locationId=${t.moh.locationId}`));
+    expect(overview).toMatchObject({ draftCount: 5, draftVersionId: revisionCopy.versionId, publishedName: 'Version 1' });
+
+    expect(ok<PublishResultDTO>(await publish(t, revisionCopy.versionId))).toMatchObject({ movedOverrides: 1, cancelledOverrides: 0 });
+    const list = ok<TimetableVersionDTO[]>(await t.send('get', `/timetable-plans/${t.planId}/versions`));
+    expect(Object.fromEntries(list.map((v) => [v.versionName, [v.phase, v.entryCount]]))).toEqual({ 'Exam term': ['DRAFT', 1], 'Science first': ['DRAFT', 2], 'Copy of Science first': ['DRAFT', 2], 'Revision of Version 1': ['DRAFT', 7], [list.find((v) => v.phase === 'ACTIVE')!.versionName]: ['ACTIVE', 7], 'Version 1': ['SUPERSEDED', 7] });
+  });
+
+  it('QA TT-36d: a version from scratch has a blank setup of its own; filling it in leaves the timetable in use alone, and publishing it switches the school over on that day', async () => {
+    const t = await publishedSchool();
+    const before = await weekly(t);
+    const made = ok<TimetableVersionDTO>(await t.send('post', `/timetable-plans/${t.planId}/versions`, { versionName: 'New shape', freshSetup: true }), 201);
+    expect(made).toMatchObject({ versionNumber: 2, versionName: 'New shape', status: 'DRAFT', entryCount: 0 });
+    expect(made.planId).not.toBe(t.planId);
+    const setup = made.planId;
+
+    // Nothing is filled in: no school days, no Daily Periods, no Subject Needs. The setup check says so, and Smart Draft waits.
+    expect(ok<TimetablePlanDTO>(await t.send('get', `/timetable-plans/${setup}`))).toMatchObject({ operatingDays: [], defaultBellScheduleId: null });
+    const codes = async () => ok<TimetableReadinessDTO>(await t.send('get', `/timetable-plans/${setup}/readiness`)).areas.flatMap((a) => a.items.map((i) => i.code));
+    expect(await codes()).toEqual(expect.arrayContaining(['NO_OPERATING_DAYS', 'NO_DAILY_PERIODS', 'NO_SUBJECT_NEEDS']));
+    expectError(await t.send('post', `/timetable-versions/${made.versionId}/smart-draft`, {}), 409, 'NOT_READY');
+    expect(ok<{ rows: { periodsNeeded: number }[] }>(await t.send('get', `/timetable-plans/${setup}/bell-resolution`)).rows.every((r) => r.periodsNeeded === 0)).toBe(true);
+    // Both versions are in one list, whichever setup you ask with, and a half-made setup is never taken for the school's own.
+    for (const id of [t.planId, setup]) expect(ok<TimetableVersionDTO[]>(await t.send('get', `/timetable-plans/${id}/versions`)).map((v) => v.versionName)).toEqual(['New shape', 'Version 1']);
+    expect(ok<DailyScheduleDTO>(await t.send('get', `/daily-schedule?planId=${setup}&date=${t.monday}`))).toMatchObject({ planId: t.planId, versionName: 'Version 1' });
+    const ctx = { tenantId: t.tenantId, userId: 'x', role: 'SCHOOL_ADMIN' as const, permissions: permissionsFor('SCHOOL_ADMIN'), requestId: null };
+    expect(await timetableService.getSchoolDays(ctx, t.moh.locationId, t.sessionId)).toEqual(['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']);
+
+    // Set it up: Monday to Friday, four long periods, and Maths 4 and Science 3 a week.
+    ok(await t.send('patch', `/timetable-plans/${setup}`, { version: 1, operatingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'] }));
+    ok(await t.send('post', `/timetable-plans/${setup}/bell-schedules/generate`, { name: 'Long', kind: 'REGULAR', start: '08:00', end: '12:00', periodMinutes: 60, breaks: [] }), 201);
+    ok(await t.send('post', '/subject-schedule-requirements/apply-grade', { planId: setup, classOfferingId: t.classOfferingId, items: [{ subjectOfferingId: t.offerings.MATH, periodsPerWeek: 4 }, { subjectOfferingId: t.offerings.SCI, periodsPerWeek: 3 }] }));
+    expect((await codes()).filter((c) => c.startsWith('NO_') && c !== 'NO_SUBJECT_NEEDS')).toEqual([]);
+    expect(ok<GenerationRunDTO>(await t.send('post', `/timetable-versions/${made.versionId}/smart-draft`, {}))).toMatchObject({ totalPeriods: 21, unresolvedCount: 0 });
+    expect((await weekly(t)).filter((row) => before.includes(row))).toEqual(before);
+    expect(ok<TimetablePlanDTO>(await t.send('get', `/timetable-plans/${t.planId}`)).operatingDays).toHaveLength(6);
+    expect(ok<CompareDTO>(await t.send('get', `/timetable-versions/${made.versionId}/compare?to=${t.versionId}`)).summary).toBe('It was set up from scratch, with its own school days and periods. It has 21 lessons; Version 1 has 7.');
+
+    // It takes over two weeks from now. Each day is read from the version, and the setup, that runs on it.
+    const start = plusDays(t.monday, 14);
+    const done = ok<PublishResultDTO>(await publish(t, made.versionId, { effectiveFrom: start, acknowledgeWarnings: true }));
+    expect(done).toMatchObject({ supersededVersionId: t.versionId, previousRunsUntil: plusDays(start, -1) });
+    expect(ok<TimetableVersionDTO[]>(await t.send('get', `/timetable-plans/${t.planId}/versions`)).map((v) => [v.versionName, v.phase])).toEqual([['New shape', 'UPCOMING'], ['Version 1', 'ACTIVE']]);
+    const saturdays = [plusDays(t.monday, 5), plusDays(start, 5)];
+    const week = await Promise.all([t.monday, saturdays[0]!, start, saturdays[1]!].map(async (d) => (await effective(t, `sectionId=${t.sections.A}&date=${d}`)).days[0]!));
+    expect(week.map((d) => [d.versionName, d.isSchoolDay])).toEqual([['Version 1', true], ['Version 1', true], ['New shape', true], ['New shape', false]]);
+    expect(ok<DailyScheduleDTO>(await t.send('get', `/daily-schedule?planId=${t.planId}&date=${start}`))).toMatchObject({ planId: setup, versionName: 'New shape' });
+    const held = await timetableService.getDayLessons(ctx, { locationId: t.moh.locationId, academicSessionId: t.sessionId, date: start });
+    expect(held).toMatchObject({ planId: setup, published: true, isSchoolDay: true, operatingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'] });
+    // A revision of it keeps the new setup.
+    expect(ok<TimetableVersionDTO>(await t.send('post', `/timetable-versions/${made.versionId}/clone`, {}), 201)).toMatchObject({ planId: setup, versionNumber: 3, entryCount: 21 });
+  });
+
+  it('QA TT-36e: a database from before this change loses its two old unique indexes at start, once, and nothing else', async () => {
+    await TimetablePlan.collection.createIndex({ tenantId: 1, locationId: 1, academicSessionId: 1 }, { unique: true });
+    await TimetableVersion.collection.createIndex({ tenantId: 1, planId: 1 }, { unique: true, partialFilterExpression: { isOpen: true } });
+    expect(await dropLegacyIndexes()).toEqual(['timetable_plans.tenantId_1_locationId_1_academicSessionId_1', 'timetable_versions.tenantId_1_planId_1']);
+    expect(await dropLegacyIndexes()).toEqual([]);
+  });
+
+  it('QA TT-37c: two different drafts published at the same moment never leave two timetables in use', async () => {
+    const t = await scheduleSchool();
+    const other = ok<TimetableVersionDTO>(await t.send('post', `/timetable-plans/${t.planId}/versions`, {}), 201);
+    ok(await t.put(t.lesson('A', 'MATH', 'MON', 1)), 201);
+    ok(await t.put(t.lesson('A', 'MATH', 'TUE', 1), t.agent, other.versionId), 201);
+    const done = await Promise.all([publish(t), publish(t, other.versionId)]);
+    expect(done.map((r) => r.status)).toEqual([200, 200]);
+    const phases = ok<TimetableVersionDTO[]>(await t.send('get', `/timetable-plans/${t.planId}/versions`)).map((v) => v.phase).sort();
+    expect(phases).toEqual(['ACTIVE', 'SUPERSEDED']);
+  });
+
+  it('QA TT-35b: a section with no Subject Needs and no lessons is not on the timetable, so it is not counted as incomplete', async () => {
+    const t = await scheduleSchool();
+    const zero = Object.values(t.offerings).map((subjectOfferingId) => ({ scope: 'SECTION', classOfferingId: t.classOfferingId, sectionOfferingId: t.sections.C, subjectOfferingId, periodsPerWeek: 0 }));
+    ok(await t.tt.put('/subject-schedule-requirements', { planId: t.planId, items: zero }));
+    ok(await t.send('post', `/timetable-versions/${t.versionId}/smart-draft`, {}));
+    const check = ok<VersionValidationDTO>(await t.send('post', `/timetable-versions/${t.versionId}/validate`));
+    expect(check).toMatchObject({ sectionsTotal: 2, sectionsComplete: 2, emptySections: [], unplacedCount: 0 });
+    expect(check.summary).toMatch(/^All 2 sections complete\. 0 clashes\./);
+    const rows = ok<{ rows: { label: string; periodsNeeded: number }[] }>(await t.send('get', `/timetable-plans/${t.planId}/bell-resolution`)).rows;
+    expect(rows.map((r) => [r.label, r.periodsNeeded])).toEqual([['8-A', 11], ['8-B', 11], ['8-C', 0]]);
   });
 
   it('QA TT-37b: two admins publishing at the same moment get one success, and the loser is told it was just published', async () => {
@@ -348,7 +490,7 @@ describe('one-day changes (QA 54 to 62)', () => {
     const absence = ok<AbsenceDTO[]>(await t.send('get', `/faculty-absence?planId=${t.planId}&date=${t.monday}`));
     expect(absence).toHaveLength(1);
     ok(await t.send('post', `/faculty-absence/${absence[0]!.absenceId}/cancel`));
-    expect(ok<DailyScheduleDTO>(await t.send('get', `/daily-schedule?planId=${t.planId}&date=${t.monday}`)).line).toBe('Nothing unusual today');
+    expect(ok<DailyScheduleDTO>(await t.send('get', `/daily-schedule?planId=${t.planId}&date=${t.monday}`)).line).toBe(t.monday === today() ? 'Nothing unusual today' : 'Nothing unusual on this day');
     expect(ok<DailyScheduleDTO>(await t.send('get', `/daily-schedule?planId=${t.planId}&date=${nextDate('SUN')}`)).line).toBe('Not a school day');
   });
 
@@ -380,6 +522,9 @@ describe('the effective schedule, views and what each person may see (TT-44 to 5
 
     const sectionWeek = await effective(t, `sectionId=${t.sections.A}&from=${t.monday}&to=${t.tuesday}`);
     expect(sectionWeek.days.map((d) => d.items.map((i) => `${i.subjectName}:${i.state}`))).toEqual([['Mathematics:SUBSTITUTED', 'Science:CANCELLED'], ['Mathematics:NORMAL']]);
+    // Before the timetable started, a school day is still a school day: only the timetable is missing.
+    const before = (await effective(t, `sectionId=${t.sections.A}&date=${plusDays(t.monday, -14)}`)).days[0]!;
+    expect(before).toMatchObject({ isSchoolDay: true, versionId: null, items: [] });
     const studentDay = await effective(t, `studentId=${student.student.studentId}&date=${t.monday}`);
     expect(studentDay.days[0]!.items.map((i) => i.entryId)).toEqual(sectionWeek.days[0]!.items.map((i) => i.entryId));
     // The spare teacher: the substituted lesson is theirs today, and their free periods are listed.
@@ -485,9 +630,10 @@ describe('reports, overview and security (TT-45 to 51)', () => {
   it('QA TT-46: the overview says which version is shown, how complete it is, what today needs, and which button comes next', async () => {
     const t = await scheduleSchool();
     const get = async () => ok<TimetableOverviewDTO>(await t.send('get', `/timetable/overview?locationId=${t.moh.locationId}`));
-    expect(await get()).toMatchObject({ next: 'OPEN_SCHEDULE', statusLine: 'Draft 1 · Draft', clashes: 0, needed: 33, placed: 0, coveragePercent: 0 });
+    expect(await get()).toMatchObject({ next: 'OPEN_SCHEDULE', statusLine: 'Draft 1 · not published yet', clashes: 0, needed: 33, placed: 0, coveragePercent: 0 });
     ok(await t.put(t.lesson('A', 'MATH', 'MON', 1)), 201);
-    expect(await get()).toMatchObject({ next: 'REVIEW_AND_PUBLISH', placed: 1, coveragePercent: 3, ux: { unresolved: 32, manualPercent: 100, autoTeacherPercent: 100, defaultRoomPercent: 100 } });
+    // Most periods are still to place, so the next step is the Schedule, not publishing.
+    expect(await get()).toMatchObject({ next: 'OPEN_SCHEDULE', placed: 1, coveragePercent: 3, ux: { unresolved: 32, manualPercent: 100, autoTeacherPercent: 100, defaultRoomPercent: 100 } });
     ok(await publish(t));
     const after = await get();
     expect(after).toMatchObject({ next: 'OPEN_DAILY_OPERATIONS', phase: 'ACTIVE', draftVersionId: null });
@@ -496,7 +642,10 @@ describe('reports, overview and security (TT-45 to 51)', () => {
     const faculty = await loginAs(t, 'FACULTY', t.maths);
     expect(ok<TimetableOverviewDTO>(await t.send('get', `/timetable/overview?locationId=${t.moh.locationId}`, {}, faculty.agent)).draftVersionId).toBeNull();
     const rev = ok<TimetableVersionDTO>(await t.send('post', `/timetable-versions/${t.versionId}/clone`, {}), 201);
-    expect(await get()).toMatchObject({ next: 'REVIEW_AND_PUBLISH', draftVersionId: rev.versionId, versionName: rev.versionName });
+    expect(await get()).toMatchObject({ next: 'OPEN_SCHEDULE', draftVersionId: rev.versionId, versionName: rev.versionName, statusLine: `${rev.versionName} · not published yet` });
+    // Smart Draft fills the gaps: now it is ready to check.
+    ok(await t.send('post', `/timetable-versions/${rev.versionId}/smart-draft`, {}));
+    expect(await get()).toMatchObject({ next: 'REVIEW_AND_PUBLISH', ux: { unresolved: 0 } });
   });
 
   it('QA SEC-TT-02: events are written for each step, bundles keep their limits, and another campus or another school cannot reach this timetable', async () => {
@@ -544,6 +693,15 @@ describe('the demo school (TT-26)', () => {
     const readiness = await planReadiness(ctx, plan._id);
     expect({ needsActions: readiness.needsActions, ready: readiness.ready }).toEqual({ needsActions: 0, ready: true });
     expect(await TimetableEntry.countDocuments({ tenantId: tenant._id })).toBe(57);
+    // Every class starts at Period 1 every day, with no empty period before the last lesson, and no day is two lessons longer than another.
+    const entries = await TimetableEntry.find({ tenantId: tenant._id }).lean();
+    const places = await EntrySection.find({ tenantId: tenant._id }).lean();
+    const starts = [...new Set(entries.map((e) => e.startMin))].sort((a, b) => a - b);
+    for (const section of new Set(places.map((x) => x.sectionOfferingId))) {
+      const days = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'].map((d) => places.filter((x) => x.sectionOfferingId === section && x.weekday === d).map((x) => starts.indexOf(entries.find((e) => e._id === x.entryId)!.startMin)).sort((a, b) => a - b));
+      for (const day of days) expect(day).toEqual(day.map((_, i) => i));
+      expect(Math.max(...days.map((d) => d.length)) - Math.min(...days.map((d) => d.length))).toBeLessThanOrEqual(1);
+    }
   }, 120_000);
 });
 

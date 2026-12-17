@@ -78,6 +78,21 @@ export async function writablePlan(ctx: ServiceContext, planId: string, db?: Cli
   return plan;
 }
 
+type CampusYear = Pick<TimetablePlanDoc, 'locationId' | 'academicSessionId'>;
+
+/**
+ * Every setup of one campus and year, the first one first. A plan row holds a setup (school days, Daily Periods, Subject Needs and so on).
+ * Most years have one. A version started from scratch gets a setup of its own, so filling it in never touches the timetable in use.
+ */
+export const setupsOf = (ctx: ServiceContext, of: CampusYear, db?: ClientSession): Promise<TimetablePlanDoc[]> =>
+  TimetablePlan.find({ tenantId: ctx.tenantId, locationId: of.locationId, academicSessionId: of.academicSessionId }).sort({ setupNumber: 1, createdAt: 1 }).session(db ?? null).lean<TimetablePlanDoc[]>().exec();
+
+/** Makes everyone who adds or publishes a version for this campus and year take turns, whichever setup it uses. */
+export const lockYear = (ctx: ServiceContext, of: CampusYear, db: ClientSession) => TimetablePlan.updateMany({ tenantId: ctx.tenantId, locationId: of.locationId, academicSessionId: of.academicSessionId }, { $set: { updatedBy: ctx.userId } }, { session: db });
+
+/** Makes everyone who changes one day of this plan take turns. */
+export const lockPlan = (ctx: ServiceContext, planId: string, db: ClientSession) => TimetablePlan.updateOne({ _id: planId, tenantId: ctx.tenantId }, { $set: { updatedBy: ctx.userId } }, { session: db });
+
 /** Editable rows carry a `version`; a PATCH built from an older copy is refused. */
 export function assertVersion(current: number, sent: number) {
   if (current !== sent) throw new AppError('VERSION_CONFLICT', undefined, { currentVersion: current });

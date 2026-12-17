@@ -9,6 +9,7 @@ import { itemLabel, lessonsFor, needItems, type NeedItem } from '../engine/cover
 import { explainUnplaced, moveOutcomes } from '../engine/alternatives';
 import { evaluate, rankSlots, slotsFor, targetOfItem, teachersOf, validOnly, type Target } from '../engine/rank';
 import { loadSnapshot } from '../engine/snapshot';
+import { tidyWeek } from '../engine/tidy';
 import type { EntryRec, Snapshot } from '../engine/types';
 import { readablePlan, writablePlan } from '../guards';
 import { ChangeSet, GenerationRun, type GenerationRunDoc } from '../models';
@@ -148,6 +149,8 @@ function plan(snap: Snapshot, mode: SmartDraftData['mode'], deadline: number): P
       if (remaining > 0 && !done.has(item.key)) unresolved.push(unresolvedOf(snap, item, remaining, 'TIME_UP', 'Smart Draft ran out of time. Run it again to continue.'));
     }
   }
+  // Everything is placed: now close the empty periods and even out the days, with the time that is left.
+  if (!timedOut) tidyWeek(snap, created, deadline);
   const entries = [...created].map((id) => snap.board.get(id)).filter((e): e is EntryRec => Boolean(e));
   return { entries, removedIds, unresolved, needed: items.reduce((n, i) => n + i.needed, 0), itemCount: items.length, timedOut, rev: snap.rev };
 }

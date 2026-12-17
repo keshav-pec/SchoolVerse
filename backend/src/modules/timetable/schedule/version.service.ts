@@ -1,16 +1,16 @@
-import { OPEN_VERSION_STATUSES, type CreateVersionData, type Permission, type TimetableVersionDTO, type VersionPhase } from '@shared';
+import { OPEN_VERSION_STATUSES, type CreateVersionData, type Permission, type RenameVersionData, type TimetableVersionDTO, type VersionPhase } from '@shared';
 import type { ClientSession } from 'mongoose';
 import { AppError } from '../../../core/errors';
-import { duplicateKeyFields } from '../../../db/errors';
 import { withTransaction } from '../../../db/transaction';
 import { can, type ServiceContext } from '../../../platform/rbac/tenant-context';
 import { User } from '../../../platform/users/user.model';
 import { todayFor } from '../../staff/status';
 import { recordTimetableAudit } from '../audit';
-import { readablePlan, writablePlan } from '../guards';
+import { lockYear, readablePlan, setupsOf, writablePlan } from '../guards';
+import { createFreshSetup } from '../plan.service';
 import { TimetableEntry, TimetableVersion, type TimetablePlanDoc, type TimetableVersionDoc } from '../models';
 
-/** TT-06 — versions. Part 3 only makes the first Draft and reads versions; Part 5 adds Ready, Publish and Revision. */
+/** TT-06 — versions: an empty Draft (a plan may have several at once), renaming one and reading them. Ready, Publish and Revision are in `publish.service`. */
 
 export async function loadVersion(ctx: ServiceContext, versionId: string, db?: ClientSession): Promise<TimetableVersionDoc> {
   const doc = await TimetableVersion.findOne({ _id: versionId, tenantId: ctx.tenantId }).session(db ?? null).lean<TimetableVersionDoc>();
@@ -33,11 +33,15 @@ export async function readableVersion(ctx: ServiceContext, versionId: string): P
 /** Draft and Ready until published; then Upcoming, Published (running) or Superseded, worked out from the dates. No nightly job. */
 export function phaseOf(version: Pick<TimetableVersionDoc, 'status' | 'effectiveFrom' | 'effectiveTo'>, today: string): VersionPhase {
   if (version.status === 'DRAFT' || version.status === 'READY' || version.status === 'DISCARDED') return version.status;
+  // Replaced on or before the day it started: it ends before it begins, so it is never the one in use and never the next one.
+  if (version.effectiveFrom && version.effectiveTo && version.effectiveTo < version.effectiveFrom) return 'SUPERSEDED';
   if (version.effectiveFrom && today < version.effectiveFrom) return 'UPCOMING';
   if (version.effectiveTo && today > version.effectiveTo) return 'SUPERSEDED';
   return 'ACTIVE';
 }
 
+/** Filter for versions that can still be changed. */
+export const OPEN = { status: { $in: [...OPEN_VERSION_STATUSES] } };
 export const isOpen = (version: Pick<TimetableVersionDoc, 'status'>) => OPEN_VERSION_STATUSES.includes(version.status);
 
 /** Published and discarded versions never change. The answer points at Create Revision. */
@@ -65,6 +69,7 @@ export async function versionDTOs(ctx: ServiceContext, versions: TimetableVersio
     effectiveTo: v.effectiveTo,
     publishedAt: v.publishedAt ? v.publishedAt.toISOString() : null,
     createdAt: v.createdAt.toISOString(),
+    updatedAt: v.updatedAt.toISOString(),
     phase: phaseOf(v, today),
     publishedByName: v.publishedBy ? (nameOf.get(v.publishedBy) ?? null) : null,
     publishedWarningCount: v.publishedWarningCount ?? 0,
@@ -72,26 +77,47 @@ export async function versionDTOs(ctx: ServiceContext, versions: TimetableVersio
   }));
 }
 
-export async function createDraft(ctx: ServiceContext, planId: string, data: CreateVersionData): Promise<TimetableVersionDTO> {
-  const plan = await writablePlan(ctx, planId);
-  const open = await TimetableVersion.findOne({ tenantId: ctx.tenantId, planId, isOpen: true }).select('_id versionName').lean<{ _id: string; versionName: string }>();
-  if (open) throw new AppError('DRAFT_EXISTS', undefined, { versionId: open._id });
+/** The next number for this campus and year. Call it inside a transaction that holds `lockYear`, so two people never get the same one. */
+export async function nextVersionNumber(ctx: ServiceContext, plan: TimetablePlanDoc, db: ClientSession): Promise<number> {
+  const last = await TimetableVersion.findOne({ tenantId: ctx.tenantId, planId: { $in: (await setupsOf(ctx, plan, db)).map((p) => p._id) } }).sort({ versionNumber: -1 }).select('versionNumber').session(db).lean<{ versionNumber: number }>();
+  return (last?.versionNumber ?? 0) + 1;
+}
+
+/** An empty draft. It uses the setup of the plan it is made in, or (`freshSetup`) starts with a blank setup that nobody else uses. */
+export async function createDraft(ctx: ServiceContext, besidePlanId: string, data: Partial<CreateVersionData>): Promise<TimetableVersionDTO> {
+  const beside = await writablePlan(ctx, besidePlanId);
   const id = await withTransaction(async (db) => {
-    const last = await TimetableVersion.findOne({ tenantId: ctx.tenantId, planId }).sort({ versionNumber: -1 }).select('versionNumber').session(db).lean<{ versionNumber: number }>();
-    const number = (last?.versionNumber ?? 0) + 1;
-    const [doc] = await TimetableVersion.create([{ tenantId: ctx.tenantId, schoolId: plan.schoolId, planId, versionNumber: number, versionName: data.versionName ?? `Draft ${number}`, status: 'DRAFT', isOpen: true, rev: 0, createdBy: ctx.userId, updatedBy: ctx.userId }], { session: db });
-    await recordTimetableAudit(ctx, db, { entityType: 'timetable_version', entityId: doc!._id, action: 'timetable_version.created', planId, locationId: plan.locationId, metadata: { versionNumber: number } });
+    await lockYear(ctx, beside, db);
+    const number = await nextVersionNumber(ctx, beside, db);
+    const plan = data.freshSetup ? await createFreshSetup(ctx, beside, db) : beside;
+    const planId = plan._id;
+    const [doc] = await TimetableVersion.create([{ tenantId: ctx.tenantId, schoolId: plan.schoolId, planId, versionNumber: number, versionName: data.versionName ?? `Draft ${number}`, status: 'DRAFT', rev: 0, createdBy: ctx.userId, updatedBy: ctx.userId }], { session: db });
+    await recordTimetableAudit(ctx, db, { entityType: 'timetable_version', entityId: doc!._id, action: 'timetable_version.created', planId, locationId: plan.locationId, metadata: { versionNumber: number, ...(data.freshSetup ? { freshSetup: true } : {}) } });
     return doc!._id;
-  }).catch((err: unknown) => {
-    if (duplicateKeyFields(err)) throw new AppError('DRAFT_EXISTS');
-    throw err;
   });
   return (await versionDTOs(ctx, [await loadVersion(ctx, id)]))[0]!;
 }
 
+/** Gives a draft a name people can find it by. The lessons are not touched, so nobody's open screen goes stale. */
+export async function renameDraft(ctx: ServiceContext, versionId: string, data: RenameVersionData): Promise<TimetableVersionDTO> {
+  const version = await loadVersion(ctx, versionId);
+  const plan = await writablePlan(ctx, version.planId);
+  assertEditable(version);
+  if (version.versionName !== data.versionName) {
+    await withTransaction(async (db) => {
+      const done = await TimetableVersion.findOneAndUpdate({ _id: versionId, tenantId: ctx.tenantId, ...OPEN }, { $set: { versionName: data.versionName, updatedBy: ctx.userId } }, { session: db });
+      if (!done) throw new AppError('VERSION_PUBLISHED', undefined, { versionId });
+      await recordTimetableAudit(ctx, db, { entityType: 'timetable_version', entityId: versionId, action: 'timetable_version.renamed', planId: plan._id, locationId: plan.locationId, changes: [{ field: 'versionName', from: version.versionName, to: data.versionName }] });
+    });
+  }
+  return (await versionDTOs(ctx, [await loadVersion(ctx, versionId)]))[0]!;
+}
+
+/** Every version of the plan's campus and year, newest first, whichever setup each one uses (`planId` says which). */
 export async function listVersions(ctx: ServiceContext, planId: string): Promise<TimetableVersionDTO[]> {
-  await readablePlan(ctx, planId);
-  const versions = await TimetableVersion.find({ tenantId: ctx.tenantId, planId, ...(canReadDrafts(ctx) ? {} : { status: 'PUBLISHED' }) }).sort({ versionNumber: -1 }).lean<TimetableVersionDoc[]>();
+  const plan = await readablePlan(ctx, planId);
+  const setups = (await setupsOf(ctx, plan)).filter((p) => p.status !== 'ARCHIVED' || p._id === planId);
+  const versions = await TimetableVersion.find({ tenantId: ctx.tenantId, planId: { $in: setups.map((p) => p._id) }, ...(canReadDrafts(ctx) ? {} : { status: 'PUBLISHED' }) }).sort({ versionNumber: -1 }).lean<TimetableVersionDoc[]>();
   return versionDTOs(ctx, versions);
 }
 
