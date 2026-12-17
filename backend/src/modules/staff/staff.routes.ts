@@ -1,17 +1,26 @@
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import {
+  bulkFixStaffImportSchema,
   changeEmployeeStatusSchema,
+  commitImportSchema,
   createAcademicAssignmentsSchema,
   createEmployeeSchema,
   createLocationAssignmentSchema,
   createMasterSchema,
   createResponsibilitySchema,
+  createStaffImportFieldsSchema,
   employeeCodeAvailabilityQuerySchema,
   employeeHistoryQuerySchema,
   endAssignmentSchema,
+  excludeImportRowsSchema,
   exitEmployeeSchema,
+  fixStaffImportRowSchema,
+  IMPORT_MAX_BYTES,
+  importRowIdsSchema,
+  importRowsQuerySchema,
   listEmployeesQuerySchema,
   listMastersQuerySchema,
+  mapStaffImportSchema,
   transferSchema,
   updateEmployeeSchema,
   updateMasterSchema,
@@ -19,14 +28,17 @@ import {
 } from '@shared';
 import { z } from 'zod';
 import { created, mount, noContent, ok } from '../../core/http';
-import { validate } from '../../core/validate';
+import { singleCsvUpload } from '../../core/upload';
+import { parseOrThrow, validate } from '../../core/validate';
 import { authenticate } from '../../platform/auth/authenticate';
+import { limiter } from '../../platform/identity/rate-limit';
 import { requirePermission } from '../../platform/rbac/require-permission';
 import { contextOf } from '../../platform/rbac/tenant-context';
 import * as academic from './academic-assignment.service';
 import * as employees from './employee.service';
 import { getEmployeeHistory } from './history.service';
 import { identityRouter } from './identity.routes';
+import * as imports from './import.service';
 import * as lifecycle from './lifecycle.service';
 import * as locations from './location-assignment.service';
 import { departmentService, designationService } from './master.service';
@@ -82,6 +94,91 @@ staffRouter.post('/employees', requirePermission('employee:manage'), validate({ 
 // Before `/employees/:id`, which would otherwise read "code-availability" as an id.
 staffRouter.get('/employees/code-availability', requirePermission('employee:manage'), validate({ query: employeeCodeAvailabilityQuerySchema }), async (req, res) => {
   ok(res, await employees.checkEmployeeCodeAvailability(contextOf(req), res.locals.query));
+});
+
+// ───────────────────────────────────────────────────────────── import from a file (before `/employees/:id`, like the code check)
+
+const importRowParams = z.object({ id: uuidSchema, rowId: uuidSchema });
+const csvUpload = singleCsvUpload('file', IMPORT_MAX_BYTES);
+const sendCsv = (res: Response, name: string, body: string) => {
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.send(body);
+};
+// Adding many people is the same right as adding one.
+const mayImport = requirePermission('employee:manage');
+const importPath = '/employees/imports/:id';
+
+staffRouter.get('/employees/imports/template.csv', mayImport, async (req, res) => {
+  sendCsv(res, 'staff-import-sample.csv', await imports.templateCsv(contextOf(req)));
+});
+
+staffRouter.get('/employees/imports', mayImport, async (req, res) => {
+  ok(res, await imports.listImports(contextOf(req)));
+});
+
+staffRouter.post('/employees/imports', mayImport, limiter(30), csvUpload, async (req, res) => {
+  created(res, await imports.createImport(contextOf(req), req.file, parseOrThrow(createStaffImportFieldsSchema, req.body)));
+});
+
+staffRouter.get(importPath, mayImport, validate({ params: idParams }), async (req, res) => {
+  ok(res, await imports.getImport(contextOf(req), req.params.id as string));
+});
+
+staffRouter.post(`${importPath}/map`, mayImport, validate({ params: idParams, body: mapStaffImportSchema }), async (req, res) => {
+  ok(res, await imports.mapImport(contextOf(req), req.params.id as string, req.body));
+});
+
+// Every fix on the review screen checks the file again, so someone fixing rows one by one needs a generous limit.
+staffRouter.post(`${importPath}/validate`, mayImport, limiter(300), validate({ params: idParams }), async (req, res) => {
+  ok(res, await imports.validateImport(contextOf(req), req.params.id as string));
+});
+
+staffRouter.get(`${importPath}/rows`, mayImport, validate({ params: idParams, query: importRowsQuerySchema }), async (req, res) => {
+  ok(res, await imports.listRows(contextOf(req), req.params.id as string, res.locals.query));
+});
+
+staffRouter.patch(`${importPath}/rows/:rowId`, mayImport, validate({ params: importRowParams, body: fixStaffImportRowSchema }), async (req, res) => {
+  ok(res, await imports.fixRow(contextOf(req), req.params.id as string, req.params.rowId as string, req.body));
+});
+
+staffRouter.post(`${importPath}/rows/exclude`, mayImport, validate({ params: idParams, body: excludeImportRowsSchema }), async (req, res) => {
+  ok(res, await imports.excludeRows(contextOf(req), req.params.id as string, req.body));
+});
+
+staffRouter.post(`${importPath}/rows/restore`, mayImport, validate({ params: idParams, body: importRowIdsSchema }), async (req, res) => {
+  ok(res, await imports.restoreRows(contextOf(req), req.params.id as string, req.body));
+});
+
+staffRouter.post(`${importPath}/rows/acknowledge`, mayImport, validate({ params: idParams, body: importRowIdsSchema }), async (req, res) => {
+  ok(res, await imports.acknowledgeRows(contextOf(req), req.params.id as string, req.body));
+});
+
+staffRouter.post(`${importPath}/bulk-fix`, mayImport, limiter(150), validate({ params: idParams, body: bulkFixStaffImportSchema }), async (req, res) => {
+  ok(res, await imports.bulkFix(contextOf(req), req.params.id as string, req.body));
+});
+
+staffRouter.get(`${importPath}/issues`, mayImport, validate({ params: idParams }), async (req, res) => {
+  ok(res, await imports.getIssues(contextOf(req), req.params.id as string));
+});
+
+staffRouter.get(`${importPath}/issues.csv`, mayImport, validate({ params: idParams }), async (req, res) => {
+  sendCsv(res, 'staff-import-errors.csv', await imports.issuesCsv(contextOf(req), req.params.id as string));
+});
+
+staffRouter.get(`${importPath}/report.csv`, mayImport, validate({ params: idParams }), async (req, res) => {
+  sendCsv(res, 'staff-import-report.csv', await imports.reportCsv(contextOf(req), req.params.id as string));
+});
+
+staffRouter.get(`${importPath}/preview`, mayImport, validate({ params: idParams }), async (req, res) => {
+  ok(res, await imports.getPreview(contextOf(req), req.params.id as string));
+});
+
+// One request per batch of IMPORT_COMMIT_BATCH people: a full 2,000-row file is 40 requests.
+staffRouter.post(`${importPath}/commit`, mayImport, limiter(100), validate({ params: idParams, body: commitImportSchema }), async (req, res) => {
+  ok(res, await imports.commitImport(contextOf(req), req.params.id as string, req.body));
 });
 
 staffRouter.get('/employees/:id', requirePermission('employee:directory'), validate({ params: idParams }), async (req, res) => {

@@ -175,15 +175,18 @@ function codePrefix(code: string): string {
   return (match?.[1] ?? code).replace(/[-/_]+$/, '').slice(0, 15) || 'EMP';
 }
 
-/** One past the highest `PREFIX-NNN` already used in this school (exited employees included, as their codes stay taken). */
-async function nextFreeCode(ctx: ServiceContext, schoolId: string, prefix: string): Promise<string> {
+/**
+ * One past the highest `PREFIX-NNN` already used in this school (exited employees included, as their codes stay taken).
+ * `reserved` codes are skipped too: the import passes the codes typed elsewhere in its file.
+ */
+export async function nextFreeCode(ctx: ServiceContext, schoolId: string, prefix: string, reserved: ReadonlySet<string> = new Set()): Promise<string> {
   const rows = await Employee.find({ tenantId: ctx.tenantId, schoolId, employeeCode: { $regex: `^${escapeRegex(prefix)}-\\d+$` } })
     .select('employeeCode')
     .lean<{ employeeCode: string }[]>();
   const used = new Set(rows.map((r) => r.employeeCode));
   let n = rows.reduce((max, r) => Math.max(max, Number(r.employeeCode.slice(prefix.length + 1))), 0) + 1;
   let code = `${prefix}-${String(n).padStart(3, '0')}`;
-  while (used.has(code)) code = `${prefix}-${String(++n).padStart(3, '0')}`;
+  while (used.has(code) || reserved.has(code)) code = `${prefix}-${String(++n).padStart(3, '0')}`;
   return code;
 }
 
@@ -223,8 +226,11 @@ function mapDuplicate(err: unknown): never {
   throw err;
 }
 
-/** One transaction: the person (or the existing one, on a rehire), the employee and the primary location placement. */
-export async function createEmployee(ctx: ServiceContext, data: CreateEmployeeData): Promise<EmployeeProfileDTO> {
+/**
+ * One transaction: the person (or the existing one, on a rehire), the employee and the primary location placement.
+ * `alsoInTransaction` runs in that same transaction (the import marks its row there); if it throws, nobody is added.
+ */
+export async function createEmployee(ctx: ServiceContext, data: CreateEmployeeData, alsoInTransaction?: (employeeId: string, db: ClientSession) => Promise<void>): Promise<EmployeeProfileDTO> {
   const school = await getCurrentSchool(ctx);
   if (!school) throw AppError.notFound('Set up the school profile before adding staff.');
 
@@ -334,6 +340,7 @@ export async function createEmployee(ctx: ServiceContext, data: CreateEmployeeDa
         changes: diffFields({}, placement!.toObject(), ['locationId', 'isPrimary', 'effectiveFrom']),
         employeeId: employee._id,
       });
+      await alsoInTransaction?.(employee._id, db);
       return employee._id;
     });
     return await profileOf(ctx, await loadEmployee(ctx, employeeId));

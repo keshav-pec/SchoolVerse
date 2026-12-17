@@ -7,6 +7,7 @@ import {
   EXIT_REASON_CATEGORIES,
   MASTER_STATUSES,
 } from '../enums';
+import { STAFF_IMPORT_BULK_FIELDS, STAFF_IMPORT_FIELDS, STAFF_IMPORT_MODES } from '../staff-import';
 import { paginationQuerySchema, personNameSchema, uuidSchema } from './common';
 import { countrySchema, optionalDateSchema, optionalEmailSchema, optionalPhoneSchema, optionalText, phoneSchema, postalCodeError, requiredDateSchema, requiredText } from './fields';
 
@@ -349,3 +350,29 @@ export const exitEmployeeSchema = z
 export type ExitEmployeeData = z.output<typeof exitEmployeeSchema>;
 
 export const employeeHistoryQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(200).default(100) });
+
+// ───────────────────────────────────────────────────────────── import (rows, commit and leave-out bodies are the student import's)
+
+/** The text fields sent beside the CSV file. */
+export const createStaffImportFieldsSchema = z
+  .object({
+    mode: z.enum(STAFF_IMPORT_MODES, { message: 'Choose who is in this file.' }),
+    locationId: uuidSchema,
+  })
+  .strict();
+export type CreateStaffImportFields = z.output<typeof createStaffImportFieldsSchema>;
+
+export const mapStaffImportSchema = z
+  .object({ mapping: z.partialRecord(z.enum(STAFF_IMPORT_FIELDS), z.string().trim().max(120).nullable()) })
+  .strict();
+export type MapStaffImportData = z.output<typeof mapStaffImportSchema>;
+
+export const fixStaffImportRowSchema = z
+  .object({ values: z.partialRecord(z.enum(STAFF_IMPORT_FIELDS), z.string().trim().max(200)) })
+  .strict();
+export type FixStaffImportRowData = z.output<typeof fixStaffImportRowSchema>;
+
+export const bulkFixStaffImportSchema = z
+  .object({ field: z.enum(STAFF_IMPORT_BULK_FIELDS), from: z.string().trim().max(200), to: z.string().trim().min(1, 'Choose the new value.').max(200) })
+  .strict();
+export type BulkFixStaffImportData = z.output<typeof bulkFixStaffImportSchema>;

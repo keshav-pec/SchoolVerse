@@ -70,22 +70,25 @@ async function setStatus(employee: EmployeeDoc, to: EmployeeDoc['status'], extra
   );
 }
 
+/** The status change itself, inside the caller's transaction. */
+export async function applyEmployeeStatus(ctx: ServiceContext, employeeId: string, data: ChangeEmployeeStatusData, db: ClientSession): Promise<void> {
+  const employee = await loadEmployee(ctx, employeeId, db);
+  assertWritable(employee);
+  const to = assertEmployeeTransition(employee.status, ACTION_FOR_TARGET[data.to]);
+  await setStatus(employee, to, {}, db, ctx.userId);
+  await recordStaffAudit(auditScopeOf(ctx), db, {
+    entityType: 'employee',
+    entityId: employeeId,
+    action: 'employee.status_changed',
+    changes: [{ field: 'status', from: employee.status, to }],
+    employeeId,
+    metadata: data.reason ? { reason: data.reason } : {},
+  });
+}
+
 /** Activate, put on leave, suspend or return. */
 export async function changeEmployeeStatus(ctx: ServiceContext, employeeId: string, data: ChangeEmployeeStatusData): Promise<EmployeeProfileDTO> {
-  await withTransaction(async (db) => {
-    const employee = await loadEmployee(ctx, employeeId, db);
-    assertWritable(employee);
-    const to = assertEmployeeTransition(employee.status, ACTION_FOR_TARGET[data.to]);
-    await setStatus(employee, to, {}, db, ctx.userId);
-    await recordStaffAudit(auditScopeOf(ctx), db, {
-      entityType: 'employee',
-      entityId: employeeId,
-      action: 'employee.status_changed',
-      changes: [{ field: 'status', from: employee.status, to }],
-      employeeId,
-      metadata: data.reason ? { reason: data.reason } : {},
-    });
-  });
+  await withTransaction((db) => applyEmployeeStatus(ctx, employeeId, data, db));
   return profileOf(ctx, await loadEmployee(ctx, employeeId));
 }
 

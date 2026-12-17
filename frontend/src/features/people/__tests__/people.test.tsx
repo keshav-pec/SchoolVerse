@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Route, Routes } from 'react-router';
-import { EMPLOYEE_CATEGORY_LABELS, ROLE_LABELS, type ProfileChangeRequestDTO } from '@shared';
+import { EMPLOYEE_CATEGORY_LABELS, ROLE_LABELS, type ProfileChangeRequestDTO, type StaffImportDTO, type StaffImportRowDTO } from '@shared';
 import { MyProfilePage } from '@/features/me/my-profile-page';
 import { RequireAuth, RequirePeopleAdmin } from '@/routes/guards';
 import { EMPLOYEE_ID, employeeProfile, restrictedProfile, selfProfile } from '@/test/fixtures';
@@ -10,6 +10,8 @@ import { API, Ready, mockApi, pickOption, renderWithApp, type Handlers } from '@
 import { AddEmployeeDrawer } from '../add-employee-drawer';
 import { ColleaguesPage } from '../colleagues-page';
 import { EmployeePage } from '../employee-page';
+import { StaffImportPage } from '../import-page';
+import { StaffImportsPage } from '../imports-page';
 import { PeoplePage } from '../people-page';
 import { AcademicTab } from '../tabs/academic-tab';
 import { AccountTab } from '../tabs/account-tab';
@@ -606,5 +608,160 @@ describe('Employee record tabs', () => {
     );
     expect(await screen.findByRole('heading', { name: 'Work details' })).toBeInTheDocument();
     expect(screen.queryByText('Maximum workload')).not.toBeInTheDocument();
+  });
+});
+
+describe('Importing staff (FSI)', () => {
+  const master = (name: string, status = 'ACTIVE') => ({ departmentId: name, designationId: name, code: name.toUpperCase(), name, status });
+  const lists: Handlers = {
+    [`GET ${API}/departments`]: { data: [master('Academics'), master('Old Wing', 'INACTIVE')] },
+    [`GET ${API}/designations`]: { data: [master('PGT'), master('Clerk')] },
+    [`GET ${API}/master/locations`]: { data: [{ locationId: 'l2', displayName: 'City Campus', locationCode: 'CTY', isPrimary: false }, { locationId: 'l1', displayName: 'Main Campus', locationCode: 'MAIN', isPrimary: true }] },
+  };
+  const summary = { total: 3, ready: 1, needsAttention: 2, imported: 0, skipped: 0, excluded: 0, message: '3 rows: 1 ready, 2 need attention' };
+  const imp = (overrides: Partial<StaffImportDTO> = {}): StaffImportDTO => ({
+    importId: 'imp1', fileName: 'staff.csv', mode: 'EXISTING_STAFF', status: 'VALIDATED', locationId: 'l1', headers: ['Name', 'DOJ', 'Dept'], ignoredHeaders: [],
+    mapping: { firstName: 'Name', joiningDate: 'DOJ' }, missingRequired: [], summary, createdAt: '2026-12-17T10:00:00.000Z', ...overrides,
+  });
+  const row: StaffImportRowDTO = {
+    rowId: 'r2', rowNumber: 2, status: 'NEEDS_ATTENTION', employeeId: null,
+    values: { firstName: 'Amit Roy', employeeCategory: 'Teaching', joiningDate: '31/02/2020', departmentName: 'Sports', designationName: 'PGT' },
+    source: { Name: 'Amit Roy', DOJ: '31/02/2020', Dept: 'Sports' },
+    issues: [{ code: 'JOINING_DATE_INVALID', level: 'ERROR', field: 'joiningDate', message: '“31/02/2020” is not a date we can read.', suggestedFix: 'Write the day first.' }],
+  };
+  const openImport = (handlers: Handlers) => {
+    const api = mockApi('SCHOOL_ADMIN', { ...lists, ...handlers });
+    renderWithApp(
+      <Routes>
+        <Route path="/people/imports/:importId" element={<StaffImportPage />} />
+      </Routes>,
+      { route: '/people/imports/imp1' },
+    );
+    return api;
+  };
+  const review = (handlers: Handlers = {}) =>
+    openImport({
+      [`GET ${API}/employees/imports/imp1`]: { data: imp() },
+      [`POST ${API}/employees/imports/imp1/validate`]: { data: imp() },
+      [`GET ${API}/employees/imports/imp1/rows`]: { data: { items: [row], page: 1, pageSize: 25, total: 1 } },
+      [`GET ${API}/employees/imports/imp1/issues`]: {
+        data: {
+          summary,
+          groups: [
+            {
+              code: 'DEPARTMENT_UNKNOWN', level: 'ERROR', title: 'Department is missing or not on your list', suggestedFix: 'Choose one from your list.', count: 3, rowNumbers: [2, 3, 4], ignorable: false,
+              values: [{ field: 'departmentName', value: 'Acadmics', count: 2, suggestion: 'Academics' }, { field: 'departmentName', value: 'Sports', count: 1, suggestion: null }],
+            },
+          ],
+        },
+      },
+      ...handlers,
+    });
+
+  it('FSI-UI-1: the upload page offers the sample file and a popup with the school’s own values, ready to copy', async () => {
+    mockApi('SCHOOL_ADMIN', { ...lists, [`GET ${API}/employees/imports`]: { data: [] } });
+    renderWithApp(<StaffImportsPage />);
+    const user = userEvent.setup();
+    expect(screen.getByRole('link', { name: /download sample file/i })).toHaveAttribute('href', '/api/v1/employees/imports/template.csv');
+    // The main campus is picked already.
+    await waitFor(() => expect(screen.getByLabelText(/^location/i)).toHaveTextContent('Main Campus'));
+    await user.click(screen.getByRole('button', { name: /upload and match columns/i }));
+    expect(await screen.findByText('Choose the CSV file to upload.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /see allowed values/i }));
+    const popup = await screen.findByRole('dialog', { name: /allowed values/i });
+    const departments = within(popup).getByRole('region', { name: 'Department' });
+    expect(within(departments).getByText('Academics')).toBeInTheDocument();
+    expect(within(departments).queryByText('Old Wing')).not.toBeInTheDocument(); // inactive ones cannot be used
+    expect(within(popup).getByRole('region', { name: 'Category' })).toHaveTextContent('Non-teaching staff');
+    await user.click(within(popup).getByRole('button', { name: /copy the designation list/i }));
+    expect(await navigator.clipboard.readText()).toBe('PGT\nClerk');
+    await user.click(within(popup).getByRole('button', { name: 'Copy Main Campus' }));
+    expect(await navigator.clipboard.readText()).toBe('Main Campus');
+  });
+
+  it('FSI-UI-2: a school with no departments yet is told first and can add the common ones there', async () => {
+    const api = mockApi('SCHOOL_ADMIN', {
+      ...lists,
+      [`GET ${API}/departments`]: { data: [] },
+      [`GET ${API}/employees/imports`]: { data: [] },
+      [`POST ${API}/departments/suggested`]: { data: { created: [master('Academics')], skipped: 0 } },
+    });
+    renderWithApp(<StaffImportsPage />);
+    expect(await screen.findByText('You have no departments yet')).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: /add suggested departments/i }));
+    await waitFor(() => expect(api.callsTo('/departments/suggested', 'POST')).toHaveLength(1));
+  });
+
+  it('FSI-UI-3: the matching step says what happens to missing columns and which private columns were not saved', async () => {
+    const api = openImport({
+      [`GET ${API}/employees/imports/imp1`]: { data: imp({ status: 'MAPPED', ignoredHeaders: ['PAN No', 'Salary'] }) },
+      [`POST ${API}/employees/imports/imp1/map`]: { status: 400, error: { code: 'VALIDATION_FAILED', message: '“Name” is chosen for both First name and Last name.' } },
+    });
+    expect(await screen.findByText(/we did not read or save: PAN No, Salary/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/you can set it for everyone in the next step/i)).toHaveLength(3);
+    const user = userEvent.setup();
+    await pickOption(user, screen.getByLabelText('File column for Department'), 'Dept');
+    await user.click(screen.getByRole('button', { name: /check the file/i }));
+    expect(api.callsTo('/map', 'POST')[0]!.body).toMatchObject({ mapping: { firstName: 'Name', departmentName: 'Dept' } });
+    expect(await screen.findByText(/is chosen for both/i)).toBeInTheDocument();
+  });
+
+  it('FSI-UI-4: the likely value is picked already, and a value that is really new can be added to the list', async () => {
+    const api = review({ [`POST ${API}/employees/imports/imp1/bulk-fix`]: { data: { matched: 2, changed: 2 } }, [`POST ${API}/departments`]: { data: master('Sports') } });
+    const user = userEvent.setup();
+    const guess = await screen.findByLabelText('New department for “Acadmics”');
+    expect(guess).toHaveTextContent('Academics');
+    const line = (text: string) => within(screen.getByText(text).closest('li')!);
+    expect(line('Department “Sports”').getByRole('button', { name: 'Change All' })).toBeDisabled();
+    await user.click(line('Department “Acadmics”').getByRole('button', { name: 'Change All' }));
+    await user.click(await screen.findByRole('button', { name: 'Change Rows' }));
+    await waitFor(() => expect(api.callsTo('/bulk-fix', 'POST')[0]?.body).toEqual({ field: 'departmentName', from: 'Acadmics', to: 'Academics' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+
+    const before = api.callsTo('/validate', 'POST').length;
+    await user.click(line('Department “Sports”').getByRole('button', { name: /add as new department/i }));
+    await user.click(await screen.findByRole('button', { name: 'Add Department' }));
+    await waitFor(() => expect(api.callsTo('/departments', 'POST')[0]?.body).toEqual({ name: 'Sports', code: 'SPORTS' }));
+    await waitFor(() => expect(api.callsTo('/validate', 'POST').length).toBe(before + 1));
+  });
+
+  it('FSI-UI-5: Fix Row puts the field with the problem first and says what is wrong; importing shows the numbers and where to go next', async () => {
+    let done = false;
+    const after = { ...summary, ready: 0, imported: 1, message: '3 rows: 0 ready, 2 need attention, 1 imported' };
+    const api = review({
+      [`PATCH ${API}/employees/imports/imp1/rows/r2`]: { data: row },
+      [`GET ${API}/employees/imports/imp1`]: () => ({ data: done ? imp({ status: 'COMMITTED', summary: after }) : imp() }),
+      [`GET ${API}/employees/imports/imp1/issues`]: () => ({ data: { summary: done ? after : summary, groups: [] } }),
+      [`GET ${API}/employees/imports/imp1/preview`]: { data: { total: 3, eligible: 1, excluded: 0, needsAttention: 2, imported: 0, correctedRows: 0, codesToMake: 1, mode: 'EXISTING_STAFF', byCategory: [{ name: 'Teaching staff', count: 1 }], byLocation: [{ name: 'Main Campus', count: 1 }] } },
+      [`POST ${API}/employees/imports/imp1/commit`]: () => {
+        done = true;
+        return { data: { imported: 1, skipped: 0, failed: 0, remaining: 0, summary: after } };
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Fix Row' }));
+    const dialog = await screen.findByRole('alertdialog', { name: /fix row 2/i });
+    const date = within(dialog).getByLabelText(/^joining date/i);
+    expect(within(dialog).getAllByRole('textbox')[0]).toBe(date);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/is not a date we can read/i);
+    // The full name sits in one cell, so an empty Last name is fine. It is needed again when only one word is left.
+    expect(within(dialog).getByLabelText(/^last name/i)).not.toBeRequired();
+    await user.type(within(dialog).getByLabelText(/^first name/i), '{Backspace}{Backspace}{Backspace}{Backspace}');
+    expect(within(dialog).getByLabelText(/^last name/i)).toBeRequired();
+    await user.type(within(dialog).getByLabelText(/^first name/i), ' Roy');
+    await user.clear(date);
+    await user.type(date, '29/02/2020');
+    await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(api.callsTo('/rows/r2', 'PATCH')[0]?.body).toEqual({ values: { joiningDate: '29/02/2020' } }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: /import ready rows/i }));
+    const preview = await screen.findByTestId('import-preview');
+    expect(preview).toHaveTextContent('Main Campus: 1');
+    expect(preview).toHaveTextContent(/codes we will make\s*1/i);
+    await user.click(screen.getByRole('button', { name: 'Import 1 Person' }));
+    expect(await screen.findByText(/1 person is now in Faculty & Staff/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /go to faculty & staff/i })).toHaveAttribute('href', '/people');
   });
 });

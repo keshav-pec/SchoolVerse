@@ -13,6 +13,7 @@ import { Pager } from '@/components/sv/pager';
 import { BackLink } from '@/components/sv/back-link';
 import { messageFor } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
+import { cn } from '@/lib/utils';
 
 /**
  * The pieces shared by every CSV import screen (rooms, students): the file picker, the list of earlier uploads, the column matching
@@ -43,6 +44,29 @@ export function CsvFileField({ id, hint, onFile }: { id: string; hint: ReactNode
       />
       <p className="text-[13px] text-muted">{hint}</p>
     </div>
+  );
+}
+
+/** Where an uploaded file of people (students, staff) has got to. */
+export const IMPORT_STATUS_TEXT = { UPLOADED: 'Columns to match', MAPPED: 'Ready to check', VALIDATED: 'Checked', COMMITTED: 'Imported' } as const;
+
+/** “Who is in the file?”: two or more choices as cards, each with a line that says what it does. */
+export function ImportModeCards<M extends string>({ legend, modes, value, onChange }: { legend: string; modes: readonly { value: M; title: string; text: string }[]; value: M; onChange: (mode: M) => void }) {
+  return (
+    <fieldset>
+      <legend className="mb-2 text-sm font-semibold">{legend}</legend>
+      <div className="grid gap-3 sm:grid-cols-2" role="radiogroup">
+        {modes.map((m) => (
+          <label key={m.value} className={cn('flex cursor-pointer gap-3 rounded-xl border p-3', value === m.value ? 'border-brand bg-brand-soft' : 'border-line hover:border-brand/40')}>
+            <input type="radio" name="import-mode" value={m.value} checked={value === m.value} onChange={() => onChange(m.value)} className="mt-1 size-4 accent-[var(--color-brand)]" />
+            <span>
+              <span className="block text-sm font-bold">{m.title}</span>
+              <span className="block text-[13px] text-muted">{m.text}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
@@ -105,6 +129,7 @@ export function ColumnMappingStep<F extends string>({
   matched: initial,
   headers,
   noun,
+  hints = {},
   onCheck,
   checking,
 }: {
@@ -116,6 +141,8 @@ export function ColumnMappingStep<F extends string>({
   headers: string[];
   /** “room”, “student”: used in “Every room needs them.” */
   noun: string;
+  /** A line under a column's picker, for example what happens when the file does not have it. */
+  hints?: Partial<Record<F, string>>;
   onCheck: (mapping: Partial<Record<F, string | null>>) => Promise<unknown>;
   checking: boolean;
 }) {
@@ -143,12 +170,15 @@ export function ColumnMappingStep<F extends string>({
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2" aria-label="Columns to match">
           {shown.map((f) => (
-            <li key={f} className="flex items-center gap-3">
-              <span className="w-36 shrink-0 text-sm font-semibold">
+            <li key={f} className="flex items-start gap-3">
+              <span className="w-36 shrink-0 pt-2 text-sm font-semibold">
                 {labels[f]}
                 {required.includes(f) && <span className="text-danger"> *</span>}
               </span>
-              <Combobox aria-label={`File column for ${labels[f]}`} className="h-9 flex-1" value={mapping[f] ?? ''} onChange={(v) => setMapping((m) => ({ ...m, [f]: v || null }))} options={options} searchPlaceholder="Search columns…" />
+              <div className="min-w-0 flex-1 space-y-1">
+                <Combobox aria-label={`File column for ${labels[f]}`} className="h-9 w-full" value={mapping[f] ?? ''} onChange={(v) => setMapping((m) => ({ ...m, [f]: v || null }))} options={options} searchPlaceholder="Search columns…" />
+                {hints[f] && !mapping[f] && <p className="text-[13px] text-muted">{hints[f]}</p>}
+              </div>
             </li>
           ))}
         </ul>

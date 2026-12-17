@@ -120,7 +120,8 @@ lifecycleRouter.post('/students/imports/:id/map', requirePermission('student:imp
   ok(res, await imports.mapImport(contextOf(req), req.params.id as string, req.body));
 });
 
-lifecycleRouter.post('/students/imports/:id/validate', requirePermission('student:import'), limiter(20), validate({ params: importParams }), async (req, res) => {
+// Every on-screen fix checks the file again, so this allows as many as the staff import does.
+lifecycleRouter.post('/students/imports/:id/validate', requirePermission('student:import'), limiter(300), validate({ params: importParams }), async (req, res) => {
   ok(res, await imports.validateImport(contextOf(req), req.params.id as string));
 });
 

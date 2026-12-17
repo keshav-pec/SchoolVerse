@@ -57,6 +57,7 @@ A unit test fails when a schema path has no class or the map names a field that 
 | departmentId | INTERNAL |
 | designationId | INTERNAL |
 | reportingManagerId | INTERNAL |
+| maxWorkloadHours | INTERNAL |
 | officialEmail | INTERNAL |
 | officialPhone | INTERNAL |
 | status | INTERNAL |
@@ -145,6 +146,37 @@ A unit test fails when a schema path has no class or the map names a field that 
 | objectKey | SECRET |
 | rowCount | INTERNAL |
 | expiresAt | INTERNAL |
+
+### staff_import
+
+| Field | Class |
+|---|---|
+| schoolId | INTERNAL |
+| fileName | INTERNAL |
+| fileHash | INTERNAL |
+| mode | INTERNAL |
+| status | INTERNAL |
+| locationId | INTERNAL |
+| headers | INTERNAL |
+| ignoredHeaders | INTERNAL |
+| mapping | INTERNAL |
+| rowCount | INTERNAL |
+| committedAt | INTERNAL |
+| commitLockUntil | INTERNAL |
+
+### staff_import_row
+
+| Field | Class |
+|---|---|
+| importId | INTERNAL |
+| rowNumber | INTERNAL |
+| raw | RESTRICTED |
+| fixes | RESTRICTED |
+| status | INTERNAL |
+| issues | INTERNAL |
+| acknowledged | INTERNAL |
+| employeeId | INTERNAL |
+| idempotencyKey | INTERNAL |
 
 ### student
 
@@ -351,6 +383,7 @@ A unit test fails when a schema path has no class or the map names a field that 
 | mapping | INTERNAL |
 | rowCount | INTERNAL |
 | committedAt | INTERNAL |
+| commitLockUntil | INTERNAL |
 
 ### student_import_row
 
@@ -362,6 +395,7 @@ A unit test fails when a schema path has no class or the map names a field that 
 | fixes | RESTRICTED |
 | status | INTERNAL |
 | issues | INTERNAL |
+| acknowledged | INTERNAL |
 | studentId | INTERNAL |
 | idempotencyKey | INTERNAL |
 
@@ -544,3 +578,4 @@ A unit test fails when a schema path has no class or the map names a field that 
 | to | PERSONAL |
 | template | INTERNAL |
 | link | SECRET |
+| body | PERSONAL |

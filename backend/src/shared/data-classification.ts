@@ -112,6 +112,32 @@ export const DATA_CLASSIFICATION = {
     rowCount: 'INTERNAL',
     expiresAt: 'INTERNAL',
   },
+  staff_import: {
+    schoolId: 'INTERNAL',
+    fileName: 'INTERNAL',
+    fileHash: 'INTERNAL',
+    mode: 'INTERNAL',
+    status: 'INTERNAL',
+    locationId: 'INTERNAL',
+    headers: 'INTERNAL',
+    ignoredHeaders: 'INTERNAL',
+    mapping: 'INTERNAL',
+    rowCount: 'INTERNAL',
+    committedAt: 'INTERNAL',
+    commitLockUntil: 'INTERNAL',
+  },
+  /** One row of an uploaded staff file: names, phones and emails. Private columns (IDs, bank, salary, birth date) are never stored. */
+  staff_import_row: {
+    importId: 'INTERNAL',
+    rowNumber: 'INTERNAL',
+    raw: 'RESTRICTED',
+    fixes: 'RESTRICTED',
+    status: 'INTERNAL',
+    issues: 'INTERNAL',
+    acknowledged: 'INTERNAL',
+    employeeId: 'INTERNAL',
+    idempotencyKey: 'INTERNAL',
+  },
   // ───────────────────────────────────────────── Students and parents (Module 4)
   /** The student record. The name, birth date and contact are on `people`; the class and section are on enrollments. */
   student: {

@@ -31,6 +31,7 @@ export const AUDIT_ENTITY_TYPES = [
   'profile_change_request',
   'employee_document',
   'export',
+  'staff_import',
   // Students and parents (Module 4)
   'student',
   'admission',

@@ -169,6 +169,35 @@ test.describe('timetable setup', () => {
     await expect(page.getByTestId('coverage-line')).toContainText(/Left 0/);
   });
 
+  test('the rows stay where they are when the colours arrive in the middle of a drag, so the lesson lands under the pointer (TT-UX-13)', async ({ page }) => {
+    await login(page, 'admin@greenfield.demo');
+    await openClass8(page);
+    const grid = page.getByRole('table', { name: 'Weekly timetable' });
+    const lessons = grid.getByRole('button', { name: /^Mathematics/ });
+    const rowTops = () => grid.getByRole('row').evaluateAll((rows) => rows.map((r) => Math.round(r.getBoundingClientRect().top)));
+    // The slot map is held back until the pointer rests on the target, as on a slow connection.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/timetable/slot-map', async (route) => {
+      await held;
+      await route.continue();
+    });
+    const from = (await lessons.nth(0).boundingBox())!;
+    const to = (await lessons.nth(1).boundingBox())!;
+    const before = await rowTops();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 5 });
+    release();
+    await expect(grid.locator('[data-slot-status="BLOCKED"]').first()).toBeVisible();
+    expect(await rowTops()).toEqual(before);
+    await page.mouse.up();
+    const dialog = page.getByRole('dialog', { name: /Swap These Two|Why Not Here/ });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close' }).first().click();
+    await expect(dialog).toBeHidden();
+  });
+
   test('admin drags a lesson to a free slot, undoes it, then swaps two lessons', async ({ page }) => {
     await login(page, 'admin@greenfield.demo');
     await openClass8(page);

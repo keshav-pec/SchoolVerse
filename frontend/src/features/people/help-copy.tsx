@@ -60,3 +60,20 @@ export const END_CANCEL_HELP = (
     <p><b>Cancel</b> is for something planned that hasn’t started yet. It is simply called off.</p>
   </>
 );
+
+export const STAFF_IMPORTS_INTRO = (
+  <>
+    <p>Add many teachers and other staff at once from a sheet.</p>
+    <ol className="list-decimal space-y-0.5 pl-5">
+      <li>
+        <b>Download Sample File</b> and fill in one row for each person. Your own sheet works too.
+      </li>
+      <li>
+        <b>See Allowed Values</b> shows your departments, designations and other lists, ready to copy.
+      </li>
+      <li>
+        Upload the file. We check every row first and help you fix mistakes here, before anyone is added.
+      </li>
+    </ol>
+  </>
+);

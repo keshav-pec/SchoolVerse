@@ -9,6 +9,7 @@ import {
 } from '@shared';
 import {
   Download,
+  FileUp,
   ListFilter,
   Plus,
   Search,
@@ -227,6 +228,11 @@ export function PeoplePage() {
             </Button>
           </Can>
           <Can permission="employee:manage">
+            <Button asChild variant="outline">
+              <Link to="/people/imports">
+                <FileUp /> Import Staff
+              </Link>
+            </Button>
             <Button onClick={() => setAdding(true)}>
               <Plus /> Add Employee
             </Button>
@@ -323,9 +329,16 @@ export function PeoplePage() {
             description="Add your first team member. You can place them at a campus, give them classes or responsibilities, and create their login."
             action={
               <Can permission="employee:manage">
-                <Button onClick={() => setAdding(true)}>
-                  <Plus /> Add Your First Team Member
-                </Button>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button onClick={() => setAdding(true)}>
+                    <Plus /> Add Your First Team Member
+                  </Button>
+                  <Button asChild variant="outline">
+                    <Link to="/people/imports">
+                      <FileUp /> Import Staff From A Sheet
+                    </Link>
+                  </Button>
+                </div>
               </Can>
             }
           />

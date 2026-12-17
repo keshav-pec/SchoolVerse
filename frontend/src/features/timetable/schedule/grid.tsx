@@ -113,29 +113,30 @@ export function ScheduleGrid({ grid, editable, selectedId, multi, draggingId, co
                   </th>
                   {grid.days.map((d) => {
                     const period = row.byDay.get(d.weekday);
-                    return (
-                      <td key={d.weekday} className={cn('border-l border-line p-1', dayClass(d.weekday))}>
-                        {period && period.schedulable ? (
-                          <Slot
-                            grid={grid}
-                            weekday={d.weekday}
-                            period={period}
-                            cells={byCell.get(slotKey(d.weekday, period.periodId)) ?? []}
-                            editable={editable}
-                            selectedId={selectedId}
-                            multi={multi}
-                            draggingId={draggingId}
-                            dragged={dragged}
-                            colour={colours?.get(slotKey(d.weekday, period.periodId))}
-                            onSelect={onSelect}
-                            onAdd={onAdd}
-                            onDragStart={onDragStart}
-                            onDragEnd={onDragEnd}
-                            onDrop={onDrop}
-                          />
-                        ) : (
-                          <div className="min-h-12 rounded-lg bg-ink/[0.03] px-2 py-1 text-[12px] text-muted">{period?.periodName ?? '—'}</div>
-                        )}
+                    const className = cn('border-l border-line p-1', dayClass(d.weekday));
+                    return period && period.schedulable ? (
+                      <Slot
+                        key={d.weekday}
+                        className={className}
+                        grid={grid}
+                        weekday={d.weekday}
+                        period={period}
+                        cells={byCell.get(slotKey(d.weekday, period.periodId)) ?? []}
+                        editable={editable}
+                        selectedId={selectedId}
+                        multi={multi}
+                        draggingId={draggingId}
+                        dragged={dragged}
+                        colour={colours?.get(slotKey(d.weekday, period.periodId))}
+                        onSelect={onSelect}
+                        onAdd={onAdd}
+                        onDragStart={onDragStart}
+                        onDragEnd={onDragEnd}
+                        onDrop={onDrop}
+                      />
+                    ) : (
+                      <td key={d.weekday} className={className}>
+                        <div className="min-h-12 rounded-lg bg-ink/[0.03] px-2 py-1 text-[12px] text-muted">{period?.periodName ?? '—'}</div>
                       </td>
                     );
                   })}
@@ -161,6 +162,7 @@ export function ScheduleGrid({ grid, editable, selectedId, multi, draggingId, co
 }
 
 interface SlotProps {
+  className: string;
   grid: GridDTO;
   weekday: Weekday;
   period: GridPeriodDTO;
@@ -184,7 +186,11 @@ const COLOUR: Record<SlotStatus, string> = {
   BLOCKED: 'bg-ink/10 opacity-70 ring-1 ring-ink/20',
 };
 
-function Slot({ grid, weekday, period, cells, editable, selectedId, multi, draggingId, dragged, colour, onSelect, onAdd, onDragStart, onDragEnd, onDrop }: SlotProps) {
+/**
+ * One box of the week. The whole table cell takes the drop, because the box inside it is shorter than its row when a neighbour has a lesson.
+ * Nothing may change the size of a box during a drag: the rows below would move away from under the pointer.
+ */
+function Slot({ className, grid, weekday, period, cells, editable, selectedId, multi, draggingId, dragged, colour, onSelect, onAdd, onDragStart, onDragEnd, onDrop }: SlotProps) {
   const [over, setOver] = useState(false);
   const occupant = cells.find((c) => c.entryId !== draggingId);
   const dropping = draggingId !== null && editable;
@@ -197,11 +203,8 @@ function Slot({ grid, weekday, period, cells, editable, selectedId, multi, dragg
   };
 
   return (
-    <div
-      data-testid={`slot-${weekday}-${period.periodCode}`}
-      data-slot-status={status ?? (dropping && occupant ? 'SWAP' : undefined)}
-      title={status === 'BLOCKED' ? (colour?.reason ?? undefined) : undefined}
-      className={cn('group relative min-h-12 rounded-lg transition', status && COLOUR[status], dropping && occupant && 'ring-2 ring-dashed ring-brand/40', over && 'outline-2 outline-brand')}
+    <td
+      className={className}
       onDragOver={dropping ? (e) => {
         e.preventDefault();
         setOver(true);
@@ -209,27 +212,35 @@ function Slot({ grid, weekday, period, cells, editable, selectedId, multi, dragg
       onDragLeave={() => setOver(false)}
       onDrop={dropping ? handleDrop : undefined}
     >
-      {cells.map((cell) => (
-        <Lesson key={cell.entryId} cell={cell} view={grid.view} editable={editable} selected={selectedId === cell.entryId} picked={multi.has(cell.entryId)} onSelect={onSelect} onDragStart={onDragStart} onDragEnd={onDragEnd} />
-      ))}
-      {cells.length === 0 && (
-        <>
-          {status === 'BLOCKED' && colour?.reason && <span className="block px-1.5 py-1 text-[11px] leading-tight text-muted">{colour.reason}</span>}
-          {editable && onAdd && !dropping && (
-            <button
-              type="button"
-              onClick={() => onAdd(weekday, period)}
-              aria-label={`Add a lesson on ${grid.days.find((d) => d.weekday === weekday)?.label}, ${period.periodName}`}
-              className="absolute inset-0 grid place-items-center rounded-lg text-[13px] font-semibold text-brand opacity-0 transition hover:bg-brand-soft/60 focus-visible:opacity-100 group-hover:opacity-100"
-            >
-              <span className="flex items-center gap-1">
-                <Plus className="size-3.5" aria-hidden="true" /> Add
-              </span>
-            </button>
-          )}
-        </>
-      )}
-    </div>
+      <div
+        data-testid={`slot-${weekday}-${period.periodCode}`}
+        data-slot-status={status ?? (dropping && occupant ? 'SWAP' : undefined)}
+        title={status === 'BLOCKED' ? (colour?.reason ?? undefined) : undefined}
+        className={cn('group relative min-h-12 rounded-lg transition', status && COLOUR[status], dropping && occupant && 'ring-2 ring-dashed ring-brand/40', over && 'outline-2 outline-brand')}
+      >
+        {cells.map((cell) => (
+          <Lesson key={cell.entryId} cell={cell} view={grid.view} editable={editable} selected={selectedId === cell.entryId} picked={multi.has(cell.entryId)} onSelect={onSelect} onDragStart={onDragStart} onDragEnd={onDragEnd} />
+        ))}
+        {cells.length === 0 && (
+          <>
+            {/* Out of the flow and cut at three lines, so a long reason never makes the row taller. Dropping here shows it in full. */}
+            {status === 'BLOCKED' && colour?.reason && <span className="absolute inset-x-1.5 top-0.5 line-clamp-3 text-[11px] leading-tight text-muted">{colour.reason}</span>}
+            {editable && onAdd && !dropping && (
+              <button
+                type="button"
+                onClick={() => onAdd(weekday, period)}
+                aria-label={`Add a lesson on ${grid.days.find((d) => d.weekday === weekday)?.label}, ${period.periodName}`}
+                className="absolute inset-0 grid place-items-center rounded-lg text-[13px] font-semibold text-brand opacity-0 transition hover:bg-brand-soft/60 focus-visible:opacity-100 group-hover:opacity-100"
+              >
+                <span className="flex items-center gap-1">
+                  <Plus className="size-3.5" aria-hidden="true" /> Add
+                </span>
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </td>
   );
 }
 

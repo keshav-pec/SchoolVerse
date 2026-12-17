@@ -20,6 +20,8 @@ import { ParentFeesPage } from '@/features/parent/parent-fees-page';
 import { MyProfilePage } from '@/features/me/my-profile-page';
 import { ColleaguesPage } from '@/features/people/colleagues-page';
 import { EmployeePage } from '@/features/people/employee-page';
+import { StaffImportPage } from '@/features/people/import-page';
+import { StaffImportsPage } from '@/features/people/imports-page';
 import { PeoplePage } from '@/features/people/people-page';
 import { RequestsPage } from '@/features/people/requests-page';
 import { PeopleSettingsPage } from '@/features/people/settings-page';
@@ -223,6 +225,14 @@ const router = createBrowserRouter([
                         path: 'settings',
                         element: <RequirePeopleAdmin permission="employee:manage" />,
                         children: [{ index: true, element: <PeopleSettingsPage /> }],
+                      },
+                      {
+                        path: 'imports',
+                        element: <RequirePeopleAdmin permission="employee:manage" />,
+                        children: [
+                          { index: true, element: <StaffImportsPage /> },
+                          { path: ':importId', element: <StaffImportPage /> },
+                        ],
                       },
                       { path: ':employeeId', element: <EmployeePage /> },
                     ],

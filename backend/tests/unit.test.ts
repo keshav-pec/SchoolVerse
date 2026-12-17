@@ -52,6 +52,8 @@ import { toUserDTO } from '../src/platform/users/user.mapper';
 import { User, type UserDoc } from '../src/platform/users/user.model';
 import { diffFields } from '../src/modules/audit/diff';
 import { assertTransition, availableActions, canTransition } from '../src/modules/locations/lifecycle';
+import { StaffImport, StaffImportRow } from '../src/modules/staff/import.models';
+import { closest, parseCategory, parseJoiningDate, readName, suggestStaffMapping } from '../src/modules/staff/import-rules';
 import type { EmployeeDoc } from '../src/modules/staff/employee.model';
 import { Employee } from '../src/modules/staff/employee.model';
 import { assertEmployeeTransition, availableActions as employeeActions, canTransition as canEmployeeTransition, exitTarget } from '../src/modules/staff/lifecycle';
@@ -372,6 +374,34 @@ describe('effective-dated assignment status (Module 3 "Effective dating")', () =
   });
 });
 
+describe('reading a staff file (FSI)', () => {
+  it('matches common headings once each, and prefers the exact one', () => {
+    expect(suggestStaffMapping(['Emp. Code', 'Employee Name', 'Dept.', 'Designation', 'DOJ', 'Mobile No.', 'Staff Type'])).toEqual({
+      employeeCode: 'Emp. Code', firstName: 'Employee Name', departmentName: 'Dept.', designationName: 'Designation', joiningDate: 'DOJ', officialPhone: 'Mobile No.', employeeCategory: 'Staff Type',
+    });
+    expect(suggestStaffMapping(['Name', 'First Name', 'Last Name', 'Email', 'Official Email'])).toMatchObject({ firstName: 'First Name', lastName: 'Last Name', officialEmail: 'Official Email' });
+  });
+
+  it('reads dates day first, in the forms Excel saves them, and refuses what is not a real date', () => {
+    for (const text of ['01/04/2019', '1-4-2019', '01.04.19', '1 Apr 2019', '01-Apr-19', '1 April, 2019', '2019-04-01']) expect(parseJoiningDate(text), text).toBe('2019-04-01');
+    expect(parseJoiningDate('15/06/98')).toBe('1998-06-15');
+    for (const text of ['', '31/02/2020', '04/25/2019', '1 Foo 2019', '43556', '01/04/0219', 'April 2019']) expect(parseJoiningDate(text), text).toBeNull();
+  });
+
+  it('reads names and categories, and suggests the value a slip probably means', () => {
+    expect(readName('Priya  R. Sharma', '')).toEqual({ first: 'Priya', middle: 'R.', last: 'Sharma' });
+    expect(readName('Mary Ann', 'Joseph')).toEqual({ first: 'Mary Ann', middle: null, last: 'Joseph' });
+    expect(readName('Madonna', '')).toEqual({ first: 'Madonna', middle: null, last: '' });
+    for (const text of ['Teaching staff', 'teaching', 'Teacher', 'FACULTY']) expect(parseCategory(text), text).toBe('FACULTY');
+    for (const text of ['Non-teaching staff', 'non teaching', 'NON_TEACHING_STAFF', 'Admin', 'Support Staff']) expect(parseCategory(text), text).toBe('NON_TEACHING_STAFF');
+    for (const text of ['', 'Visiting', 'x']) expect(parseCategory(text), text).toBeNull();
+    const list = ['Academics', 'Accounts', 'IT', 'HR', 'Library'];
+    expect(closest('Acadmics', list)).toBe('Academics');
+    expect(closest('Accounts Dept', list)).toBe('Accounts');
+    for (const text of ['Sports', 'H', '']) expect(closest(text, list), text).toBeNull();
+  });
+});
+
 describe('data classification (SEC-01, PRD §15 and §37)', () => {
   it('every stored field of every people, student and room collection has a class, and nothing in the map is stale (SEC-01, SEC-SPM-02, SEC-SPACE-01)', () => {
     expectClassified(
@@ -380,6 +410,7 @@ describe('data classification (SEC-01, PRD §15 and §37)', () => {
         // people and identity (Module 3)
         person: Person, employee: Employee, restricted_person_data: RestrictedPersonData, user: User, account_token: AccountToken, employee_document: EmployeeDocument,
         profile_change_request: ProfileChangeRequest, security_event: SecurityEvent, export: StaffExport, dev_outbox: DevOutbox,
+        staff_import: StaffImport, staff_import_row: StaffImportRow,
         // students (Module 4)
         student: Student, student_admission: StudentAdmission, admission_number_settings: AdmissionNumberSettings, student_external_id: StudentExternalId,
         student_guardian_link: StudentGuardianLink, student_enrollment: StudentEnrollment, student_section_assignment: StudentSectionAssignment,

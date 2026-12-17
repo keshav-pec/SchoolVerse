@@ -5,6 +5,7 @@ import type {
   FacultyAssignmentDTO, LocationAssignmentDTO, PaginatedDTO, TransferResultDTO,
   EmployeeDocumentDTO, ExportResultDTO, ProfileChangeRequestDTO, RestrictedEmployeeProfileDTO,
   RevealedValueDTO, SelfProfileDTO,
+  ImportCommitResultDTO, StaffImportDTO, StaffImportIssuesDTO, StaffImportPreviewDTO, StaffImportRowListDTO,
 } from '@shared';
 import { SectionOffering } from '../src/modules/academic/offering.model';
 import { AcademicAssignment, LocationAssignment } from '../src/modules/staff/assignment.models';
@@ -12,6 +13,7 @@ import { Employee } from '../src/modules/staff/employee.model';
 import { employeeService } from '../src/modules/staff/employee-contract';
 import { onEmployeeExited } from '../src/modules/staff/hooks';
 import { processDueExits } from '../src/modules/staff/jobs';
+import { StaffImport, StaffImportRow } from '../src/modules/staff/import.models';
 import { Person } from '../src/modules/staff/person.model';
 import { addDays } from '../src/core/dates';
 import { SecurityEvent } from '../src/platform/identity/security-event.model';
@@ -1240,6 +1242,222 @@ describe('secure documents (FSM-08)', () => {
     expect((await t.agent.get(`${API}/employees/${withDoc.employeeId}`).expect(200)).body.data.deletable).toBe(false);
     await t.agent.delete(`${API}/employees/${clean.employeeId}`).expect(204);
     expect(await Employee.countDocuments({ tenantId: t.tenantId, _id: clean.employeeId })).toBe(0);
+  });
+});
+
+describe('importing staff from a CSV file (FSI)', () => {
+  const HEADER = 'S.No.,Name,Category,Emp Code,DOJ,Department,Designation,Campus,Email,Mobile';
+  const csvOf = (...rows: string[]) => [HEADER, ...rows].join('\n');
+  const IMPORTS = `${API}/employees/imports`;
+  const send = (t: Pick<StaffSchool, 'agent'>, locationId: string, content: string | Buffer, mode = 'EXISTING_STAFF') =>
+    t.agent.post(IMPORTS).field('mode', mode).field('locationId', locationId).attach('file', Buffer.isBuffer(content) ? content : Buffer.from(content), { filename: 'staff.csv', contentType: 'text/csv' });
+  const upload = async (t: StaffSchool, content: string | Buffer, mode?: string) => {
+    const imp = data<StaffImportDTO>(await send(t, t.moh.locationId, content, mode).expect(201));
+    const path = `/employees/imports/${imp.importId}`;
+    const call = async <T>(what: string, body: object = {}) => data<T>(await t.agent.post(`${API}${path}/${what}`).send(body).expect(200));
+    return {
+      imp,
+      path,
+      call,
+      check: () => call<StaffImportDTO>('validate'),
+      commit: (body?: object) => call<ImportCommitResultDTO>('commit', body),
+      rows: async () => (await get<StaffImportRowListDTO>(t, `${path}/rows?status=ALL&pageSize=100`)).items,
+      issues: () => get<StaffImportIssuesDTO>(t, `${path}/issues`),
+    };
+  };
+
+  it('FSI-1: the sample file uses the school’s own lists, every column is matched, and its example rows can never become staff', async () => {
+    const t = await staffSchool();
+    const sample = await t.agent.get(`${IMPORTS}/template.csv`).expect(200);
+    expect(sample.headers['content-disposition']).toContain('staff-import-sample.csv');
+    expect(sample.text).toContain('Academics');
+    expect(sample.text).toContain(t.moh.displayName);
+
+    const f = await upload(t, sample.text);
+    expect(f.imp).toMatchObject({ status: 'MAPPED', missingRequired: [], ignoredHeaders: [] });
+    expect(Object.values(f.imp.mapping).filter(Boolean)).toHaveLength(13);
+    expect((await f.check()).summary).toMatchObject({ ready: 0, needsAttention: 2 });
+    expect((await f.issues()).groups.map((g) => g.code)).toEqual(['SAMPLE_ROW']);
+
+    // Replacing the example name is all it takes: the rest of the row is already right.
+    await t.agent.patch(`${API}${f.path}/rows/${(await f.rows())[0]!.rowId}`).send({ values: { firstName: 'Priya', lastName: 'Sharma' } }).expect(200);
+    expect((await f.check()).summary).toMatchObject({ ready: 1, needsAttention: 1 });
+  });
+
+  it('FSI-2: reads the sheet the way offices write it, adds only the ready rows, makes missing codes and never uses one typed further down', async () => {
+    const t = await staffSchool();
+    await addEmployee(t, { employeeCode: 'FAC-001' });
+    const f = await upload(t, csvOf(
+      /* 2 */ '1,Priya R. Sharma,Teaching,,01/04/2019,academics,p.g.t,,priya@x.demo,98765 43210',
+      /* 3 */ '2,Arjun Mehta,Faculty,fac-002,1-Apr-19,ACAD,PGT,CHD,,',
+      /* 4 */ '3,Kavita Rani,Non-Teaching,,2022-06-15,Academics,PGT,,,',
+      /* 5 */ `4,Later Joiner,Teaching,,${addDays(today(), 30)},Academics,PGT,,,`,
+      /* 6 */ '5,Broken Row,Teaching,,31/02/2020,Academics,PGT,,,',
+    ));
+    expect((await f.check()).summary).toMatchObject({ total: 5, ready: 4, needsAttention: 1 });
+    const preview = await get<StaffImportPreviewDTO>(t, `${f.path}/preview`);
+    expect(preview).toMatchObject({ eligible: 4, needsAttention: 1, codesToMake: 3, byCategory: [{ name: 'Teaching staff', count: 3 }, { name: 'Non-teaching staff', count: 1 }] });
+    expect(preview.byLocation).toContainEqual({ name: t.chd.displayName, count: 1 });
+
+    // The number the person saw must still be true.
+    expectError(await t.agent.post(`${API}${f.path}/commit`).send({ expectedCount: 9 }), 409, 'IMPORT_PREVIEW_STALE');
+    expect(await f.commit({ expectedCount: 4 })).toMatchObject({ imported: 4, failed: 0, remaining: 0 });
+
+    const staff = (await get<PaginatedDTO<EmployeeDirectoryDTO>>(t, '/employees?pageSize=50')).items;
+    const by = (name: string) => staff.find((e) => e.fullName === name)!;
+    // FAC-002 is typed on row 3, so row 2 is given the next one.
+    expect(by('Priya R. Sharma')).toMatchObject({ employeeCode: 'FAC-003', status: 'ACTIVE', officialEmail: 'priya@x.demo', officialPhone: '+919876543210', primaryLocation: { locationCode: 'MOH' } });
+    expect(by('Arjun Mehta')).toMatchObject({ employeeCode: 'FAC-002', primaryLocation: { locationCode: 'CHD' } });
+    expect(by('Kavita Rani')).toMatchObject({ employeeCode: 'STF-001', employeeCategory: 'NON_TEACHING_STAFF' });
+    // Someone who has not joined yet is not made Active.
+    expect(by('Later Joiner').status).toBe('ONBOARDING');
+    // No login is made for anyone.
+    expect(await User.countDocuments({ tenantId: t.tenantId, personId: { $ne: null } })).toBe(0);
+
+    // Importing again adds nobody; neither does uploading the same file again, even when every warning is waved through.
+    expect(await f.commit()).toMatchObject({ imported: 0 });
+    const again = await upload(t, csvOf(
+      '1,Priya R. Sharma,Teaching,,01/04/2019,academics,p.g.t,,priya@x.demo,98765 43210',
+      '2,Arjun Mehta,Faculty,fac-002,1-Apr-19,ACAD,PGT,CHD,,',
+      '3,Kavita Rani,Non-Teaching,,2022-06-15,Academics,PGT,,,',
+      `4,Later Joiner,Teaching,,${addDays(today(), 30)},Academics,PGT,,,`,
+      '5,Broken Row,Teaching,,31/02/2020,Academics,PGT,,,',
+    ));
+    expect((await again.check()).summary.ready).toBe(0);
+    await again.call('rows/acknowledge', { rowIds: (await again.rows()).map((r) => r.rowId) });
+    expect((await again.check()).summary.ready).toBe(3); // row 3 still has a taken code, row 6 no real date
+    expect(await again.commit()).toMatchObject({ imported: 0, skipped: 3 });
+    expect(await Employee.countDocuments({ tenantId: t.tenantId })).toBe(5);
+
+    const report = (await t.agent.get(`${API}${f.path}/report.csv`).expect(200)).text;
+    expect(report).toMatch(/2,Priya R\. Sharma,FAC-003,.*Imported/);
+    expect(report).toMatch(/6,Broken Row,,.*Not imported,“31\/02\/2020” is not a date we can read\./);
+
+    // New joiners start as Onboarding; someone imported by mistake and discarded can be imported again from the same file.
+    const joiners = csvOf('1,Neha Gupta,Teaching,,01/04/2026,Academics,PGT,,,');
+    const first = await upload(t, joiners, 'NEW_JOINERS');
+    await first.check();
+    await first.commit();
+    const neha = (await first.rows())[0]!.employeeId!;
+    expect((await get<EmployeeProfileDTO>(t, `/employees/${neha}`)).status).toBe('ONBOARDING');
+    await t.agent.delete(`${API}/employees/${neha}`).expect(204);
+    const second = await upload(t, joiners, 'NEW_JOINERS');
+    await second.check();
+    expect(await second.commit()).toMatchObject({ imported: 1, skipped: 0 });
+  });
+
+  it('FSI-3: every problem says what is wrong; one wrong value is fixed for all rows, a new department can be added, and rows can be left out', async () => {
+    const t = await staffSchool();
+    await addEmployee(t, { employeeCode: 'FAC-001', legalFirstName: 'Asha', legalLastName: 'Verma' });
+    const off = data<{ departmentId: string }>(await t.agent.post(`${API}/departments`).send({ code: 'OLD', name: 'Old Wing' }).expect(201));
+    await t.agent.patch(`${API}/departments/${off.departmentId}`).send({ status: 'INACTIVE' }).expect(200);
+    const f = await upload(t, csvOf(
+      /* 2 */ '1,Amit Roy,Teaching,,01/04/2019,Acadmics,PGT,,,',
+      /* 3 */ '2,Bina Sen,Teaching,,01/04/2019,Acadmics,PGT,,,',
+      /* 4 */ '3,Charu Das,Teaching,,01/04/2019,Sports,PGT,,,',
+      /* 5 */ '4,Dev Nair,,,01/04/2019,Old Wing,PGT,Nowhere,,',
+      /* 6 */ '5,Asha Verma,Teaching,FAC-001,01/04/2019,Academics,PGT,,not-an-email,9.87654E+09',
+      /* 7 */ '6,Madonna,Teaching,A 1!,,Academics,PGT,,,12',
+      /* 8 */ '7,Esha Jain,Teaching,X-9,01/04/2019,Academics,PGT,,e@x.demo,',
+      /* 9 */ '8,Farid Khan,Teaching,x-9,01/04/2019,Academics,PGT,,e@x.demo,',
+    ));
+    expect((await f.check()).summary).toMatchObject({ ready: 1, needsAttention: 7 });
+    const codes = async (n: number) => (await f.rows()).find((r) => r.rowNumber === n)!.issues.filter((i) => i.level !== 'INFO').map((i) => i.code);
+    expect(await codes(5)).toEqual(['CATEGORY_UNKNOWN', 'MASTER_OFF', 'LOCATION_UNKNOWN']);
+    expect(await codes(6)).toEqual(['POSSIBLE_DUPLICATE_PERSON', 'CODE_TAKEN', 'EMAIL_INVALID', 'PHONE_INVALID']);
+    expect(await codes(7)).toEqual(['LAST_NAME_MISSING', 'JOINING_DATE_INVALID', 'CODE_INVALID', 'PHONE_INVALID']);
+    expect(await codes(9)).toEqual(['CODE_TWICE_IN_FILE', 'WORK_EMAIL_USED']);
+    const asha = (await f.rows()).find((r) => r.rowNumber === 6)!;
+    expect(asha.issues.map((i) => i.message).join(' ')).toMatch(/already works here \(FAC-001\).*Excel shortened/);
+
+    // The wrong value is listed once, with its count and the value it probably means.
+    const departments = (await f.issues()).groups.find((g) => g.code === 'DEPARTMENT_UNKNOWN')!;
+    expect(departments.values).toEqual([
+      { field: 'departmentName', value: 'Acadmics', count: 2, suggestion: 'Academics' },
+      { field: 'departmentName', value: 'Sports', count: 1, suggestion: null },
+    ]);
+    expect(await f.call('bulk-fix', { field: 'departmentName', from: 'Acadmics', to: 'Academics' })).toEqual({ matched: 2, changed: 2 });
+    await t.agent.post(`${API}/departments`).send({ code: 'SPORTS', name: 'Sports' }).expect(201);
+    expect((await f.check()).summary.ready).toBe(4); // 2, 3, 4 and 8
+    // Only a pick-one field can be changed for many rows; names and phones never are.
+    expectError(await t.agent.post(`${API}${f.path}/bulk-fix`).send({ field: 'firstName', from: 'Amit Roy', to: 'X' }), 400, 'VALIDATION_FAILED');
+
+    const errors = (await t.agent.get(`${API}${f.path}/issues.csv`).expect(200)).text;
+    expect(errors).toMatch(/^\uFEFFRow,Column,Problem,How to fix it/);
+    expect(errors).toContain('7,Joining date,The joining date is empty.');
+
+    expect(await f.call('rows/exclude', { allWithErrors: true })).toEqual({ changed: 4 });
+    expect(await f.call('rows/restore', { rowIds: [asha.rowId] })).toEqual({ changed: 1 });
+    expect((await f.check()).summary).toMatchObject({ ready: 4, needsAttention: 1, excluded: 3 });
+    expect(await f.commit()).toMatchObject({ imported: 4, failed: 0 });
+
+    // The audit trail says what was done and never holds a person’s value.
+    const trail = JSON.stringify(await AuditEvent.find({ tenantId: t.tenantId, entityType: 'staff_import', entityId: f.imp.importId }).lean());
+    for (const action of ['created', 'validated', 'value_changed', 'rows_excluded', 'rows_restored', 'committed']) expect(trail).toContain(`staff_import.${action}`);
+    for (const value of ['Amit', 'e@x.demo', 'Asha']) expect(trail).not.toContain(value);
+  });
+
+  it('FSI-4: a row that fails while importing goes back with the reason, and the others are still added', async () => {
+    const t = await staffSchool();
+    const f = await upload(t, csvOf('1,Gita Rao,Teaching,T-1,01/04/2019,Academics,PGT,,,', '2,Hari Om,Teaching,T-2,01/04/2019,Academics,PGT,,,'));
+    await f.check();
+    await addEmployee(t, { employeeCode: 'T-1' }); // taken after the check
+    const people = await Person.countDocuments({ tenantId: t.tenantId });
+    expect(await f.commit()).toMatchObject({ imported: 1, failed: 1, remaining: 0 });
+    expect(await Person.countDocuments({ tenantId: t.tenantId })).toBe(people + 1); // no half-added person
+    const [gita] = await f.rows();
+    expect(gita).toMatchObject({ status: 'NEEDS_ATTENTION', employeeId: null, issues: [{ code: 'COULD_NOT_ADD', message: 'This employee code is already in use.' }] });
+    await t.agent.patch(`${API}${f.path}/rows/${gita!.rowId}`).send({ values: { employeeCode: '' } }).expect(200);
+    await f.check();
+    expect(await f.commit()).toMatchObject({ imported: 1 });
+
+    // Two people pressing Import at once: the second waits.
+    await StaffImport.updateOne({ _id: f.imp.importId, tenantId: t.tenantId }, { $set: { commitLockUntil: new Date(Date.now() + 60_000) } });
+    expectError(await t.agent.post(`${API}${f.path}/commit`).send({}), 409, 'IMPORT_IN_PROGRESS');
+  });
+
+  it('FSI-5: a file that cannot be read is refused with the way to put it right, and private columns are never stored', async () => {
+    const t = await staffSchool();
+    const refused = async (content: string | Buffer) => expectError(await send(t, t.moh.locationId, content), 422, 'IMPORT_FILE_INVALID').message;
+    expect(await refused(Buffer.concat([Buffer.from('PK\u0003\u0004'), Buffer.alloc(40)]))).toMatch(/excel file.*save as.*csv/i);
+    expect(await refused(HEADER)).toMatch(/no people under them/i);
+    expect(await refused('Name,Phone,Phone\nA B,1,2')).toMatch(/both called “Phone”/);
+    expect(await refused('Name,,DOJ\nA B,x,01/04/2019')).toMatch(/column 2 has values but no heading/i);
+    expectError(await send(t, t.pkl.locationId, csvOf('1,A B,Teaching,,01/04/2019,Academics,PGT,,,')), 409, 'LOCATION_NOT_ACTIVE');
+    expect(await StaffImport.countDocuments({ tenantId: t.tenantId })).toBe(0);
+
+    // Empty columns at the end (Excel adds them) are fine. IDs, bank, salary and birth dates are dropped before anything is saved.
+    const f = await upload(t, 'Name,DOJ,PAN No,Bank A/C,DOB,Salary,,\nIla Bose,01/04/2019,TEST1234P,000012345678,01/02/1990,55000,,');
+    expect(f.imp).toMatchObject({ headers: ['Name', 'DOJ'], ignoredHeaders: ['PAN No', 'Bank A/C', 'DOB', 'Salary'] });
+    expect(JSON.stringify(await StaffImportRow.find({ tenantId: t.tenantId }).lean())).not.toMatch(/TEST1234P|000012345678|1990|55000/);
+    // Category, department and designation are not in this file: each can be set for everyone at once.
+    await f.check();
+    for (const [field, to] of [['employeeCategory', 'Teaching staff'], ['departmentName', 'Academics'], ['designationName', 'PGT']]) await f.call('bulk-fix', { field, from: '', to });
+    expect((await f.check()).summary.ready).toBe(1);
+
+    // Matching one column to two fields is refused in words, naming the column.
+    const clash = expectError(await t.agent.post(`${API}${f.path}/map`).send({ mapping: { firstName: 'Name', lastName: 'Name' } }), 400, 'VALIDATION_FAILED');
+    expect(clash.message).toMatch(/“Name” is chosen for both First name and Last name/);
+  });
+
+  it('FSI-6: only people who manage staff can import, and another school’s import looks like a missing one', async () => {
+    const t = await staffSchool('Mine');
+    const other = await staffSchool('Theirs');
+    const f = await upload(t, csvOf('1,Jaya Pal,Teaching,,01/04/2019,Academics,PGT,,,'));
+    await f.check();
+    for (const role of ['FACULTY', 'STAFF', 'PARENT'] as const) {
+      const { agent } = await createUserAndLogin(t.tenantId, role);
+      for (const path of ['/employees/imports', '/employees/imports/template.csv', f.path, `${f.path}/rows`, `${f.path}/report.csv`]) expectError(await agent.get(`${API}${path}`), 403, 'FORBIDDEN');
+      expectError(await send({ agent }, t.moh.locationId, HEADER), 403, 'FORBIDDEN');
+    }
+    const rowId = (await f.rows())[0]!.rowId;
+    for (const path of ['', '/rows', '/issues', '/issues.csv', '/report.csv', '/preview']) expectError(await other.agent.get(`${API}${f.path}${path}`), 404, 'NOT_FOUND');
+    for (const [path, body] of [['map', { mapping: {} }], ['validate', {}], ['commit', {}], ['bulk-fix', { field: 'departmentName', from: 'a', to: 'b' }], ['rows/exclude', { rowIds: [rowId] }], ['rows/restore', { rowIds: [rowId] }], ['rows/acknowledge', { rowIds: [rowId] }]] as const) {
+      expectError(await other.agent.post(`${API}${f.path}/${path}`).send(body), 404, 'NOT_FOUND');
+    }
+    expectError(await other.agent.patch(`${API}${f.path}/rows/${rowId}`).send({ values: { firstName: 'X' } }), 404, 'NOT_FOUND');
+    expect(await get<StaffImportDTO[]>(other, '/employees/imports')).toEqual([]);
+    expect(await Employee.countDocuments({ tenantId: t.tenantId })).toBe(0);
   });
 });
 

@@ -365,6 +365,69 @@ test.describe('sensitive data', () => {
   });
 });
 
+test.describe('import', () => {
+  test('admin imports staff from a sheet: copies an allowed value, fixes one spelling for all rows, adds a new department, fixes a row and imports', async ({ page }) => {
+    await login(page, 'admin@greenfield.demo');
+    await page.goto('/people');
+    await page.getByRole('link', { name: 'Import Staff' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Imports' })).toBeVisible();
+
+    const download = page.waitForEvent('download');
+    await page.getByRole('link', { name: /download sample file/i }).click();
+    expect((await download).suggestedFilename()).toBe('staff-import-sample.csv');
+
+    await page.getByRole('button', { name: /see allowed values/i }).click();
+    const popup = page.getByRole('dialog', { name: /allowed values/i });
+    await expect(popup.getByRole('region', { name: 'Department' })).toContainText('Academics');
+    await expect(popup.getByRole('region', { name: 'Location' })).toContainText('Mohali Campus');
+    await page.screenshot({ path: 'e2e/screenshots/people-import-values.png' });
+    await popup.getByRole('button', { name: 'Close' }).click();
+
+    const csv = [
+      'Name,Category,DOJ,Dept,Designation,Mobile,PAN No',
+      'Ishaan Kapoor,Teaching,01/04/2019,Acadmics,PGT,98765 43210,TEST0000A',
+      'Juhi Malhotra,Teaching,1-Apr-21,Acadmics,PGT,,',
+      'Kabir Anand,Non-teaching,15/06/2022,Sports Desk,Clerk,,',
+      'Leela Nambiar,Teaching,31/02/2020,Academics,PGT,,',
+    ].join('\n');
+    await page.locator('#staff-import-file').setInputFiles({ name: 'staff-e2e.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+    await page.getByRole('button', { name: /upload and match columns/i }).click();
+    await expect(page.getByText(/we did not read or save: PAN No/i)).toBeVisible();
+    await page.getByRole('button', { name: /check the file/i }).click();
+
+    const summary = page.getByTestId('import-summary');
+    await expect(summary).toHaveText('4 rows: 0 ready, 4 need attention');
+    await page.screenshot({ path: 'e2e/screenshots/people-import-review.png', fullPage: true });
+
+    // The likely department is already picked: one press fixes both rows.
+    const fixers = page.getByRole('list', { name: 'Change a value for every row' });
+    await fixers.getByRole('listitem').filter({ hasText: 'Acadmics' }).getByRole('button', { name: 'Change All' }).click();
+    await page.getByRole('button', { name: 'Change Rows' }).click();
+    await expect(summary).toHaveText('4 rows: 2 ready, 2 need attention');
+    await fixers.getByRole('listitem').filter({ hasText: 'Sports Desk' }).getByRole('button', { name: /add as new department/i }).click();
+    await page.getByRole('button', { name: 'Add Department' }).click();
+    await expect(summary).toHaveText('4 rows: 3 ready, 1 needs attention');
+
+    await page.getByRole('button', { name: 'Fix Row' }).click();
+    const fix = page.getByRole('alertdialog');
+    await expect(fix.getByText(/is not a date we can read/i)).toBeVisible();
+    await page.screenshot({ path: 'e2e/screenshots/people-import-fix-row.png' });
+    await fix.getByLabel(/^joining date/i).fill('01/07/2020');
+    await fix.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(summary).toHaveText('4 rows: 4 ready, 0 need attention');
+
+    await page.getByRole('button', { name: /import ready rows/i }).click();
+    await expect(page.getByTestId('import-preview')).toContainText('Mohali Campus: 4');
+    await page.getByRole('button', { name: 'Import 4 People' }).click();
+    await expect(page.getByText('4 people are now in Faculty & Staff')).toBeVisible();
+    await page.getByRole('link', { name: 'Go To Faculty & Staff' }).click();
+    await page.getByLabel('Search by name or employee code').fill('Ishaan Kapoor');
+    const row = page.getByRole('row', { name: /Ishaan Kapoor/ });
+    await expect(row).toContainText(/FAC-\d{3}/);
+    await expect(row).toContainText('Active');
+  });
+});
+
 test.describe('visual', () => {
   /**
    * Visual pass for Faculty & Staff at 1280px and 390px. Screenshots use seeded demo data only (every name and email is
@@ -466,6 +529,15 @@ test.describe('visual', () => {
         await page.waitForLoadState('networkidle');
         await noOverflow('settings');
         await shot('settings');
+
+        await page.goto('/people/imports');
+        await page.getByRole('button', { name: /see allowed values/i }).click();
+        await expect(page.getByRole('dialog', { name: /allowed values/i }).getByText('Academics')).toBeVisible();
+        await noOverflow('import-values');
+        await shot('import-values');
+        await page.keyboard.press('Escape');
+        await noOverflow('imports');
+        await shot('imports');
         await context.close();
       }
 

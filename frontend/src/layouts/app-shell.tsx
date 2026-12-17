@@ -244,6 +244,7 @@ const NAV: NavSection[] = [
         Icon: ListTree,
         permission: 'employee:manage',
       },
+      { to: '/people/imports', label: 'Imports', Icon: FileUp, permission: 'employee:manage' },
       {
         to: '/me',
         label: 'My Profile',
@@ -346,6 +347,8 @@ const CRUMBS: [string, string[]][] = [
   ['/my-students', ['Students', 'My Students']],
   ['/people/requests', ['People', 'Change Requests']],
   ['/people/settings', ['People', 'Departments & Designations']],
+  ['/people/imports/', ['People', 'Imports', 'Import']],
+  ['/people/imports', ['People', 'Imports']],
   ['/people/', ['People', 'Faculty & Staff', 'Profile']],
   ['/people', ['People', 'Faculty & Staff']],
   ['/me', ['People', 'My Profile']],

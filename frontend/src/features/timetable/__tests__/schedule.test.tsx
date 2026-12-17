@@ -464,6 +464,21 @@ describe('Workspace grid (TT-UX-07, 13)', () => {
     await waitFor(() => expect(mock.callsTo('/undo', 'POST')).toHaveLength(1));
   });
 
+  it('(TT-UX-13) the whole table cell takes the drop, also the part below a box that is shorter than its row', async () => {
+    const mock = mockApi('SCHOOL_ADMIN', base({
+      [`POST ${API}/timetable/slot-map`]: { data: slotMapAll({}) },
+      [`POST ${API}/timetable-entries/${ENTRY_MATH}/move`]: { data: write() },
+    }));
+    renderAt('/timetable/schedule');
+    fireEvent.dragStart(await lesson(/^Mathematics/), dt);
+    await waitFor(() => expect(screen.getByTestId('slot-TUE-P1')).toHaveAttribute('data-slot-status', 'OK'));
+    const cell = screen.getByTestId('slot-TUE-P1').closest('td')!;
+    expect(fireEvent.dragOver(cell, dt)).toBe(false); // false = the browser is told that a drop is allowed here
+    fireEvent.drop(cell, dt);
+    await waitFor(() => expect(mock.callsTo('/move', 'POST')).toHaveLength(1));
+    expect(mock.callsTo('/move', 'POST')[0]!.body).toMatchObject({ weekday: 'TUE', periodId: 'p1' });
+  });
+
   it('(TT-UX-13) dropping on a blocked slot opens Why Not Here with the reasons and better slots as buttons', async () => {
     const alternatives: AlternativeDTO[] = [{ kind: 'SLOT', label: 'Tuesday, Period 4', weekday: 'TUE', periodId: 'p4', physicalSpaceId: null, employeeId: null }];
     const blocked: CheckResultDTO = { ok: false, summary: 'Rakesh Sharma is already teaching 8-B Mathematics on Tuesday, Period 1.', warnings: [], info: [], alternatives, perOp: [], blockers: [{ rule: 'TEACHER_BUSY', severity: 'CLASH', message: 'Rakesh Sharma is already teaching 8-B Mathematics on Tuesday, Period 1.', who: [], when: null, overridable: false, overriddenReason: null, entryId: null, blockedBy: [], fix: null }] };
