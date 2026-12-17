@@ -233,8 +233,8 @@ describe('School Day Setup, School Week and Daily Periods (TT-03 to 05)', () => 
     await user.click(screen.getByRole('button', { name: 'Create Daily Setup' }));
     await waitFor(() => expect(mock.callsTo('/bell-schedules/generate', 'POST').filter((c) => !c.path.includes('preview'))).toHaveLength(1));
     const body = mock.callsTo('/bell-schedules/generate', 'POST').find((c) => !c.path.includes('preview'))!.body as { name: string; start: string; end: string; periodMinutes: number; breaks: unknown[] };
-    expect(body).toMatchObject({ name: 'Regular', kind: 'SENIOR', start: '08:00', end: '14:30', periodMinutes: 45 });
-    expect(body.breaks).toHaveLength(1);
+    expect(body).toMatchObject({ name: 'Regular', kind: 'SENIOR', start: '08:00', end: '14:00', periodMinutes: 40, assembly: { start: '08:00', end: '08:20' } });
+    expect(body.breaks).toEqual([{ name: 'Lunch', start: '11:40', end: '12:00', type: 'LUNCH' }]);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 

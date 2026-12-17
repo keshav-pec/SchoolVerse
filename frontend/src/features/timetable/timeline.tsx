@@ -23,6 +23,22 @@ const TONE: Record<PeriodType, string> = {
   NON_INSTRUCTIONAL: 'bg-ink/10 text-ink',
 };
 
+/** Blocks that are not lessons are often too narrow for their name, so the bar shows a letter. The legend and the list give the words. */
+const INITIAL: Record<Exclude<PeriodType, 'TEACHING'>, string> = {
+  HOMEROOM: 'H',
+  ACTIVITY: 'AC',
+  ASSEMBLY: 'A',
+  BREAK: 'B',
+  LUNCH: 'L',
+  NON_INSTRUCTIONAL: 'N',
+};
+
+function blockLabel(p: TimelinePeriod) {
+  if (p.periodType === 'TEACHING') return p.name.replace(/^Period /, 'P');
+  // "Add Break" makes every new row a break, so a lunch added that way is known by its name.
+  return p.periodType === 'BREAK' && /lunch/i.test(p.name) ? INITIAL.LUNCH : INITIAL[p.periodType];
+}
+
 /**
  * The school day as one bar: every period is a block as wide as it is long. It is a picture of the list below it, so it is hidden
  * from screen readers (`aria-hidden`); the list and table carry the same facts.
@@ -42,7 +58,7 @@ export function Timeline({ periods, className }: { periods: TimelinePeriod[]; cl
             style={{ left: `${((p.startMin - from) / span) * 100}%`, width: `${((p.endMin - p.startMin) / span) * 100}%` }}
             className={cn('absolute inset-y-0 grid place-items-center overflow-hidden border-r border-white/70 text-[11px] font-bold', TONE[p.periodType], p.problem && 'bg-danger text-white ring-2 ring-danger')}
           >
-            <span className="truncate px-0.5">{p.name.replace(/^Period /, 'P')}</span>
+            <span className="truncate px-0.5">{blockLabel(p)}</span>
           </div>
         ))}
       </div>
@@ -60,7 +76,7 @@ export function TimelineLegend() {
       {(['TEACHING', 'BREAK', 'ASSEMBLY'] as const).map((t) => (
         <li key={t} className="flex items-center gap-1.5">
           <span className={cn('inline-block size-3 rounded', TONE[t])} aria-hidden="true" />
-          {t === 'BREAK' ? 'Break or lunch' : PERIOD_TYPE_LABELS[t]}
+          {t === 'BREAK' ? 'Break (B) or lunch (L)' : t === 'ASSEMBLY' ? `${PERIOD_TYPE_LABELS[t]} (A)` : PERIOD_TYPE_LABELS[t]}
         </li>
       ))}
     </ul>

@@ -32,11 +32,12 @@ export function CreateDailyPeriodDialog({ plan, onClose, onCreated }: { plan: Ti
   const [name, setName] = useState('Regular');
   const [category, setCategory] = useState('REGULAR');
   const [start, setStart] = useState('08:00');
-  const [end, setEnd] = useState('14:30');
-  const [minutes, setMinutes] = useState('45');
-  const [breaks, setBreaks] = useState<BreakRow[]>([{ id: 1, name: 'Lunch', start: '12:00', end: '12:30', type: 'LUNCH' }]);
-  const [assembly, setAssembly] = useState(false);
-  const [assemblyTime, setAssemblyTime] = useState({ start: '08:00', end: '08:10' });
+  const [end, setEnd] = useState('14:00');
+  const [minutes, setMinutes] = useState('40');
+  const [breaks, setBreaks] = useState<BreakRow[]>([{ id: 1, name: 'Lunch', start: '11:40', end: '12:00', type: 'LUNCH' }]);
+  // On by default, so Period 1 starts at 8:20.
+  const [assembly, setAssembly] = useState(true);
+  const [assemblyTime, setAssemblyTime] = useState({ start: '08:00', end: '08:20' });
   const [nextId, setNextId] = useState(2);
 
   const body = useMemo<GenerateBody | null>(() => {

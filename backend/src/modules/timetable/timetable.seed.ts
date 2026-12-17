@@ -50,7 +50,8 @@ export async function seedTimetableDemo(ctx: ServiceContext, input: { mohaliId: 
   await generateBell(
     ctx,
     plan.planId,
-    generateBellSchema.parse({ name: 'Regular', kind: 'REGULAR', start: '08:00', end: '14:05', periodMinutes: 45, breaks: [{ name: 'Short Break', start: '10:15', end: '10:30', type: 'BREAK' }, { name: 'Lunch', start: '12:00', end: '12:30', type: 'LUNCH' }] }),
+    // The same day the "Create New Daily Setup" form starts with: eight 40-minute periods after assembly.
+    generateBellSchema.parse({ name: 'Regular', kind: 'REGULAR', start: '08:00', end: '14:00', periodMinutes: 40, assembly: { name: 'Assembly', start: '08:00', end: '08:20' }, breaks: [{ name: 'Lunch', start: '11:40', end: '12:00', type: 'LUNCH' }] }),
   );
 
   const classes = await ClassOffering.find({ tenantId: ctx.tenantId, sessionId: session._id, locationId: input.mohaliId, status: 'ACTIVE' }).lean<{ _id: string; classId: string }[]>();
