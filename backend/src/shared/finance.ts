@@ -525,7 +525,10 @@ export interface BillingRunDTO {
   dueDate: string | null;
   state: BillingRunState;
   counts: { ready: number; needsAttention: number; issued: number; skipped: number };
+  /** What is still READY to issue (0 once the run is issued). */
   totalPaise: number;
+  /** The total of the bills this run issued (list reads only). */
+  issuedTotalPaise?: number;
   createdAt: string;
 }
 

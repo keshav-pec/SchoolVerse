@@ -238,6 +238,8 @@ describe('finance settings (FIN-01 to 07, TAX-01 to 03, FUX-01)', () => {
     });
     expect(await screen.findByText(/credit ₹8,000 on bill/i)).toBeInTheDocument();
     expect(screen.getByText(/what will change: the student will owe/i)).toBeInTheDocument();
+    expect(screen.getByText('Above ₹5,000, by a different person.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Change rule for Credit note' }));
     expect(screen.getByRole('textbox', { name: /ask for approval above/i })).toHaveValue('5000');
     await user.click(screen.getByRole('button', { name: /^approve:/i }));
     await user.click(await screen.findByRole('button', { name: 'Approve' }));
@@ -1140,11 +1142,27 @@ describe('expenses, close and reports (FIN-13, FIN-15, FUX-13, TAX-06)', () => {
     expect(screen.getByRole('button', { name: /close period/i })).toBeDisabled();
   });
 
+  it('(FUX-13) a month that has not ended yet cannot be closed: the page says why instead of showing Close Period', async () => {
+    const readiness: CloseReadinessDTO = { periodId: 'p-run', periodCode: '2099-01', state: 'OPEN', blockers: 0, warnings: 0, canClose: true, closedByName: null, closedAt: null, headline: 'January close: nothing needs attention.', checks: [] };
+    renderOps('/finance/accounting?tab=close', { [`GET ${F}/close-readiness`]: { data: readiness } });
+    expect(await screen.findByText(/january 2099 is still running/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /close period/i })).toBeNull();
+  });
+
   it('(FIN-18) every report shows its basis line', async () => {
     const report: ReportDTO = { type: 'income-and-expenditure', title: 'Income and expenditure', basis: 'Based on posted journals (accrual)', from: '2026-04-01', to: '2026-11-20', columns: [{ key: 'name', label: 'Account', kind: 'text' }, { key: 'amount', label: 'Amount', kind: 'money' }], rows: [{ name: 'Tuition Fee', amount: 1_250_000 }], totals: { amount: 1_250_000 }, notes: [] };
     renderOps('/finance/accounting?tab=reports', { [`GET ${F}/reports/income-and-expenditure`]: { data: report } });
     expect(await screen.findByTestId('report-basis')).toHaveTextContent('Based on posted journals (accrual)');
-    expect(screen.getByRole('button', { name: 'Download CSV' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Download CSV' })).toBeInTheDocument();
+  });
+
+  it('(FIN-18) a report lists totals that are not a column (income, spending, surplus) under the table, and names a one-month period', async () => {
+    const report: ReportDTO = { type: 'income-and-expenditure', title: 'Income and expenditure', basis: 'Based on posted journals (accrual)', from: '2026-11', to: '2026-11', columns: [{ key: 'name', label: 'Account', kind: 'text' }, { key: 'amount', label: 'Amount', kind: 'money' }], rows: [{ name: 'Tuition Fee', amount: 1_250_000 }], totals: { incomePaise: 1_250_000, expenditurePaise: 250_000, surplusPaise: 1_000_000 }, notes: [] };
+    renderOps('/finance/accounting?tab=reports', { [`GET ${F}/reports/income-and-expenditure`]: { data: report } });
+    expect(await screen.findByTestId('report-basis')).toHaveTextContent('November 2026');
+    const totals = await screen.findByLabelText('Totals');
+    expect(totals).toHaveTextContent('Expenditure₹2,500');
+    expect(totals).toHaveTextContent('Surplus (income minus spending)₹10,000');
   });
 });
 

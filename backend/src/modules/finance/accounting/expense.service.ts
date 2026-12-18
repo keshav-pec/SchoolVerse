@@ -444,7 +444,7 @@ async function scopedBill(ctx: ServiceContext, f: FinanceCtx, id: string, db?: C
 export async function listVendorBills(ctx: ServiceContext, query: { page: number; pageSize: number; state?: string | undefined; vendorId?: string | undefined; open?: boolean | undefined }) {
   const f = await financeCtx(ctx);
   const scope = await financeScope(ctx);
-  const filter: Record<string, unknown> = { tenantId: f.tenantId, legalEntityId: f.legalEntityId, ...scopeFilter(scope), ...(query.state ? { state: { $in: query.state.split(',') } } : {}), ...(query.vendorId ? { vendorId: query.vendorId } : {}), ...(query.open ? { state: { $in: ['POSTED', 'PARTIALLY_PAID'] } } : {}) };
+  const filter: Record<string, unknown> = { tenantId: f.tenantId, legalEntityId: f.legalEntityId, ...scopeFilter(scope), ...(query.state ? { state: { $in: query.state.split(',') } } : {}), ...(query.vendorId ? { vendorId: query.vendorId } : {}), ...(query.open ? { state: { $in: ['PENDING', 'POSTED', 'PARTIALLY_PAID'] } } : {}) }; // open = not fully paid, including bills still waiting for approval
   const [rows, total] = await Promise.all([VendorBill.find(filter).sort({ date: -1, number: -1 }).skip((query.page - 1) * query.pageSize).limit(query.pageSize).lean<VendorBillDoc[]>(), VendorBill.countDocuments(filter)]);
   return { items: await billDTOs(f, rows), total, page: query.page, pageSize: query.pageSize };
 }

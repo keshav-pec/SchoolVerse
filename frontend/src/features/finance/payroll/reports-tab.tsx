@@ -8,7 +8,7 @@ import { ReportTable } from '@/components/finance/report-table';
 import { useAuth } from '@/lib/auth';
 import { REPORTS_INTRO } from '../help-copy';
 import { useLiabilities, usePayrollReport } from '../ops-api';
-import { MonthPicker, monthName, usePayrollMonth } from './shared';
+import { monthName, monthOptions, usePayrollMonth } from './shared';
 
 const REPORTS = [
   { value: 'register', label: 'Payroll register', hint: 'everyone’s pay' },
@@ -20,7 +20,7 @@ const REPORTS = [
 
 export function PayrollReportsTab() {
   const { can } = useAuth();
-  const [month] = usePayrollMonth();
+  const [month, setMonth] = usePayrollMonth();
   const [type, setType] = useState('register');
   const report = usePayrollReport(type, month, can('payroll:report:view'));
   const liabilities = useLiabilities(can('payroll:report:view'));
@@ -28,7 +28,7 @@ export function PayrollReportsTab() {
     <div className="space-y-4">
       <TabIntro title="Payroll Reports">{REPORTS_INTRO}</TabIntro>
       <div className="flex flex-wrap items-end gap-3">
-        <MonthPicker />
+        <ComboboxField label="Month" value={month} onChange={setMonth} options={monthOptions()} searchPlaceholder="Search months…" containerClassName="w-52" />
         <ComboboxField label="Report" value={type} onChange={setType} searchPlaceholder="Search reports…" options={REPORTS} containerClassName="w-72" />
       </div>
       <Card>

@@ -64,3 +64,14 @@ Seed: `npm run seed` gives `approver@greenfield.demo` the **Exam Approver** bund
 **Seed data (demo).** Greenfield has the standard chart, FY 2026-27, a State Bank account (••••1234), fee types, the **Class VIII plan** (published, assigned to the Class 8 students), a sibling concession, one late fee rule (“Late fee for the whole school”: ₹100 once, 5 days after the due date), October billed and November checked but not issued. Deliberate exceptions: one Class 8 student with no plan, one with two matching plans, and a Sports Fee with no tax code. `accounts@greenfield.demo` (Accountant + Fee Manager + Cashier) and `approver@greenfield.demo` (Approver) sign in with the demo password. `parent@greenfield.demo` (Simran) sees Riya and Arjun under Fees.
 
 **Seed data (demo, Part 4).** At Mohali: a cash box; salaries for seven staff (Basic + 40% HRA, approved), this month's days for all but Rohan Gill, and Kavita has no bank account, so the payroll run opens with exactly two people who need action; the PF, ESI and PT rules stay **demo values**; Riya Kaur has a plan of her own, so the family has two children with bills; a payment reported at the office and a NEFT payment entered at the counter, both waiting for a check; a State Bank statement with five lines (those two payments, an SMS charge, interest, an unknown credit); a vendor, a posted electricity expense, a supplies purchase whose GST waits for a decision, and a vendor bill that needs approval.
+
+**Clean demo (`npm run seed`, since 2026-12-18).** The finance story is a school that has been running for a while, with almost nothing to fix:
+
+- **Fees:** every class at both campuses billed for the last two months (bill date the 5th). Almost every family paid by UPI or NEFT in the first week, each payment verified and matched to a bank line. Three Mohali families still owe last month (₹11,000 in all, never the demo parent). Two late payers paid this week.
+- **Payroll:** last month's payroll at both campuses is worked out, approved by approver@, paid on the month's last day and verified. Payslips show on My Salary.
+- **Spending:** this month's electricity (₹3,200) and supplies (₹5,000 + GST, claimed) were paid from the bank. A ₹30,000 vendor bill was approved and is not due yet.
+- **Bank and close:** every bank line is matched. Every finished month is closed. This month is open for the demo: bill it, run its payroll.
+
+The Overview shows ₹4,000 collected today, nothing in the To do list and all setup done.
+
+The Income and Expenditure report shows a deficit, because the demo school has few students and a full staff.

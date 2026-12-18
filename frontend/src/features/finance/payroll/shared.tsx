@@ -1,6 +1,8 @@
 import { useSearchParams } from 'react-router';
 import { Combobox } from '@/components/ui/combobox';
+import { useStudentContext } from '../../students/context';
 import { todayLocal } from '../collect/shared';
+import { usePayrollRuns } from '../ops-api';
 
 /** `2026-11` → `November 2026`. */
 export const monthName = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -34,4 +36,15 @@ export function usePayrollMonth(): [string, (m: string) => void] {
 export function MonthPicker() {
   const [month, setMonth] = usePayrollMonth();
   return <Combobox aria-label="Payroll month" className="h-10 w-52" value={month} onChange={setMonth} options={monthOptions()} searchPlaceholder="Search months…" />;
+}
+
+/**
+ * The month's payroll runs for the campus in the bar (a monthly run belongs to one campus; a run with no campus, such as a
+ * school-wide one, shows everywhere). Without this, another campus's run would hide this campus's "Start Payroll".
+ */
+export function useCampusRuns(month: string) {
+  const ctx = useStudentContext();
+  const runs = usePayrollRuns({ month });
+  const items = (runs.data?.items ?? []).filter((r) => r.locationId === null || !ctx.locationId || r.locationId === ctx.locationId);
+  return { ...runs, items };
 }

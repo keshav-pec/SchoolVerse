@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { CircleCheck, Download, Info } from 'lucide-react';
+import { Link } from 'react-router';
 import { toast } from 'sonner';
 import type { DisbursementBatchDTO, PayrollRunDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
@@ -19,9 +20,9 @@ import { formatMoney } from '@/lib/money';
 import { useBankAccounts, useFinanceMutation } from '../api';
 import { ErrorBanner } from '../error-banner';
 import { PAYMENTS_INTRO, RUN_TYPE_LABELS } from '../help-copy';
-import { downloadFile, payApi, useBatches, useCompensations, usePayrollRuns } from '../ops-api';
+import { downloadFile, payApi, useBatches, useCompensations } from '../ops-api';
 import { todayLocal } from '../collect/shared';
-import { MonthPicker, monthName, usePayrollMonth } from './shared';
+import { MonthPicker, monthName, useCampusRuns, usePayrollMonth } from './shared';
 
 /** Record Payment: what the bank actually paid. Everyone is marked paid by default; untick a person whose payment failed. */
 function RecordDialog({ batch, onClose }: { batch: DisbursementBatchDTO; onClose: () => void }) {
@@ -214,19 +215,37 @@ function FullFinalCard() {
 
 export function PaymentsTab() {
   const [month] = usePayrollMonth();
-  const runs = usePayrollRuns({ month });
-  const finals = (runs.data?.items ?? []).filter((r) => r.state === 'FINALIZED');
+  const runs = useCampusRuns(month);
+  const finals = runs.items.filter((r) => r.state === 'FINALIZED');
+  // Full & final is rare: it stays folded until somebody asks for it.
+  const [settling, setSettling] = useState(false);
   return (
     <div className="space-y-4">
       <TabIntro title="Payments">{PAYMENTS_INTRO}</TabIntro>
       <MonthPicker />
       {runs.isLoading && <Skeleton className="h-24" />}
-      {runs.data && finals.length === 0 && <EmptyState title={`Nothing to pay for ${monthName(month)} yet`} description="A payroll run must be finalised before it can be paid." />}
+      {runs.data && finals.length === 0 && (
+        <EmptyState
+          title={`Nothing to pay for ${monthName(month)} yet`}
+          description="Salaries can be paid once the month’s payroll is worked out and finalised."
+          action={
+            <Link to={`/finance/payroll?tab=month&step=run&month=${month}`} className="font-semibold text-brand hover:underline">
+              Go To Work Out Salaries
+            </Link>
+          }
+        />
+      )}
       {finals.map((r) => (
         <RunPayments key={r.runId} run={r} />
       ))}
       <Can permission="payroll:settlement:manage">
-        <FullFinalCard />
+        {settling ? (
+          <FullFinalCard />
+        ) : (
+          <button type="button" className="text-sm font-semibold text-brand hover:underline" onClick={() => setSettling(true)}>
+            Someone left the school? Settle Full & Final
+          </button>
+        )}
       </Can>
     </div>
   );

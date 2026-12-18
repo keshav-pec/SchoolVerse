@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { CircleCheck } from 'lucide-react';
+import { CircleCheck, Pencil } from 'lucide-react';
 import type { ApprovalPolicyDTO, ApprovalRequestDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { ComboboxField, TextareaField } from '@/components/ui/field';
@@ -16,6 +17,7 @@ import { Money, MoneyField } from '@/components/finance/money';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
 import { useAuth } from '@/lib/auth';
 import { formatDateTime } from '@/lib/format';
+import { formatMoney } from '@/lib/money';
 import { financeApi, useApprovalPolicies, useApprovals, useFinanceMutation } from '../api';
 import { APPROVAL_ACTION_LABELS, APPROVALS_INTRO } from '../help-copy';
 
@@ -131,12 +133,29 @@ function PolicyRow({ policy }: { policy: ApprovalPolicyDTO }) {
   const dirty = threshold !== policy.thresholdPaise || different !== policy.needsDifferentApprover || enabled !== policy.enabled;
   const weaker = (!different && policy.needsDifferentApprover) || (!enabled && policy.enabled);
   const editable = can('finance:setup:manage');
+  const [open, setOpen] = useState(false);
+  const name = APPROVAL_ACTION_LABELS[policy.action] ?? policy.action;
+  // One line per rule; its settings open only when somebody wants to change them.
+  const summary = !policy.enabled
+    ? 'Off: no approval is asked.'
+    : `${policy.thresholdPaise === null ? 'Every time' : `Above ${formatMoney(policy.thresholdPaise)}`}${policy.needsDifferentApprover ? ', by a different person.' : '. The same person may approve.'}`;
   return (
-    <li className="space-y-2 py-3 text-sm">
-      <p className="flex flex-wrap items-center gap-2">
-        <b>{APPROVAL_ACTION_LABELS[policy.action] ?? policy.action}</b>
-        <span className="text-muted">{policy.description}</span>
-      </p>
+    <li className="space-y-2 py-2.5 text-sm">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold">{name}</p>
+          <p className="text-[13px] text-muted">{summary}</p>
+        </div>
+        {!policy.enabled && <Badge tone="neutral">Off</Badge>}
+        {editable && !open && (
+          <Button size="sm" variant="outline" onClick={() => setOpen(true)} aria-label={`Change rule for ${name}`}>
+            <Pencil /> Change
+          </Button>
+        )}
+      </div>
+      {open && (
+      <>
+      <p className="text-[13px] text-muted">{policy.description}</p>
       <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
         <MoneyField label="Ask for approval above" value={threshold} onChange={setThreshold} disabled={!editable} hint={threshold === null ? 'Empty means every time.' : undefined} containerClassName="w-52" />
         <label className="flex items-center gap-2 pb-2">
@@ -153,7 +172,12 @@ function PolicyRow({ policy }: { policy: ApprovalPolicyDTO }) {
             Save Rule
           </Button>
         )}
+        <Button size="sm" variant="ghost" className="mb-1.5" onClick={() => setOpen(false)}>
+          Done
+        </Button>
       </div>
+      </>
+      )}
       <ConfirmDialog
         open={confirm}
         onOpenChange={setConfirm}

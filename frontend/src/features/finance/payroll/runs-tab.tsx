@@ -27,8 +27,8 @@ import { useStudentContext } from '../../students/context';
 import { openPdf, useFinanceMutation } from '../api';
 import { ErrorBanner } from '../error-banner';
 import { PAYROLL_EXCEPTION_LABELS, PAYROLL_INTRO, RUN_TYPE_LABELS, TIP_CORRECTION_RUN, TIP_EMPLOYER_COST } from '../help-copy';
-import { payApi, usePayrollRuns, useRunEmployees, useRunExceptions, useRunLines } from '../ops-api';
-import { MonthPicker, monthName, usePayrollMonth } from './shared';
+import { payApi, useRunEmployees, useRunExceptions, useRunLines } from '../ops-api';
+import { MonthPicker, monthName, useCampusRuns, usePayrollMonth } from './shared';
 
 const KIND_LABEL: Record<string, string> = { EARNING: 'Pay', ARREAR: 'Arrears', DEDUCTION: 'Deductions', RECOVERY: 'Advance recovery', EMPLOYER_COST: 'Paid by the school (not from salary)' };
 
@@ -337,13 +337,13 @@ export function RunsTab() {
   const { can } = useAuth();
   const [month] = usePayrollMonth();
   const ctx = useStudentContext();
-  const runs = usePayrollRuns({ month });
+  const runs = useCampusRuns(month);
   // A monthly run is for the campus in the bar at the top: the people who work there.
   const start = useFinanceMutation(async () => {
     const run = await payApi.createRun({ month, ...(ctx.locationId ? { locationId: ctx.locationId } : {}) });
     return payApi.calculate(run.runId);
   }, { success: 'Payroll calculated.' });
-  const live = (runs.data?.items ?? []).filter((r) => r.state !== 'CANCELLED');
+  const live = runs.items.filter((r) => r.state !== 'CANCELLED');
   const [picked, setPicked] = useState<string | null>(null);
   const run = live.find((r) => r.runId === picked) ?? live.find((r) => r.type === 'MONTHLY') ?? live[0];
   return (

@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { CircleCheck, Plus, TriangleAlert } from 'lucide-react';
-import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
 import { ComboboxField, TextField, TextareaField } from '@/components/ui/field';
@@ -206,7 +205,7 @@ export function TaxTab() {
               </button>
             ))}
           </div>
-          <ReportTable query={r} csvPath={`/finance/tax/reports/${report}?month=${month}`} fileName={`gst-${report}-${month}-working-copy.csv`} csvLabel="Download CSV (Working copy — not a filed return)" extraNote={<Alert tone="info">Working copy — not a filed return.</Alert>} />
+          <ReportTable query={r} csvPath={`/finance/tax/reports/${report}?month=${month}`} fileName={`gst-${report}-${month}-working-copy.csv`} csvLabel="Download Working Copy" />
         </Card>
 
         <Can permission="finance:tax:manage">

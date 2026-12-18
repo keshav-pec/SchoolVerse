@@ -44,6 +44,13 @@ export function BillingTab() {
   const { year } = useFinanceYear();
   const offerings = useClassOfferings(ctx.sessionId, ctx.locationId);
   const runs = useBillingRuns(ctx.sessionId);
+  const pastRuns = (runs.data?.items ?? []).filter((x) => x.locationId === ctx.locationId && x.state !== 'CANCELLED');
+  const classesLabel = (ids: string[]) => {
+    if (ids.length === 0) return 'Every class';
+    const names = ids.map((id) => offerings.data?.find((o) => o.classId === id)?.displayName).filter(Boolean) as string[];
+    if (names.length === 0) return plural(ids.length, 'class', 'classes');
+    return names.length > 3 ? `${names.slice(0, 3).join(', ')} +${names.length - 3}` : names.join(', ');
+  };
 
   const periods = useMemo(() => (year?.periods ?? []).map((p) => ({ value: p.code, label: monthLabel(p.code), hint: p.state === 'OPEN' ? undefined : 'closed' })), [year]);
   const thisMonth = today().slice(0, 7);
@@ -254,16 +261,19 @@ export function BillingTab() {
           <HelpHeading title="Past runs" help={<p>Every bill run for this school year. A month that is already issued will not make bills twice.</p>} />
         </CardHeader>
         {runs.isLoading && <Skeleton className="h-16" />}
-        {runs.data?.items.length === 0 && <p className="text-sm text-muted">No bill runs yet.</p>}
+        {pastRuns.length === 0 && !runs.isLoading && <p className="text-sm text-muted">No bill runs yet at this campus.</p>}
         <ul className="divide-y divide-line text-sm">
-          {runs.data?.items.map((x) => (
+          {pastRuns.map((x) => (
             <li key={x.runId} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
               <b>{monthLabel(x.periodKey)}</b>
               <FinanceStatusPill status={x.state} />
               <span className="text-muted">
-                {x.counts.issued} issued · {x.counts.needsAttention} need attention · {x.counts.skipped} skipped
+                {classesLabel(x.classIds)} ·{' '}
+                {x.state === 'ISSUED'
+                  ? plural(x.counts.issued, 'bill')
+                  : `${x.counts.ready} ready${x.counts.needsAttention ? ` · ${x.counts.needsAttention} need a look` : ''}`}
               </span>
-              <span className="ml-auto text-muted">{formatMoneyShort(x.totalPaise)}</span>
+              <span className="ml-auto text-muted">{formatMoneyShort(x.state === 'ISSUED' ? (x.issuedTotalPaise ?? 0) : x.totalPaise)}</span>
               {x.state !== 'ISSUED' && x.state !== 'CANCELLED' && (
                 <Button size="sm" variant="ghost" onClick={() => { setRunId(x.runId); setResult(null); setAttempt(newKey()); }} aria-label={`Open the ${monthLabel(x.periodKey)} run`}>
                   Open

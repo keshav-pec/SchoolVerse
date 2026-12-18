@@ -296,6 +296,10 @@ describe('the clean demo (npm run seed)', () => {
     expect((await get<TrialBalanceDTO>(admin, '/finance/trial-balance')).balanced).toBe(true);
     const open = await AccountingPeriod.find({ state: 'OPEN', endDate: { $lt: today() } }).setOptions(SKIP_TENANT_SCOPE).lean();
     expect(open.map((p) => p.code)).toEqual([]);
+    // Two months of fees billed for every class, bank lines all matched, and only a little left to collect.
+    const overview = await get<{ unreconciledBankLines: number; outstandingPaise: number; attentionTotal: number }>(admin, '/finance/overview');
+    expect(overview).toMatchObject({ unreconciledBankLines: 0, attentionTotal: 0 });
+    expect(overview.outstandingPaise).toBeLessThan(20_000_00);
 
     // Attendance at Mohali: every roll call is in, today's too, with no alerts; only Priya's correction and Arjun's leave wait for the admin.
     const session = (await get<{ academicSessionId: string; status: string }[]>(admin, '/academic-sessions')).find((x) => x.status === 'ACTIVE')!;

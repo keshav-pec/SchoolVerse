@@ -58,7 +58,7 @@ function ExpensesTab() {
                   {e.createdByName ? ` · by ${e.createdByName}` : ''}
                 </span>
                 {e.hasEvidence && <Paperclip className="size-4 text-muted" aria-label="Has a receipt photo" />}
-                <FinanceStatusPill status={e.state} label={e.state === 'PENDING' ? (e.needsApproval && !e.approved ? 'Waiting for Approval' : e.waitingForItc ? 'Tax Decision Needed' : 'Waiting') : undefined} />
+                <FinanceStatusPill status={e.state} label={e.state === 'PENDING' ? (e.needsApproval && !e.approved ? 'Waiting for Approval' : e.waitingForItc ? 'Tax Decision Needed' : 'Waiting') : e.state === 'POSTED' ? (e.paymentMode === 'UNPAID' ? 'Owed to Vendor' : 'Recorded') : undefined} />
                 {e.state === 'PENDING' && e.needsApproval && !e.approved && can('finance:expense:approve') && (
                   <span className="flex gap-2">
                     <Button size="sm" loading={approve.isPending && approve.variables === e.expenseId} loadingText="Saving…" onClick={() => approve.mutate(e.expenseId)} aria-label={`Approve ${e.number}`}>

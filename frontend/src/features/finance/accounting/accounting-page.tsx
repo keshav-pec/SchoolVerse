@@ -279,7 +279,9 @@ function ReportsTab() {
   const { year } = useFinanceYear();
   const banks = useBankAccounts();
   const [type, setType] = useState('income-and-expenditure');
-  const [from, setFrom] = useState(year?.startDate ?? '');
+  // The year loads after the first render, so "From" follows its first day until somebody picks a date.
+  const [picked, setFrom] = useState<string | null>(null);
+  const from = picked ?? year?.startDate ?? '';
   const [to, setTo] = useState(todayLocal());
   const [bankId, setBankId] = useState('');
   const def = REPORTS.find((r) => r.value === type)!;

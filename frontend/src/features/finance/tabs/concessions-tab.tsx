@@ -67,9 +67,11 @@ export function ConcessionsTab() {
         <Card aria-label="Suggested concessions">
           <CardHeader>
             <HelpHeading title="Suggested" help={<p>Found from the parent links in Students: brothers and sisters in the school, and children of staff. Check each, or award them all at once.</p>} />
-            <Button disabled={open.length === 0} onClick={() => void awardAll()} loading={awardMany.isPending} loadingText="Awarding…">
-              <Gift /> Award All Suggested
-            </Button>
+            {open.length > 0 && (
+              <Button onClick={() => void awardAll()} loading={awardMany.isPending} loadingText="Awarding…">
+                <Gift /> Award All Suggested
+              </Button>
+            )}
           </CardHeader>
           {suggestions.isLoading && <Skeleton className="h-16" role="status" aria-label="Loading" />}
           {suggestions.isError && <ErrorState error={suggestions.error} onRetry={() => void suggestions.refetch()} retrying={suggestions.isFetching} />}

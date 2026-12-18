@@ -170,3 +170,29 @@ The server's Fix links (`attention.service.ts`, `close.service.ts`, `gst.service
 - The screen: the rules in one sentence each ("₹100 once, starting 5 days after the due date."), **Use ₹100 After 5 Days** when there is none, a form with a live example ("a ₹5,000 bill paid 20 days after the due date gets ₹100"), the late-fee fee type picked for you (behind More Options), and **Charge late fees**: Check Who Gets One (each line with its rule and sum), then Charge with a confirm. Nothing is charged by itself, and pressing it twice never charges twice. The old Late Fee Preview drawer on Billing is gone.
 - The preview items carry `policyId` and `ruleName`. Seed: one rule, "Late fee for the whole school".
 
+### Demo-ready pass (2026-12-18)
+
+Fixes and tidy-ups before the product demo. No feature was removed; a few rarely used ones moved behind a button.
+
+- **Billing:**
+  - A run for some classes no longer marks students of other classes "not enrolled". Only students with no open enrollment at all get `STUDENT_NOT_ENROLLED`.
+  - A bill made after its plan's due day is due **10 days after its bill date** (`LATE_BILL_DUE_DAYS`), so it is never overdue on the day it is made.
+  - `GET /finance/billing-runs` adds `issuedTotalPaise`. Past runs show "Every class · 35 bills · ₹1.28 lakh" for this campus, without cancelled runs.
+  - The bill journal memo names the month ("Fee bill for November 2026").
+- **Vendor bills:** `?open=true` includes PENDING bills, so a bill waiting for approval is listed with its Approve button. Pills read "To Pay" and "Waiting for Approval". The Pay dialog skips pending bills.
+- **Expenses:** the quick form offers Paid from bank or Paid in cash only. "Pay later" points to a vendor bill. The UNPAID mode still works in the API.
+- **Payroll:**
+  - `useCampusRuns(month)` (`payroll/shared.tsx`): another campus's run no longer hides this campus's Start Payroll.
+  - Same net pay reads "Net pay is the same as October."
+  - Statutory rules read as sentences.
+  - Full & Final sits behind "Someone left the school? Settle Full & Final".
+  - Advances are one card.
+- **Month Close:** the month in view defaults to the oldest finished open month. A month that has not ended shows "still running" instead of Close Period. Reopen and Lock sit behind **Reopen This Month**. Opening balances sit behind "Moving from another system?".
+- **Smaller tidy-ups:**
+  - Approval rules are one line each with **Change**.
+  - Bank Matching shows only the counts that are not zero.
+  - Reports start at the year's first day, name a one-month period, and list income, spending and surplus under the table.
+  - The repeated GST "Working copy" banner is gone ("Download Working Copy").
+  - Empty supervisor cards are hidden, and the fee-plan cards are tighter.
+- **Clean seed** (`npm run seed`): see `DEMO_DATA.md`. The default (test and e2e) seed keeps its deliberate exceptions.
+

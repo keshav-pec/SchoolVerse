@@ -163,7 +163,7 @@ function PayDialog({ vendor, onClose }: { vendor: VendorDTO; onClose: () => void
     >
       <div className="space-y-3">
         {bills.isLoading && <Skeleton className="h-16" />}
-        {(bills.data?.items ?? []).map((b) => (
+        {(bills.data?.items ?? []).filter((b) => b.state !== 'PENDING').map((b) => (
           <div key={b.billId} className="flex flex-wrap items-end gap-3 rounded-xl border border-line px-3 py-2 text-sm">
             <span className="min-w-40 flex-1">
               <b>{b.number}</b> <span className="text-muted">· their no. {b.vendorBillNumber} · due {formatDateOnly(b.dueDate)}</span>
@@ -256,7 +256,7 @@ export function VendorsTab() {
                 <span className="min-w-0 flex-1 text-muted">
                   {b.vendorName} · due {formatDateOnly(b.dueDate)} · total {formatMoney(b.totalPaise)}
                 </span>
-                <FinanceStatusPill status={b.state} />
+                <FinanceStatusPill status={b.state} label={b.state === 'POSTED' ? 'To Pay' : b.state === 'PENDING' && b.needsApproval && !b.approved ? 'Waiting for Approval' : undefined} />
                 {b.waitingForItc && <FinanceStatusPill status="NEEDS_REVIEW" label="Tax decision needed" />}
                 <span>
                   Left <Money paise={b.balancePaise} strong />

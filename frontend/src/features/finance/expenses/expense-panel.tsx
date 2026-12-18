@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { CircleCheck, Hourglass } from 'lucide-react';
 import type { ExpenseDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
@@ -143,9 +144,17 @@ export function ExpensePanel() {
             setMode(m);
             setFrom('');
           }}
-          className="sm:grid-cols-3"
-          options={(['BANK', 'CASH', 'UNPAID'] as const).map((m) => ({ value: m, label: EXPENSE_MODE_LABELS[m]! }))}
+          className="sm:grid-cols-2"
+          // "Not paid yet" is a vendor bill: it has a due date and can be paid in parts, so it lives in Vendors & Bills.
+          options={(['BANK', 'CASH'] as const).map((m) => ({ value: m, label: EXPENSE_MODE_LABELS[m]! }))}
         />
+        <p className="-mt-1 text-[13px] text-muted">
+          Will the school pay it later?{' '}
+          <Link to="/finance/expenses?tab=vendors" className="font-semibold text-brand hover:underline">
+            Add it as a vendor bill
+          </Link>{' '}
+          instead, so it can be paid when it is due.
+        </p>
         {mode !== 'UNPAID' && (
           <ComboboxField
             label={mode === 'BANK' ? 'Bank account' : 'Cash box'}

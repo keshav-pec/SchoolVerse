@@ -47,7 +47,7 @@ export async function runDTO(f: FinanceCtx, r: PayrollRunDoc): Promise<PayrollRu
     runId: r._id, number: r.number, month: r.month, type: r.type, state: r.state, payoutStatus: r.payoutStatus,
     headline: r.state === 'DRAFT' ? `${label} · not calculated yet` : `${label} · ${plural(r.counts.employees, 'employee')} · ${r.counts.ready} ready · ${r.counts.needAction} need action${r.counts.held ? ` · ${r.counts.held} held` : ''}`,
     counts: r.counts, totals: r.totals, previousNetPaise: r.previousNetPaise,
-    changeSentence: diff === null || r.previousNetPaise === 0 ? null : `${diff >= 0 ? 'Up' : 'Down'} ${formatMoney(Math.abs(diff))} from ${monthName(PREV_MONTH(r.month)).split(' ')[0]}.`,
+    changeSentence: diff === null || r.previousNetPaise === 0 ? null : diff === 0 ? `Net pay is the same as ${monthName(PREV_MONTH(r.month)).split(' ')[0]}.` : `${diff > 0 ? 'Up' : 'Down'} ${formatMoney(Math.abs(diff))} from ${monthName(PREV_MONTH(r.month)).split(' ')[0]}.`,
     warnings: r.warnings, locationId: r.locationId, parentRunId: r.parentRunId, preparedByName: users.get(r.preparedBy) ?? null, approvedByName: r.approvedBy ? users.get(r.approvedBy) ?? null : null,
     finalizedAt: r.finalizedAt ? r.finalizedAt.toISOString() : null, version: r.version, createdAt: r.createdAt.toISOString(),
   };

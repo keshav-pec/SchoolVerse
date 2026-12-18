@@ -57,7 +57,10 @@ export async function listRuns(ctx: ServiceContext, query: { page: number; pageS
   const f = await financeCtx(ctx);
   const filter: Record<string, unknown> = { tenantId: f.tenantId, legalEntityId: f.legalEntityId, ...(query.sessionId ? { sessionId: query.sessionId } : {}), ...(query.state ? { state: query.state } : {}) };
   const [rows, total] = await Promise.all([BillingRun.find(filter).sort({ createdAt: -1 }).skip((query.page - 1) * query.pageSize).limit(query.pageSize).lean<BillingRunDoc[]>(), BillingRun.countDocuments(filter)]);
-  return { items: rows.map(runDTO), total, page: query.page, pageSize: query.pageSize };
+  // Issued runs keep `totalPaise` at 0 (nothing left to issue), so the list adds what each run did issue.
+  const issued = await BillingRunRow.aggregate<{ _id: string; total: number }>([{ $match: { tenantId: f.tenantId, runId: { $in: rows.map((r) => r._id) }, status: 'ISSUED' } }, { $group: { _id: '$runId', total: { $sum: '$totalPaise' } } }]);
+  const issuedBy = new Map(issued.map((g) => [g._id, g.total]));
+  return { items: rows.map((r) => ({ ...runDTO(r), issuedTotalPaise: issuedBy.get(r._id) ?? 0 })), total, page: query.page, pageSize: query.pageSize };
 }
 
 export async function getRun(ctx: ServiceContext, id: string): Promise<BillingRunDTO> {
@@ -104,6 +107,10 @@ export async function validateRun(ctx: ServiceContext, id: string): Promise<Bill
   const assignment = new Map(assignments.map((a) => [a.studentId, a]));
   const alreadyBilled = new Set(billed.map((b) => b.studentId));
   const enrolled = new Set(ids);
+  // Students enrolled in a class this run does not cover are simply not part of it (they are not "no longer enrolled").
+  const enrolledAnywhere = new Set(
+    (await StudentEnrollment.find({ tenantId: f.tenantId, academicSessionId: run.sessionId, locationId: run.locationId, state: 'OPEN' }).select('studentId').lean<{ studentId: string }[]>()).map((e) => e.studentId),
+  );
 
   const rows: Row[] = people.map((e) => {
     const base = { studentId: e.studentId, enrollmentId: e._id, classOfferingId: e.classOfferingId, totalPaise: 0 };
@@ -118,7 +125,8 @@ export async function validateRun(ctx: ServiceContext, id: string): Promise<Bill
     return judge(engine, run, e, a, awards.get(e.studentId) ?? []);
   });
   // A student who has a plan here but is no longer enrolled is shown too, so nobody is billed or forgotten silently.
-  for (const a of assignments.filter((x) => !enrolled.has(x.studentId))) {
+  const inScope = (a: StudentFeeAssignmentDoc) => !run.classIds.length || (a.classOfferingId != null && offering.has(a.classOfferingId));
+  for (const a of assignments.filter((x) => !enrolled.has(x.studentId) && !enrolledAnywhere.has(x.studentId) && inScope(x))) {
     rows.push({ studentId: a.studentId, enrollmentId: null, classOfferingId: a.classOfferingId, status: 'NEEDS_ATTENTION', reasonCode: 'STUDENT_NOT_ENROLLED', reasonText: TEXT.STUDENT_NOT_ENROLLED!, totalPaise: 0 });
   }
   const labels = await studentLabels(f, rows.map((r) => r.studentId));
@@ -247,7 +255,7 @@ export async function commitRun(ctx: ServiceContext, runId: string, data: Commit
         if (await FeeDocument.exists({ tenantId: f.tenantId, studentId: row.studentId, kind: 'BILL', periodKey: run.periodKey }).session(db)) throw new AppError('BILL_ALREADY_ISSUED');
         const doc = await issueDocument(f, db, {
           kind: 'BILL', student: { studentId: row.studentId, enrollmentId: row.enrollmentId, locationId: run.locationId, sessionId: run.sessionId, classOfferingId: row.classOfferingId }, periodKey: run.periodKey, issueDate: run.issueDate,
-          dueDate: out.dueDate, graceDays: out.graceDays, lines: out.lines, planVersionId: out.planVersionId, runId, parentDocumentId: null, journalKey: `bill:${row.studentId}:${run.periodKey}`, memo: `Fee bill for ${run.periodKey}`, correlationId: runId,
+          dueDate: out.dueDate, graceDays: out.graceDays, lines: out.lines, planVersionId: out.planVersionId, runId, parentDocumentId: null, journalKey: `bill:${row.studentId}:${run.periodKey}`, memo: `Fee bill for ${new Date(`${run.periodKey}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })}`, correlationId: runId,
         }, roles);
         await BillingRunRow.updateOne({ _id: row._id, tenantId: f.tenantId, status: 'READY' }, { $set: { status: 'ISSUED', documentId: doc._id, totalPaise: doc.totalPaise } }, { session: db });
         await BillingRun.updateOne({ _id: runId, tenantId: f.tenantId }, { $inc: { 'counts.ready': -1, 'counts.issued': 1, totalPaise: -row.totalPaise }, $set: { checkpoint: { lastRowNo: row.rowNo, at: new Date() } } }, { session: db });

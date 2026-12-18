@@ -567,6 +567,8 @@ describe('vendors, bills and payments (FIN-14)', () => {
     const bill = await created<VendorBillDTO>(await post(t.clerk, '/vendor-bills', billBody(t, vendor.vendorId, { vendorBillNumber: 'GP-900', lines: [{ description: 'Furniture', categoryId: t.cat('SUPPLIES').categoryId, taxableValuePaise: money(50000), gstRateBps: 0 }] })));
     expect(bill).toMatchObject({ state: 'PENDING', needsApproval: true });
     expect(net(await trial(t), 'Vendors Payable')).toBe(0);
+    // the open list shows it too, so the approver can find it there
+    expect((await getOk<{ items: VendorBillDTO[] }>(t.clerk, '/vendor-bills?open=true')).items.map((b) => b.billId)).toContain(bill.billId);
     const approved = await ok<VendorBillDTO>(await post(t.approver, `/vendor-bills/${bill.billId}/approve`, {}));
     expect(approved.state).toBe('POSTED');
     expect(net(await trial(t), 'Vendors Payable')).toBe(-money(50000));

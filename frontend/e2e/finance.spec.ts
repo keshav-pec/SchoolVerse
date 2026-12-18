@@ -402,6 +402,7 @@ test.describe('limits', () => {
     await admin.goto('/finance/accounting?tab=close');
     await chooseOption(admin.getByRole('combobox', { name: 'Month to close' }), /October 2026/);
     await expect(admin.getByText(/closed by/i)).toBeVisible();
+    await admin.getByRole('button', { name: 'Reopen This Month' }).click();
     await admin.getByLabel(/why reopen it/i).fill('A September bank charge was found late.');
     await admin.getByRole('button', { name: /Reopen \(Needs Approval\)/ }).click();
     await expect(admin.getByText('Waiting for an approver')).toBeVisible();

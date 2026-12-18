@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 import type { AccountDTO, FeeHeadDTO, FeePlanDTO } from '@shared';
 import type { ServiceContext } from '../../platform/rbac/tenant-context';
 import { ClassMaster } from '../academic/reference.model';
+import { todayFor } from '../staff/status';
 import { ClassOffering } from '../academic/offering.model';
 import { AcademicSession } from '../academic/session.model';
 import { StudentAdmission, StudentEnrollment, StudentGuardianLink } from '../students/student.models';
 import { createBankAccount } from './core/bank.service';
 import { listAccounts } from './core/chart.service';
-import { financeCtx } from './core/context';
+import { addMonths, financeCtx } from './core/context';
 import { setAccess, createFinancialYear, updateTaxProfile } from './core/setup.service';
 import { useStandardSetup } from './core/standard-setup.service';
 import { AccessGrant, AccountingPeriod, ApprovalPolicy, ApprovalRequest, BankAccount, CashAccount, ChartAccount, FinanceAudit, FinanceCounter, FinancialYear, JournalEntry, JournalLine, LegalEntity, TaxCode } from './core/models';
@@ -35,14 +36,17 @@ export async function wipeFinanceTenant(tenantId: string) {
  * a late-fee rule, an Accountant and an Approver. Deliberate exceptions for the demo: students in other classes have no plan, one
  * student matches two plans, and one student's plan uses a fee head that has no tax code. Tax values are EXAMPLES.
  *
- * `clean` (what `npm run seed` uses) has no deliberate exceptions: every class at both campuses has a plan, November is issued, the
- * payments are checked and matched, and the finished months are closed. The default keeps the exceptions for the tests and the e2e.
+ * `clean` (what `npm run seed` uses) has no deliberate exceptions: every class at both campuses has a plan, the last two finished months
+ * are billed for everyone and almost all of it is paid, checked and matched, payroll for those months is paid, and the finished months
+ * are closed. This month is left unbilled and its payroll not run, so the demo can do both live. The default keeps the exceptions for the tests and the e2e.
  */
 export async function seedFinanceDemo(ctx: ServiceContext, input: { mohaliId: string; chandigarhId?: string; userIdsByEmail: Record<string, string> }, opts: { clean?: boolean } = {}) {
   await useStandardSetup(ctx);
   await updateTaxProfile(ctx, { gstRegistered: true, gstin: '03AAAAA0000A1Z5' });
   await createFinancialYear(ctx, { code: '2026-27' });
-  await createBankAccount(ctx, { label: 'Fees account (State Bank)', bankName: 'State Bank of India', holderName: 'Greenfield Public School Trust', accountNumber: '300012341234', ifsc: 'SBIN0001234', purpose: 'FEES', locationIds: [input.mohaliId] });
+  // Clean: one State Bank account serves both campuses, so Chandigarh's fees and salaries go through it too.
+  const bankCampuses = opts.clean && input.chandigarhId ? [input.mohaliId, input.chandigarhId] : [input.mohaliId];
+  await createBankAccount(ctx, { label: 'Fees account (State Bank)', bankName: 'State Bank of India', holderName: 'Greenfield Public School Trust', accountNumber: '300012341234', ifsc: 'SBIN0001234', purpose: 'FEES', locationIds: bankCampuses });
 
   const f = await financeCtx(ctx);
   const accounts = Object.fromEntries((await listAccounts(ctx)).map((a: AccountDTO) => [a.code, a.accountId]));
@@ -124,18 +128,33 @@ export async function seedFinanceDemo(ctx: ServiceContext, input: { mohaliId: st
       await publishVersion(ctx, own.latestVersion!.versionId);
       await bulkAssign(ctx, { sessionId: session._id, locationId: input.mohaliId, items: [{ studentId: riya, planVersionId: own.latestVersion!.versionId }] });
     }
-    const run6 = await createRun(ctx, { sessionId: session._id, locationId: input.mohaliId, classIds: [class6._id], periodKey: '2026-10', issueDate: '2026-10-05' });
-    const checked6 = await validateRun(ctx, run6.runId);
-    await commitRun(ctx, run6.runId, { confirmedReadyCount: checked6.run.counts.ready, confirmedTotalPaise: checked6.run.totalPaise }, 'seed-2026-10-class6');
+    if (!opts.clean) {
+      const run6 = await createRun(ctx, { sessionId: session._id, locationId: input.mohaliId, classIds: [class6._id], periodKey: '2026-10', issueDate: '2026-10-05' });
+      const checked6 = await validateRun(ctx, run6.runId);
+      await commitRun(ctx, run6.runId, { confirmedReadyCount: checked6.run.counts.ready, confirmedTotalPaise: checked6.run.totalPaise }, 'seed-2026-10-class6');
+    }
   }
 
-  // ── October is billed (so some bills are overdue); November is checked but not issued, so the exceptions show
+  // Clean: the last two finished months are billed for every class at both campuses (this month is left for the demo to bill).
+  if (opts.clean) {
+    const thisMonth = (await todayFor(ctx)).slice(0, 7);
+    for (const periodKey of [addMonths(thisMonth, -2), addMonths(thisMonth, -1)].filter((m) => m >= '2026-04')) {
+      for (const locationId of [input.mohaliId, ...(input.chandigarhId ? [input.chandigarhId] : [])]) {
+        const run = await createRun(ctx, { sessionId: session._id, locationId, classIds: [], periodKey, issueDate: `${periodKey}-05` });
+        const checkedRun = await validateRun(ctx, run.runId);
+        if (checkedRun.run.counts.ready > 0) await commitRun(ctx, run.runId, { confirmedReadyCount: checkedRun.run.counts.ready, confirmedTotalPaise: checkedRun.run.totalPaise }, `seed-${periodKey}-${locationId}`);
+      }
+    }
+  }
+
+  // ── Default (tests and e2e): October is billed (so some bills are overdue); November is checked but not issued, so the exceptions show
+  if (!opts.clean) {
   const october = await createRun(ctx, { sessionId: session._id, locationId: input.mohaliId, classIds: [class8._id], periodKey: '2026-10', issueDate: '2026-10-05' });
   const checked = await validateRun(ctx, october.runId);
   await commitRun(ctx, october.runId, { confirmedReadyCount: checked.run.counts.ready, confirmedTotalPaise: checked.run.totalPaise }, 'seed-2026-10');
   const november = await createRun(ctx, { sessionId: session._id, locationId: input.mohaliId, classIds: [class8._id], periodKey: '2026-11', issueDate: '2026-11-05' });
-  const checkedNov = await validateRun(ctx, november.runId);
-  if (opts.clean) await commitRun(ctx, november.runId, { confirmedReadyCount: checkedNov.run.counts.ready, confirmedTotalPaise: checkedNov.run.totalPaise }, 'seed-2026-11');
+  await validateRun(ctx, november.runId);
+  }
 
   // ── an Accountant and an Approver (Staff logins with job bundles, not new roles)
   await setAccess(ctx, input.userIdsByEmail['accounts@greenfield.demo']!, { bundles: ['ACCOUNTANT', 'FEE_MANAGER', 'COLLECTOR', 'PAYROLL_OFFICER'] });
@@ -146,7 +165,7 @@ export async function seedFinanceDemo(ctx: ServiceContext, input: { mohaliId: st
   const others = open.map((o) => o.studentId).filter((id) => !family.has(id) && !exceptions.has(id)).slice(0, 2);
   const bank = (await BankAccount.findOne({ tenantId: ctx.tenantId }).lean<{ _id: string }>())!;
   const billFor = async (studentId: string) => (await FeeDocument.findOne({ tenantId: ctx.tenantId, studentId, kind: 'BILL', balancePaise: { $gt: 0 } }).sort({ dueDate: 1 }).lean<{ _id: string }>())?._id ?? null;
-  await seedFinanceOpsDemo(ctx, { mohaliId: input.mohaliId, bankAccountId: bank._id, userIdsByEmail: input.userIdsByEmail, studentIds: others, billFor }, opts);
+  await seedFinanceOpsDemo(ctx, { mohaliId: input.mohaliId, chandigarhId: input.chandigarhId, bankAccountId: bank._id, userIdsByEmail: input.userIdsByEmail, studentIds: others, family: [...family], billFor }, opts);
   return { students: open.length };
 }
 

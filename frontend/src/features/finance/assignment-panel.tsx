@@ -52,7 +52,19 @@ export function AssignmentPanel({ onlyWhenNeeded = false }: { onlyWhenNeeded?: b
   };
 
   // on the Students tab the panel only shows up when somebody still needs a plan
-  if (onlyWhenNeeded && !result && (!data || (data.totals.ready === 0 && data.totals.needReview === 0))) return null;
+  const nothingToDo = !!data && data.totals.ready === 0 && data.totals.needReview === 0;
+  if (onlyWhenNeeded && !result && (!data || nothingToDo)) return null;
+  // Everyone already has a plan: one calm line instead of a "0 ready" bar and a button that does nothing.
+  if (nothingToDo && !result && !classId) {
+    return (
+      <Card aria-label="Assign fee plans" className="flex items-center gap-2 text-sm">
+        <CircleCheck className="size-4 shrink-0 text-success" aria-hidden="true" />
+        <span>
+          <b>Every student is on a fee plan</b> ({data.totals.alreadyAssigned}). A new student gets their class plan by themselves.
+        </span>
+      </Card>
+    );
+  }
 
   return (
     <Card aria-label="Assign fee plans">

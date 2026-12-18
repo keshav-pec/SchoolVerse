@@ -72,8 +72,11 @@ function SupervisorPanel() {
   const deposit = useFinanceMutation((body: Record<string, unknown>) => collectApi.createDeposit(body), { success: 'Deposit recorded. It will be matched with the bank statement.' });
   const toDeposit = (signed.data?.items ?? []).filter((s) => (s.countedPaise ?? 0) - s.depositedPaise > 0);
   const total = toDeposit.filter((s) => picked.includes(s.shiftId)).reduce((sum, s) => sum + (s.countedPaise ?? 0) - s.depositedPaise, 0);
+  // Both cards stay hidden while there is nothing in them: a supervisor only sees them when there is work.
+  const noSignOff = !closed.isLoading && (closed.data?.items.length ?? 0) === 0;
   return (
     <>
+      {!noSignOff && (
       <Card>
         <CardHeader>
           <CardTitle>Shifts to sign off</CardTitle>
@@ -97,6 +100,8 @@ function SupervisorPanel() {
           </ul>
         )}
       </Card>
+      )}
+      {toDeposit.length > 0 && (
       <Card>
         <CardHeader>
           <CardTitle>Cash to deposit in the bank</CardTitle>
@@ -130,6 +135,7 @@ function SupervisorPanel() {
           </div>
         )}
       </Card>
+      )}
     </>
   );
 }

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { CalendarPlus } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -95,7 +96,15 @@ export function YearsTab() {
           </ul>
         </Card>
       ))}
-      <p className="text-[13px] text-muted">Closing a month, and the checks before it, are added in a later release. Until then every month stays open.</p>
+      {(years.data?.length ?? 0) > 0 && (
+        <p className="text-[13px] text-muted">
+          A month is closed after its checks pass, in{' '}
+          <Link to="/finance/accounting?tab=close" className="font-semibold text-brand hover:underline">
+            Reports & Books → Month Close
+          </Link>
+          .
+        </p>
+      )}
     </div>
   );
 }

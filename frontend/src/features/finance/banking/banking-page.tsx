@@ -148,7 +148,7 @@ export function BankingPage() {
   if (active.length === 0)
     return (
       <>
-        <PageHeader title="Banking" />
+        <PageHeader title="Bank Matching" />
         <EmptyState
           title="No bank account yet"
           description="Add the school’s bank account first. Then you can import its statements here."
@@ -165,7 +165,7 @@ export function BankingPage() {
   return (
     <>
       <PageHeader
-        title="Banking"
+        title="Bank Matching"
        
         actions={
           <>
@@ -205,9 +205,12 @@ export function BankingPage() {
                   [c.waitingForVerification, 'waiting for verification'],
                   [c.amountMismatches, 'amount mismatches'],
                   [c.possibleDuplicates, 'possible duplicates'],
-                  ...(c.unmatched > 0 ? [[c.unmatched, 'not matched'] as const] : []),
+                  [c.unmatched, 'not matched'],
                 ] as const
-              ).map(([n, word], i) => (
+              )
+                // imported and matched always show; a problem count shows only when there is one
+                .filter(([n], i) => i < 2 || n > 0)
+                .map(([n, word], i) => (
                 <span key={word}>
                   {i > 0 && " · "}
                   <b>{n}</b> {word}

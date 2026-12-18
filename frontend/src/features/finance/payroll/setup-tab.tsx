@@ -22,10 +22,21 @@ import { COMPONENT_CALC_LABELS, COMPONENT_TYPE_LABELS, SALARY_SETUP_INTRO, TIP_S
 import { payApi, useCompensations, useComponents, useRevisions, useRules, useStructures } from '../ops-api';
 import { todayLocal } from '../collect/shared';
 
-const paramText = (params: Record<string, unknown>) =>
-  Object.entries(params)
-    .map(([k, v]) => `${k.replace(/([A-Z])/g, ' $1').toLowerCase()}: ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
-    .join(' · ');
+const RULE_NAMES: Record<string, string> = { PF: 'Provident Fund (PF)', ESI: 'ESI', PT: 'Professional Tax' };
+const num = (v: unknown) => (typeof v === 'number' ? v : null);
+/** A statutory rule in one sentence: "Staff 12% and school 12% of pay up to ₹15,000." Unknown shapes fall back to a plain list. */
+function ruleText(kind: string, params: Record<string, unknown>): string {
+  const pct = (bps: unknown) => (num(bps) === null ? '?' : `${bpsToPercentText(num(bps)!)}%`);
+  if (kind === 'PF') return `Staff ${pct(params.employeeBps)} and school ${pct(params.employerBps)} of pay up to ${formatMoney(num(params.wageCeilingPaise) ?? 0)} a month.`;
+  if (kind === 'ESI') return `Staff ${pct(params.employeeBps)} and school ${pct(params.employerBps)}, only for staff earning up to ${formatMoney(num(params.grossLimitPaise) ?? 0)} a month.`;
+  if (kind === 'PT' && Array.isArray(params.slabs)) {
+    const slabs = params.slabs as { fromPaise: number; toPaise: number | null; amountPaise: number }[];
+    return slabs
+      .map((sl) => `${sl.amountPaise ? formatMoney(sl.amountPaise) : 'Nothing'} ${sl.toPaise === null ? `above ${formatMoney(Math.max(0, sl.fromPaise - 1))}` : `up to ${formatMoney(sl.toPaise)}`}`)
+      .join(' · ') + ' a month.';
+  }
+  return Object.entries(params).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`).join(' · ');
+}
 
 function RulesCard() {
   const rules = useRules();
@@ -50,11 +61,14 @@ function RulesCard() {
         <ul className="divide-y divide-line text-sm" aria-label="Rules">
           {(rules.data ?? []).map((r) => (
             <li key={r.ruleId} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
-              <b className="w-10">{r.kind}</b>
-              <span className="min-w-0 flex-1 text-muted">
-                From {formatDateOnly(r.effectiveFrom)} · {paramText(r.params)}
-                {r.approvedByName ? ` · approved by ${r.approvedByName}` : ''}
-              </span>
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">{RULE_NAMES[r.kind] ?? r.kind}</p>
+                <p className="text-[13px] text-muted">
+                  {ruleText(r.kind, r.params)}
+                  {r.effectiveFrom > '2001-01-01' ? ` From ${formatDateOnly(r.effectiveFrom)}.` : ''}
+                  {r.approvedByName ? ` Approved by ${r.approvedByName}.` : ''}
+                </p>
+              </div>
               <FinanceStatusPill status={r.state} label={r.demo && r.state === 'DRAFT' ? 'Demo' : undefined} />
               {r.state === 'DRAFT' && (
                 <Can permission="payroll:run:approve">
@@ -316,6 +330,9 @@ function PeopleCard() {
   const revisions = useRevisions(can('payroll:salary:view_sensitive'));
   const [suggesting, setSuggesting] = useState(false);
   const [revising, setRevising] = useState(false);
+  // The same list the dialog shows: people without a salary. The button only shows when there is somebody in it.
+  const missing = useQuery({ queryKey: [...FIN, 'payroll', 'recommend'], queryFn: () => payApi.recommend({}), enabled: can('payroll:structure:manage') });
+  const unpaid = missing.data?.items.length ?? 0;
   if (!can('payroll:salary:view_sensitive')) return null;
   const current = (comp.data ?? []).filter((c) => !c.effectiveTo);
   return (
@@ -324,9 +341,11 @@ function PeopleCard() {
         <HelpHeading title="Who gets which salary" help={<p>Each person’s structure and monthly Basic. Everything else (HRA, PF…) is worked out from it.</p>} />
         <Can permission="payroll:structure:manage">
           <span className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => setSuggesting(true)}>
-              Assign Suggested Salaries
-            </Button>
+            {unpaid > 0 && (
+              <Button size="sm" onClick={() => setSuggesting(true)}>
+                {`Assign Salaries (${unpaid})`}
+              </Button>
+            )}
             <Button size="sm" variant="outline" onClick={() => setRevising(true)}>
               Change Pay
             </Button>
@@ -336,7 +355,7 @@ function PeopleCard() {
       {comp.isLoading ? (
         <Skeleton className="h-16" />
       ) : current.length === 0 ? (
-        <p className="text-sm text-muted">Nobody has a salary yet. Press Assign Suggested Salaries.</p>
+        <p className="text-sm text-muted">Nobody has a salary yet. Press Assign Salaries.</p>
       ) : (
         <ul className="divide-y divide-line text-sm" aria-label="Salaries">
           {current.map((c) => (

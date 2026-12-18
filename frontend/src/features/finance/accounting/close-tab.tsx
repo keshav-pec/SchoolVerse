@@ -109,9 +109,14 @@ function CheckRow({ c }: { c: CloseReadinessDTO['checks'][number] }) {
 export function CloseTab() {
   const { year } = useFinanceYear();
   const periods = year?.periods ?? [];
-  const lastMonth = todayLocal().slice(0, 7);
-  const [periodId, setPeriodId] = useState<string>(() => periods.filter((p) => p.code < lastMonth && p.state === 'OPEN')[0]?.periodId ?? periods[0]?.periodId ?? '');
-  const id = periodId || periods[0]?.periodId;
+  const thisMonth = todayLocal().slice(0, 7);
+  const [periodId, setPeriodId] = useState('');
+  // The month that needs closing: the oldest finished month still open, else this month. Worked out on every render because the
+  // year loads after the first one.
+  const suggested = periods.find((p) => p.code < thisMonth && p.state === 'OPEN') ?? periods.find((p) => p.code === thisMonth) ?? periods[periods.length - 1];
+  const id = periodId || suggested?.periodId;
+  const [reopening, setReopening] = useState(false);
+  const [importing, setImporting] = useState(false);
   const r = useCloseReadiness(id);
   const [warnReason, setWarnReason] = useState('');
   const [reopenReason, setReopenReason] = useState('');
@@ -121,11 +126,13 @@ export function CloseTab() {
   const reopen = useFinanceMutation((approvalId: string | undefined) => bookApi.reopenPeriod(id!, { reason: reopenReason.trim(), ...(approvalId ? { approvalId } : {}) }), { quiet: true, success: 'The month is open again.' });
   const lock = useFinanceMutation(() => bookApi.lockPeriod(id!), { success: 'The month is locked for good.' });
   const d = r.data;
+  // A month that has not ended yet is not closed from here: new money will still come in.
+  const running = !!d && d.periodCode >= thisMonth;
   return (
     <div className="space-y-4">
       <TabIntro title="Close a month">{CLOSE_INTRO}</TabIntro>
       <div className="flex flex-wrap items-center gap-2">
-        <Combobox aria-label="Month to close" className="h-10 w-56" value={id ?? ''} onChange={(v) => { setPeriodId(v); closeFlow.reset(); reopenFlow.reset(); }} options={periods.map((p) => ({ value: p.periodId, label: monthName(p.code), hint: p.state === 'OPEN' ? undefined : p.state.toLowerCase() }))} searchPlaceholder="Search months…" placeholder="No months yet" />
+        <Combobox aria-label="Month to close" className="h-10 w-56" value={id ?? ''} onChange={(v) => { setPeriodId(v); setReopening(false); closeFlow.reset(); reopenFlow.reset(); }} options={periods.map((p) => ({ value: p.periodId, label: monthName(p.code), hint: p.state === 'OPEN' ? undefined : p.state.toLowerCase() }))} searchPlaceholder="Search months…" placeholder="No months yet" />
         <InfoTip label="About closing a month">{TIP_CLOSE_PERIOD}</InfoTip>
       </div>
       {r.isLoading && <Skeleton className="h-40" />}
@@ -162,7 +169,12 @@ export function CloseTab() {
           </DoneFold>
           <Can permission="finance:period:close">
             <div className="mt-4 space-y-3 border-t border-line pt-3">
-              {d.state === 'OPEN' && (
+              {d.state === 'OPEN' && running && (
+                <p className="text-sm text-muted">
+                  {monthName(d.periodCode)} is still running. Close it after the month ends, when its bills, payments and salaries are all in.
+                </p>
+              )}
+              {d.state === 'OPEN' && !running && (
                 <>
                   {d.warnings > 0 && <TextareaField label="Why is it fine to close with the items marked “Can accept”?" required value={warnReason} onChange={(e) => setWarnReason(e.target.value)} maxLength={300} />}
                   {closeFlow.banner}
@@ -174,7 +186,12 @@ export function CloseTab() {
                   {!d.canClose && <p className="text-[13px] text-muted">Fix the “Must fix” items first.</p>}
                 </>
               )}
-              {d.state === 'CLOSED' && (
+              {d.state === 'CLOSED' && !reopening && (
+                <Button variant="outline" onClick={() => setReopening(true)}>
+                  <LockOpen /> Reopen This Month
+                </Button>
+              )}
+              {d.state === 'CLOSED' && reopening && (
                 <>
                   <TextareaField label="Why reopen it?" required value={reopenReason} onChange={(e) => setReopenReason(e.target.value)} hint="Example: A September bank charge was found late." maxLength={300} />
                   {reopenFlow.banner}
@@ -194,7 +211,15 @@ export function CloseTab() {
           </Can>
         </Card>
       )}
-      <OpeningBalances />
+      <Can permission="finance:accounting:post">
+        {importing ? (
+          <OpeningBalances />
+        ) : (
+          <button type="button" className="text-sm font-semibold text-brand hover:underline" onClick={() => setImporting(true)}>
+            Moving from another system? Import Opening Balances
+          </button>
+        )}
+      </Can>
     </div>
   );
 }

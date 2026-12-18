@@ -1,6 +1,7 @@
 import type { ClientSession } from 'mongoose';
 import type { BillingReason } from '@shared';
 import { AcademicSession, AcademicTerm } from '../../academic/session.model';
+import { addDays } from '../../../core/dates';
 import { AppError } from '../../../core/errors';
 import { monthRange, type FinanceCtx } from '../core/context';
 import { TaxCode, type TaxCodeDoc } from '../core/models';
@@ -9,6 +10,9 @@ import { priceLine, sumLines, type BuiltLine } from './documents';
 import { computeDiscount, type AppliedAward } from './discount';
 import { ConcessionAward, ConcessionPolicy, FeeHead, FeePlan, FeePlanItem, FeePlanVersion, type ConcessionAwardDoc, type ConcessionPolicyDoc, type FeeHeadDoc, type FeePlanItemDoc, type FeePlanVersionDoc, type StudentFeeAssignmentDoc } from './models';
 import { billingPeriods, dueDateFor, periodSpan, prorate, type SessionDates, type TermDates } from './schedule';
+
+/** Days a family gets to pay a bill that was made after the plan's due day for that month. */
+export const LATE_BILL_DUE_DAYS = 10;
 
 /**
  * The billing engine. It turns "this student, on this plan, for this month" into priced lines. It reads only what it was given
@@ -137,7 +141,9 @@ export function buildBill(engine: Engine, input: BillInput): BillOutcome {
   }
   if (lines.length === 0) return { ok: false, reason: 'NOTHING_DUE', text: 'Nothing falls due for this student this month.', hint: 'Skip' };
   const earliest = dueDates.reduce((a, b) => (b.date < a.date ? b : a));
+  // A bill made after its plan's due day (the month was billed late) is never due before it exists: it is due a few days after its date.
+  const due = earliest.date < input.issueDate ? addDays(input.issueDate, LATE_BILL_DUE_DAYS) : earliest.date;
   return {
-    ok: true, lines, dueDate: input.dueOverride ?? earliest.date, graceDays: Math.max(...dueDates.map((d) => d.grace)), planVersionId: version._id, totals: sumLines(lines),
+    ok: true, lines, dueDate: input.dueOverride ?? due, graceDays: Math.max(...dueDates.map((d) => d.grace)), planVersionId: version._id, totals: sumLines(lines),
   };
 }

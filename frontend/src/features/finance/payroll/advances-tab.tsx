@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import type { AdvanceDTO } from '@shared';
 import { Button } from '@/components/ui/button';
+import { Card, CardHeader } from '@/components/ui/card';
 import { ComboboxField, TextField, TextareaField } from '@/components/ui/field';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Can } from '@/components/sv/can';
-import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
 import { HelpHeading } from '@/components/sv/help';
 import { Modal } from '@/components/sv/modal';
@@ -104,16 +104,18 @@ export function AdvancesTab() {
   const [paying, setPaying] = useState<{ advance: AdvanceDTO; mode: 'pay' | 'repay' } | null>(null);
   const approve = useFinanceMutation((id: string) => payApi.approveAdvance(id), { success: 'Advance approved. Pay it out from the bank, then record it.' });
   return (
-    <section className="space-y-3" aria-label="Advances and loans">
-      <HelpHeading title="Advances and loans" help={ADVANCES_INTRO} helpLabel="About advances" className="text-base font-bold" />
-      <Can permission="payroll:input:manage">
-        <Button size="sm" onClick={() => setAdding(true)}>
-          <Plus /> New Advance
-        </Button>
-      </Can>
+    <Card aria-label="Advances and loans" className="space-y-3">
+      <CardHeader className="mb-0">
+        <HelpHeading title="Advances and loans" help={ADVANCES_INTRO} helpLabel="About advances" />
+        <Can permission="payroll:input:manage">
+          <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+            <Plus /> New Advance
+          </Button>
+        </Can>
+      </CardHeader>
       {list.isLoading && <Skeleton className="h-24" />}
       {list.isError && <ErrorState error={list.error} onRetry={() => void list.refetch()} retrying={list.isFetching} />}
-      {list.data && list.data.length === 0 && <EmptyState title="No advances" description="Money given early to a staff member appears here with what is left to recover." />}
+      {list.data && list.data.length === 0 && <p className="text-sm text-muted">No advances or loans right now. Money given early to a staff member shows here with what is left to recover.</p>}
       {list.data && list.data.length > 0 && (
         <ul className="divide-y divide-line rounded-xl border border-line bg-white" aria-label="Advances">
           {list.data.map((a) => (
@@ -147,6 +149,6 @@ export function AdvancesTab() {
       )}
       {adding && <NewAdvance onClose={() => setAdding(false)} />}
       {paying && <PayDialog advance={paying.advance} mode={paying.mode} onClose={() => setPaying(null)} />}
-    </section>
+    </Card>
   );
 }

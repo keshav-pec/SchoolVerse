@@ -632,6 +632,28 @@ describe('billing runs (FEE-09, 10)', () => {
     expect(bill.lines[0]).toMatchObject({ basePaise: money(2400), explanation: '18 of 30 days × ₹4,000 = ₹2,400' });
     expect(bill.totalPaise).toBe(money(2400));
   });
+
+  it('QA FEE-09: a run for some classes leaves students of other classes out instead of calling them "not enrolled"', async () => {
+    const t = await feeSchool();
+    await enrolled(t);
+    await enrolled(t);
+    const run = await billingRun(t, { classIds: [randomUUID()] }); // a class with no Class VIII students in it
+    const checked = await checkRun(t, run.runId);
+    expect(checked.run.counts).toMatchObject({ ready: 0, needsAttention: 0 });
+    expect(checked.byReason).toEqual([]);
+  });
+
+  it('QA FEE-10: a bill made after its due day gets 10 days to pay, and past runs keep the total they issued', async () => {
+    const t = await feeSchool();
+    const kid = await enrolled(t);
+    const onTime = await enrolled(t);
+    await issueMonth(t, { periodKey: '2026-10', issueDate: '2026-10-05' });
+    expect((await billOf(t, onTime.studentId, '2026-10')).dueDate).toBe('2026-10-10'); // the plan's due day
+    const { run } = await issueMonth(t, { periodKey: '2026-11', issueDate: '2026-11-20' });
+    expect((await billOf(t, kid.studentId)).dueDate).toBe('2026-11-30'); // not already late on the day it is made
+    const runs = (await getOk<{ items: BillingRunDTO[] }>(t, '/billing-runs')).items;
+    expect(runs.find((r) => r.runId === run.runId)).toMatchObject({ state: 'ISSUED', totalPaise: 0, issuedTotalPaise: money(8000) });
+  });
 });
 
 // ───────────────────────────────────────────────────────────── concessions, late fees, adjustments

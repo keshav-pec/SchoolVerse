@@ -14,20 +14,20 @@ import { FinanceStatusPill } from '@/components/finance/status-pill';
 import { messageFor } from '@/lib/errors';
 import { openPdf, useFinanceMutation } from '../api';
 import { PAYSLIPS_INTRO } from '../help-copy';
-import { payApi, usePayrollRuns, usePayslips } from '../ops-api';
+import { payApi, usePayslips } from '../ops-api';
 import { PayslipLines } from './payslip-lines';
-import { MonthPicker, monthName, usePayrollMonth } from './shared';
+import { MonthPicker, monthName, useCampusRuns, usePayrollMonth } from './shared';
 
 /** Payslips: published explicitly. Bank numbers never appear here. */
 export function PayslipsTab() {
   const [month] = usePayrollMonth();
-  const runs = usePayrollRuns({ month });
+  const runs = useCampusRuns(month);
   const slips = usePayslips({ month });
   const [open, setOpen] = useState<PayslipDTO | null>(null);
   const [publishing, setPublishing] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const publish = useFinanceMutation((runId: string) => payApi.publish(runId), { quiet: true, success: (r) => `${r.published} payslips published. Staff can see them in My Salary.` });
-  const unpublished = (runs.data?.items ?? []).filter((r) => r.state === 'FINALIZED' && (slips.data ?? []).some((p) => p.runId === r.runId && !p.published));
+  const unpublished = runs.items.filter((r) => r.state === 'FINALIZED' && (slips.data ?? []).some((p) => p.runId === r.runId && !p.published));
   const pdf = async (id: string) => {
     setBusy(id);
     try {
