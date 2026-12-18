@@ -157,7 +157,7 @@ lifecycleRouter.post('/students/imports/:id/rows/acknowledge', requirePermission
   ok(res, await imports.acknowledgeRows(contextOf(req), req.params.id as string, req.body));
 });
 
-lifecycleRouter.post('/students/imports/:id/bulk-fix', requirePermission('student:import'), limiter(20), validate({ params: importParams, body: bulkFixImportSchema }), async (req, res) => {
+lifecycleRouter.post('/students/imports/:id/bulk-fix', requirePermission('student:import'), limiter(150), validate({ params: importParams, body: bulkFixImportSchema }), async (req, res) => {
   ok(res, await imports.bulkFix(contextOf(req), req.params.id as string, req.body));
 });
 

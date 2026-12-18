@@ -483,12 +483,19 @@ describe('Classes & Subjects tab (FSM-04)', () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: /assign classes/i }));
     const drawer = await screen.findByRole('dialog', { name: /assign classes/i });
-    // The role is chosen from explained cards, not a bare list of terms.
+    // The role is chosen from cards, and the chosen one is explained in plain words underneath.
     expect(within(drawer).getByRole('radio', { name: /subject teacher/i })).toBeChecked();
+    expect(within(drawer).getByText(/maths for 8-a and 8-b/i)).toBeInTheDocument();
+    await user.click(within(drawer).getByText('Class teacher'));
     expect(within(drawer).getByText(/in charge of a section/i)).toBeInTheDocument();
+    await user.click(within(drawer).getByText('Subject teacher'));
+    expect(within(drawer).getByRole('radio', { name: /subject teacher/i })).toBeChecked();
+    // Before a class is picked, the last step says what to do instead of being missing.
+    expect(within(drawer).getByText(/choose a class first/i)).toBeInTheDocument();
     await pickOption(user, within(drawer).getByLabelText(/^class\W*$/i), 'Class 8');
     const sections = await within(drawer).findByRole('group', { name: /sections/i });
     await user.click(within(sections).getByRole('button', { name: 'Select All' }));
+    expect(within(sections).getByText('2 of 2 picked')).toBeInTheDocument();
     const subjects = within(drawer).getByRole('group', { name: /subjects/i });
     await user.click(within(subjects).getByRole('button', { name: 'Select All' }));
     expect(within(drawer).getByText(/Mathematics, Science for 8-A, 8-B/)).toBeInTheDocument();

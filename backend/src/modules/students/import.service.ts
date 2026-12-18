@@ -678,17 +678,6 @@ async function commitBatch(ctx: ServiceContext, doc: StudentImportDoc, data: Com
     const info = world.classes.get(classKey(v('className')))!;
     const number = v('admissionNumber').toUpperCase();
     const key = createHash('sha256').update(`${doc.fileHash}:${row.rowNumber}:${number}`).digest('hex');
-    // Claim the row first: a second run (or a second import of the same file) cannot claim it again.
-    try {
-      await StudentImportRow.updateOne({ _id: row._id, tenantId: ctx.tenantId, status: 'READY' }, { $set: { idempotencyKey: key } });
-    } catch (err) {
-      if (duplicateKeyFields(err)?.includes('idempotencyKey')) {
-        await StudentImportRow.updateOne({ _id: row._id, tenantId: ctx.tenantId }, { $set: { status: 'SKIPPED', issues: [{ code: 'ADMISSION_NUMBER_TAKEN', level: 'INFO', field: null, message: 'Already imported from this file.', suggestedFix: 'Nothing to do.' }] } });
-        counts.skipped += 1;
-        continue;
-      }
-      throw err;
-    }
     try {
       const name = splitName(v('studentName'));
       const section = v('sectionName') ? info.sections.get(sectionKey(v('sectionName'))) : undefined;
@@ -714,13 +703,22 @@ async function commitBatch(ctx: ServiceContext, doc: StudentImportDoc, data: Com
           : { legalFirstName: guardianName.first, ...(guardianName.last ? { legalLastName: [guardianName.middle, guardianName.last].filter(Boolean).join(' ') } : {}), phone: phone ?? undefined, email: email || undefined, relationshipType: parseRelationship(v('guardianRelationship'), doc.mapping?.guardianName ?? '') },
         confirmNotDuplicate: true,
       });
-      const created = await createStudent(ctx, body);
-      await StudentImportRow.updateOne({ _id: row._id, tenantId: ctx.tenantId }, { $set: { status: 'IMPORTED', studentId: created.student.studentId } });
+      await createStudent(ctx, body, async (studentId, db) => {
+        // Same transaction as the student: either both happen or neither does, so a stop half-way never leaves a student whose row
+        // is still "ready" (and would be added again). The key also stops a second import of the same file adding them twice.
+        const marked = await StudentImportRow.updateOne({ _id: row._id, tenantId: ctx.tenantId, status: 'READY' }, { $set: { status: 'IMPORTED', studentId, idempotencyKey: key } }, { session: db });
+        if (marked.matchedCount === 0) throw new AppError('IMPORT_PREVIEW_STALE');
+      });
       counts.imported += 1;
     } catch (err) {
+      if (duplicateKeyFields(err)?.includes('idempotencyKey')) {
+        await StudentImportRow.updateOne({ _id: row._id, tenantId: ctx.tenantId, status: 'READY' }, { $set: { status: 'SKIPPED', issues: [{ code: 'ADMISSION_NUMBER_TAKEN', level: 'INFO', field: null, message: 'Already imported from this file.', suggestedFix: 'Nothing to do.' }] } });
+        counts.skipped += 1;
+        continue;
+      }
       // A row that could not be made goes back to "needs attention" with the reason, and can be fixed and checked again.
       const message = err instanceof AppError ? (err.details?.fields ? Object.values(err.details.fields).join(' ') : err.message) : 'Something went wrong while adding this student.';
-      await StudentImportRow.updateOne({ _id: row._id, tenantId: ctx.tenantId }, { $set: { status: 'NEEDS_ATTENTION', idempotencyKey: null, issues: [{ code: 'GUARDIAN_PROBLEM', level: 'ERROR', field: null, message, suggestedFix: 'Fix this row and check the file again.' }] } });
+      await StudentImportRow.updateOne({ _id: row._id, tenantId: ctx.tenantId, status: 'READY' }, { $set: { status: 'NEEDS_ATTENTION', issues: [{ code: 'GUARDIAN_PROBLEM', level: 'ERROR', field: null, message, suggestedFix: 'Fix this row and check the file again.' }] } });
       counts.failed += 1;
     }
   }

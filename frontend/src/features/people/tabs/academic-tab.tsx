@@ -7,11 +7,10 @@ import {
   type EmployeeProfileDTO,
   type FacultyAssignmentDTO,
 } from '@shared';
-import { ArrowRight, BookOpenCheck, ChevronDown, Plus, Save } from 'lucide-react';
+import { ArrowRight, Award, BookOpen, BookOpenCheck, ChevronDown, Info, LayoutGrid, Plus, Save, UserRoundCheck, UsersRound, type LucideIcon } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardDescription, CardHeader } from '@/components/ui/card';
-import { Drawer, DrawerBody, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
 import { ComboboxField, TextField } from '@/components/ui/field';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AssignmentStatusChip } from '@/components/sv/employee-status';
@@ -19,6 +18,7 @@ import { Can } from '@/components/sv/can';
 import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
 import { HelpHeading, TabIntro } from '@/components/sv/help';
+import { Modal } from '@/components/sv/modal';
 import { api } from '@/lib/api';
 import { messageFor } from '@/lib/errors';
 import { formatDateOnly } from '@/lib/format';
@@ -43,6 +43,32 @@ const NEEDS_SECTIONS: AcademicAssignmentType[] = [
 /** The server takes at most this many rows in one save. */
 const MAX_ITEMS = 50;
 
+const ROLE_ICONS: Record<AcademicAssignmentType, LucideIcon> = {
+  SUBJECT_FACULTY: BookOpen,
+  CLASS_TEACHER: UserRoundCheck,
+  CO_CLASS_TEACHER: UsersRound,
+  COORDINATOR: LayoutGrid,
+  HOD: Award,
+};
+
+const Star = () => (
+  <span aria-hidden="true" className="text-danger">
+    *
+  </span>
+);
+
+/** “1  What will they do?”: the numbered heading of one step of the Assign Classes popup. */
+function StepHeading({ n, id, children }: { n: number; id?: string; children: React.ReactNode }) {
+  return (
+    <span id={id} className="flex items-center gap-2 text-base font-bold text-ink">
+      <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded-full bg-brand text-xs font-bold text-white">
+        {n}
+      </span>
+      <span>{children}</span>
+    </span>
+  );
+}
+
 /** A row of tick-boxes shown as chips (sections, subjects), with Select All / Clear. */
 function ChipPicker({
   legend,
@@ -65,10 +91,8 @@ function ChipPicker({
     <fieldset aria-labelledby={id}>
       <div className="mb-2 flex items-center justify-between">
         <legend id={id} className="text-sm font-semibold">
-          {legend}{' '}
-          <span aria-hidden="true" className="text-danger">
-            *
-          </span>
+          {legend} <Star />
+          {items.length > 0 && <span className="ml-2 text-[13px] font-normal text-muted">{picked.length} of {items.length} picked</span>}
         </legend>
         {items.length > 1 && (
           <Button
@@ -113,8 +137,8 @@ function ChipPicker({
   );
 }
 
-/** Several sections and subjects in one go: Maths and Science for VIII-A and B is one save. */
-function AssignDrawer({
+/** A popup: several sections and subjects in one go, so Maths and Science for VIII-A and B is one save. */
+function AssignDialog({
   employee,
   sessionId,
   onClose,
@@ -226,201 +250,206 @@ function AssignDrawer({
           : `${ACADEMIC_ASSIGNMENT_TYPE_LABELS[type]} of ${className ?? 'this class'}`;
 
   return (
-    <Drawer open onOpenChange={(open) => !open && !create.isPending && onClose()}>
-      <DrawerContent
-        title="Assign classes"
-        description={`${employee.fullName} · ${session?.name ?? 'Academic session'}`}
+    <Modal
+      open
+      onOpenChange={(open) => !open && !create.isPending && onClose()}
+      title="Assign classes"
+      description={`${employee.fullName} · ${session?.name ?? 'Academic session'}`}
+      className="max-w-2xl"
+      footer={
+        <>
+          <p className="text-sm text-muted sm:mr-auto sm:self-center" aria-live="polite">
+            {summary ? (
+              <>
+                You are adding <b className="text-ink">{count}</b>: {summary}.
+              </>
+            ) : (
+              'Pick a class to see what you are adding.'
+            )}
+          </p>
+          <Button type="button" variant="outline" onClick={onClose} disabled={create.isPending}>
+            Cancel
+          </Button>
+          <Button type="submit" form="assign-classes-form" loading={create.isPending} loadingText="Saving…" disabled={locations.length === 0}>
+            <Save /> {count > 1 ? `Assign ${count}` : 'Assign'}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="assign-classes-form"
+        className="space-y-6"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
       >
-        <form
-          className="flex min-h-0 flex-1 flex-col"
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            void submit();
-          }}
-        >
-          <DrawerBody className="space-y-5">
-            {error && <Alert tone="danger">{error}</Alert>}
-            {locations.length === 0 && !sessions.isLoading && (
-              <Alert tone="warning">
-                <p>
-                  {employee.displayName} doesn’t work at any campus that is part of this session, so
-                  there are no classes to choose. Add the campus on the Overview tab first.
-                </p>
-                <Button asChild size="sm" variant="outline" className="mt-2">
-                  <Link to="?tab=overview">
-                    Go To Overview <ArrowRight />
-                  </Link>
-                </Button>
-              </Alert>
-            )}
+        {error && <Alert tone="danger">{error}</Alert>}
+        {locations.length === 0 && !sessions.isLoading && (
+          <Alert tone="warning">
+            <p>
+              {employee.displayName} doesn’t work at any campus that is part of this session, so there are no classes to choose. Add
+              the campus on the Overview tab first.
+            </p>
+            <Button asChild size="sm" variant="outline" className="mt-2">
+              <Link to="?tab=overview">
+                Go To Overview <ArrowRight />
+              </Link>
+            </Button>
+          </Alert>
+        )}
 
-            <fieldset>
-              <legend className="mb-2 text-sm font-semibold">
-                What will they do?{' '}
-                <span aria-hidden="true" className="text-danger">
-                  *
-                </span>
-              </legend>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {ACADEMIC_ASSIGNMENT_TYPES.map((t) => (
-                  <label
-                    key={t}
-                    className={cn(
-                      'flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm',
-                      type === t ? 'border-brand bg-brand-soft' : 'border-line hover:bg-canvas',
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name="assignment-type"
-                      value={t}
-                      checked={type === t}
-                      onChange={() => {
-                        setType(t);
-                        setSectionIds([]);
-                        setSubjectIds([]);
-                      }}
-                      className="mt-1 accent-[var(--color-brand)]"
-                    />
-                    <span>
-                      <span className="block font-semibold">
-                        {ACADEMIC_ASSIGNMENT_TYPE_LABELS[t]}
-                      </span>
-                      <span className="text-[13px] text-muted">{ASSIGNMENT_TYPE_HINTS[t]}</span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-
-            <div className="grid gap-5 sm:grid-cols-2">
-              <ComboboxField
-                label="Location"
-                required
-                value={locationId}
-                onChange={(v) => {
-                  setLocationId(v);
-                  setClass('');
-                  setSectionIds([]);
-                  setSubjectIds([]);
-                }}
-                options={locations.map((l) => ({ value: l.locationId, label: l.locationName ?? '' }))}
-                searchPlaceholder="Search locations…"
-              />
-              <ComboboxField
-                label="Class"
-                required
-                value={classOfferingId}
-                onChange={(v) => {
-                  setClass(v);
-                  setSectionIds([]);
-                  setSubjectIds([]);
-                }}
-                placeholder="Choose…"
-                options={activeClasses.map((g) => ({ value: g.classOfferingId, label: g.displayName }))}
-                searchPlaceholder="Search classes…"
-              />
-            </div>
-            {locationId && classes.isSuccess && activeClasses.length === 0 && (
-              <Alert tone="warning">
-                <p>This campus has no classes in {session?.name ?? 'this session'} yet.</p>
-                <p className="mt-1">{setupLink}</p>
-              </Alert>
-            )}
-
-            {needsSections && classOfferingId && (
-              <ChipPicker
-                legend="Sections"
-                items={activeSections.map((s) => ({ id: s.sectionOfferingId, label: s.displayName }))}
-                picked={sectionIds}
-                onChange={setSectionIds}
-                loading={sections.isLoading}
-                empty={
-                  <>
-                    This class has no sections yet. Add them on the Classes tab of Academic Setup.{' '}
-                    {setupLink}
-                  </>
-                }
-              />
-            )}
-
-            {needsSubjects && classOfferingId && (
-              <ChipPicker
-                legend="Subjects"
-                items={activeSubjects.map((s) => ({ id: s.subjectOfferingId, label: s.subjectName }))}
-                picked={subjectIds}
-                onChange={setSubjectIds}
-                loading={subjects.isLoading}
-                empty={
-                  <>
-                    This class has no subjects yet. Add them on the Subjects tab of Academic Setup.{' '}
-                    {setupLink}
-                  </>
-                }
-              />
-            )}
-
-            <div>
-              <button
-                type="button"
-                aria-expanded={showDates}
-                onClick={() => setShowDates((v) => !v)}
-                className="flex items-center gap-1.5 text-sm font-semibold text-brand"
-              >
-                <ChevronDown
-                  className={cn('size-4 transition-transform', showDates && 'rotate-180')}
-                  aria-hidden="true"
-                />
-                Different dates? (optional)
-              </button>
-              {showDates ? (
-                <div className="mt-3 grid gap-5 sm:grid-cols-2">
-                  <TextField
-                    label="Starts on"
-                    type="date"
-                    hint="Leave blank to start with the session."
-                    value={effectiveFrom}
-                    onChange={(e) => setFrom(e.target.value)}
+        <fieldset>
+          <legend className="mb-3">
+            <StepHeading n={1}>
+              What will they do? <Star />
+            </StepHeading>
+          </legend>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            {ACADEMIC_ASSIGNMENT_TYPES.map((t, i) => {
+              const Icon = ROLE_ICONS[t];
+              return (
+                <label
+                  key={t}
+                  className={cn(
+                    'flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border px-2 py-3 text-center text-[13px] leading-tight font-semibold transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand/40',
+                    type === t ? 'border-brand bg-brand-soft text-brand' : 'border-line text-ink hover:border-brand/40 hover:bg-canvas',
+                    i === ACADEMIC_ASSIGNMENT_TYPES.length - 1 && 'col-span-2 sm:col-span-1',
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="assignment-type"
+                    value={t}
+                    checked={type === t}
+                    onChange={() => {
+                      setType(t);
+                      setSectionIds([]);
+                      setSubjectIds([]);
+                    }}
+                    className="sr-only"
                   />
-                  <TextField
-                    label="Ends on"
-                    type="date"
-                    hint="Leave blank to run to the end of the session."
-                    value={effectiveTo}
-                    onChange={(e) => setTo(e.target.value)}
-                  />
-                </div>
-              ) : (
-                <p className="mt-1 text-[13px] text-muted">
-                  It runs for the whole session
-                  {session ? ` (${formatDateOnly(session.startDate)} – ${formatDateOnly(session.endDate)})` : ''}.
-                </p>
-              )}
-            </div>
+                  <Icon className="size-5" aria-hidden="true" />
+                  {ACADEMIC_ASSIGNMENT_TYPE_LABELS[t]}
+                </label>
+              );
+            })}
+          </div>
+          <p className="mt-2 flex items-start gap-2 rounded-xl bg-canvas px-3 py-2 text-[13px] text-muted" aria-live="polite">
+            <Info className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden="true" />
+            <span>
+              <b className="text-ink">{ACADEMIC_ASSIGNMENT_TYPE_LABELS[type]}:</b> {ASSIGNMENT_TYPE_HINTS[type]}
+            </span>
+          </p>
+        </fieldset>
 
-            {summary && (
-              <p className="rounded-xl bg-canvas px-3 py-2 text-sm" aria-live="polite">
-                You are adding <b>{count}</b>: {summary}.
+        <section aria-labelledby="assign-step-class" className="space-y-3">
+          <StepHeading n={2} id="assign-step-class">
+            Which class?
+          </StepHeading>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <ComboboxField
+              label="Location"
+              required
+              value={locationId}
+              onChange={(v) => {
+                setLocationId(v);
+                setClass('');
+                setSectionIds([]);
+                setSubjectIds([]);
+              }}
+              options={locations.map((l) => ({ value: l.locationId, label: l.locationName ?? '' }))}
+              searchPlaceholder="Search locations…"
+            />
+            <ComboboxField
+              label="Class"
+              required
+              value={classOfferingId}
+              onChange={(v) => {
+                setClass(v);
+                setSectionIds([]);
+                setSubjectIds([]);
+              }}
+              placeholder="Choose…"
+              options={activeClasses.map((g) => ({ value: g.classOfferingId, label: g.displayName }))}
+              searchPlaceholder="Search classes…"
+            />
+          </div>
+          {locationId && classes.isSuccess && activeClasses.length === 0 && (
+            <Alert tone="warning">
+              <p>This campus has no classes in {session?.name ?? 'this session'} yet.</p>
+              <p className="mt-1">{setupLink}</p>
+            </Alert>
+          )}
+        </section>
+
+        {needsSections && (
+          <section aria-labelledby="assign-step-sections" className="space-y-4">
+            <StepHeading n={3} id="assign-step-sections">
+              {needsSubjects ? 'Which sections and subjects?' : 'Which sections?'}
+            </StepHeading>
+            {!classOfferingId ? (
+              <p className="rounded-xl border border-dashed border-line px-4 py-5 text-center text-sm text-muted">
+                Choose a class first. Its {needsSubjects ? 'sections and subjects' : 'sections'} show here.
               </p>
+            ) : (
+              <>
+                <ChipPicker
+                  legend="Sections"
+                  items={activeSections.map((s) => ({ id: s.sectionOfferingId, label: s.displayName }))}
+                  picked={sectionIds}
+                  onChange={setSectionIds}
+                  loading={sections.isLoading}
+                  empty={
+                    <>
+                      This class has no sections yet. Add them on the Classes tab of Academic Setup. {setupLink}
+                    </>
+                  }
+                />
+                {needsSubjects && (
+                  <ChipPicker
+                    legend="Subjects"
+                    items={activeSubjects.map((s) => ({ id: s.subjectOfferingId, label: s.subjectName }))}
+                    picked={subjectIds}
+                    onChange={setSubjectIds}
+                    loading={subjects.isLoading}
+                    empty={
+                      <>
+                        This class has no subjects yet. Add them on the Subjects tab of Academic Setup. {setupLink}
+                      </>
+                    }
+                  />
+                )}
+              </>
             )}
-          </DrawerBody>
-          <DrawerFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={create.isPending}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              loading={create.isPending}
-              loadingText="Saving…"
-              disabled={locations.length === 0}
-            >
-              <Save /> {count > 1 ? `Assign ${count}` : 'Assign'}
-            </Button>
-          </DrawerFooter>
-        </form>
-      </DrawerContent>
-    </Drawer>
+          </section>
+        )}
+
+        <div className="border-t border-line pt-4">
+          <button
+            type="button"
+            aria-expanded={showDates}
+            onClick={() => setShowDates((v) => !v)}
+            className="flex items-center gap-1.5 text-sm font-semibold text-brand"
+          >
+            <ChevronDown className={cn('size-4 transition-transform', showDates && 'rotate-180')} aria-hidden="true" />
+            Different dates? (optional)
+          </button>
+          {showDates ? (
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <TextField label="Starts on" type="date" hint="Leave blank to start with the session." value={effectiveFrom} onChange={(e) => setFrom(e.target.value)} />
+              <TextField label="Ends on" type="date" hint="Leave blank to run to the end of the session." value={effectiveTo} onChange={(e) => setTo(e.target.value)} />
+            </div>
+          ) : (
+            <p className="mt-1 text-[13px] text-muted">
+              It runs for the whole session
+              {session ? ` (${formatDateOnly(session.startDate)} – ${formatDateOnly(session.endDate)})` : ''}.
+            </p>
+          )}
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -635,7 +664,7 @@ export function AcademicTab({ employee }: { employee: EmployeeProfileDTO }) {
       </Card>
 
       {assigning && sessionId && (
-        <AssignDrawer
+        <AssignDialog
           employee={employee}
           sessionId={sessionId}
           onClose={() => setAssigning(false)}

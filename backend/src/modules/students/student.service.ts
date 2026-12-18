@@ -516,8 +516,9 @@ async function createExternalIds(ctx: ServiceContext, db: ClientSession, student
 /**
  * Quick Add. One transaction: the person (or the existing one), the student, the admission, the enrollment, the section and
  * roll number if given, the mandatory subjects and the guardian. A possible duplicate needs `confirmNotDuplicate`.
+ * `alsoInTransaction` runs in that same transaction (the import marks its row there); if it throws, nobody is added.
  */
-export async function createStudent(ctx: ServiceContext, data: CreateStudentData): Promise<CreateStudentResultDTO> {
+export async function createStudent(ctx: ServiceContext, data: CreateStudentData, alsoInTransaction?: (studentId: string, db: ClientSession) => Promise<void>): Promise<CreateStudentResultDTO> {
   const school = await requireSchool(ctx);
   const draft = data.draft === true;
   const wantsAdmission = !draft || Boolean(data.classOfferingId || data.classId);
@@ -620,6 +621,7 @@ export async function createStudent(ctx: ServiceContext, data: CreateStudentData
         const linked = await linkGuardianInput(ctx, db, student, { ...data.guardian, effectiveFrom: data.guardian.effectiveFrom ?? (admissionDate < today ? admissionDate : today) }, today);
         guardianReused = linked.reused;
       }
+      await alsoInTransaction?.(studentId, db);
       return { studentId, enrollmentId: admitted?.enrollment._id ?? null, added: admitted?.mandatoryAdded ?? 0, warnings: admitted?.warnings ?? [], guardianReused };
     });
 

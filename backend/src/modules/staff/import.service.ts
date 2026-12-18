@@ -267,6 +267,9 @@ function lookup<T>(items: readonly T[], keys: (item: T) => string[], label: (ite
 
 const isActive = (m: StaffMasterDoc) => m.status === 'ACTIVE';
 
+/** The word a location's name often ends with, which people leave out in a sheet. */
+const LOCATION_SUFFIX = /\s+(campus|branch|wing|site|school)$/i;
+
 async function buildLookups(ctx: ServiceContext, doc: Pick<StaffImportDoc, 'locationId'>) {
   const [departments, designations, locations] = await Promise.all([
     Department.find({ tenantId: ctx.tenantId }).lean<StaffMasterDoc[]>(),
@@ -274,10 +277,15 @@ async function buildLookups(ctx: ServiceContext, doc: Pick<StaffImportDoc, 'loca
     masterService.listLocations(ctx, 'operational'),
   ]);
   const masters = (list: StaffMasterDoc[]) => lookup(list, (m) => [m.name, m.code], (m) => m.name, isActive);
+  // People write "Mohali" for "Mohali Campus". The short name counts only when no other location has the same one.
+  const shortName = (l: MasterLocationDTO) => matchKey(l.displayName.replace(LOCATION_SUFFIX, ''));
+  const shortCount = new Map<string, number>();
+  for (const l of locations) shortCount.set(shortName(l), (shortCount.get(shortName(l)) ?? 0) + 1);
+  const locationKeys = (l: MasterLocationDTO) => [l.displayName, l.locationCode, ...(shortName(l) && shortCount.get(shortName(l)) === 1 ? [shortName(l)] : [])];
   return {
     departments: masters(departments),
     designations: masters(designations),
-    locations: lookup(locations, (l) => [l.displayName, l.locationCode], (l) => l.displayName),
+    locations: lookup(locations, locationKeys, (l) => l.displayName),
     defaultLocation: locations.find((l) => l.locationId === doc.locationId),
   };
 }

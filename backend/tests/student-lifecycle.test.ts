@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { IMPORT_COMMIT_BATCH } from '@shared';
+import { IMPORT_COMMIT_BATCH, createStudentSchema } from '@shared';
 import type { BulkPromotionResultDTO, ImportBulkFixResultDTO, ImportChoicesDTO, ImportCommitResultDTO, ImportDTO, ImportRowsChangedDTO, StudentImportPreviewDTO, ImportIssuesDTO, ImportRowListDTO, LocationTransferResultDTO, LocationTransferValidationDTO, PromotionReadinessDTO, ReadmissionResultDTO, RepeatResultDTO, SignedFileLinkDTO, StudentAdminProfileDTO, StudentAttentionDTO, StudentContextDTO, StudentDocumentsDTO, StudentHistoryDTO, StudentTransfersDTO, TransferCertificateDTO, WithdrawalDTO, BulkInvitationResultDTO, DocumentCompletenessDTO, ParentAccessDTO, ParentChildrenDTO, ParentStudentSummaryDTO, StudentChangeRequestDTO, StudentChangeRequestListDTO, StudentDocumentDTO, StudentExportResultDTO } from '@shared';
 import { addDays } from '../src/core/dates';
 import { ClassOffering } from '../src/modules/academic/offering.model';
@@ -8,6 +8,8 @@ import { Student, StudentAdmission, StudentEnrollment, StudentGuardianLink, Stud
 import { StudentImport, StudentImportRow, StudentTransferCertificate, StudentChangeRequest, StudentDocument } from '../src/modules/students/records.models';
 import { processDueWithdrawals } from '../src/modules/students/jobs';
 import { studentService } from '../src/modules/students/context.service';
+import { createStudent } from '../src/modules/students/student.service';
+import { AppError } from '../src/core/errors';
 import { API, activatedParent, addClasses, addStudent, createUserAndLogin, download, expectError, forceStatus, guardianLinks, inviteParent, nextPhone, offer, promotionSchool, serviceContextFor, studentBody, studentSchool, today, useTestDatabase, type Agent, type StudentSchool, EICAR, PASSWORD, PDF, PNG, addEmployee, app, loginAs, outboxLink, teacherWith, tokenFromLink, uploadDocument } from './helpers';
 import request from 'supertest';
 import { AuditEvent } from '../src/modules/audit/audit.model';
@@ -389,6 +391,19 @@ describe('Importing existing students (Module 4, Part 3 · E)', () => {
   }
   const upload = (t: { agent: Agent; moh: { locationId: string } }, content: string | Buffer, mode = 'EXISTING_STUDENTS', name = 'students.csv') =>
     t.agent.post(`${API}/students/imports`).field('mode', mode).field('locationId', t.moh.locationId).attach('file', Buffer.isBuffer(content) ? content : Buffer.from(content), { filename: name, contentType: 'text/csv' });
+
+  it('QA M8: a student and their import row are saved together, so a failure half-way never leaves a student who could be added again', async () => {
+    const t = await studentSchool();
+    const before = { students: await Student.countDocuments({ tenantId: t.tenantId }), people: await Person.countDocuments({ tenantId: t.tenantId }) };
+    const body = createStudentSchema.parse(studentBody(t, { confirmNotDuplicate: true }));
+    // The import marks its row inside the same transaction. If that fails, the student, the person and the parent are all rolled back.
+    await expect(createStudent(t.ctx, body, async () => { throw new AppError('IMPORT_PREVIEW_STALE'); })).rejects.toMatchObject({ code: 'IMPORT_PREVIEW_STALE' });
+    expect(await Student.countDocuments({ tenantId: t.tenantId })).toBe(before.students);
+    expect(await Person.countDocuments({ tenantId: t.tenantId })).toBe(before.people);
+    let seen: string | null = null;
+    const made = await createStudent(t.ctx, body, async (studentId) => { seen = studentId; });
+    expect(seen).toBe(made.student.studentId);
+  });
 
   it('QA M1–M9: matches the columns, groups the problems, imports only the ready rows, and a retry never duplicates anyone', async () => {
     const { t, existing } = await importScene();

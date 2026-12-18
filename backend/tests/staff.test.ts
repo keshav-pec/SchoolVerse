@@ -1284,12 +1284,12 @@ describe('importing staff from a CSV file (FSI)', () => {
     expect((await f.check()).summary).toMatchObject({ ready: 1, needsAttention: 1 });
   });
 
-  it('FSI-2: reads the sheet the way offices write it, adds only the ready rows, makes missing codes and never uses one typed further down', async () => {
+  it('FSI-2: reads the sheet the way offices write it (a location without “Campus”), adds only the ready rows, makes missing codes and never uses one typed further down', async () => {
     const t = await staffSchool();
     await addEmployee(t, { employeeCode: 'FAC-001' });
     const f = await upload(t, csvOf(
       /* 2 */ '1,Priya R. Sharma,Teaching,,01/04/2019,academics,p.g.t,,priya@x.demo,98765 43210',
-      /* 3 */ '2,Arjun Mehta,Faculty,fac-002,1-Apr-19,ACAD,PGT,CHD,,',
+      /* 3 */ '2,Arjun Mehta,Faculty,fac-002,1-Apr-19,ACAD,PGT,Chandigarh,,', // “Chandigarh” for “Chandigarh Campus”
       /* 4 */ '3,Kavita Rani,Non-Teaching,,2022-06-15,Academics,PGT,,,',
       /* 5 */ `4,Later Joiner,Teaching,,${addDays(today(), 30)},Academics,PGT,,,`,
       /* 6 */ '5,Broken Row,Teaching,,31/02/2020,Academics,PGT,,,',
@@ -1318,7 +1318,7 @@ describe('importing staff from a CSV file (FSI)', () => {
     expect(await f.commit()).toMatchObject({ imported: 0 });
     const again = await upload(t, csvOf(
       '1,Priya R. Sharma,Teaching,,01/04/2019,academics,p.g.t,,priya@x.demo,98765 43210',
-      '2,Arjun Mehta,Faculty,fac-002,1-Apr-19,ACAD,PGT,CHD,,',
+      '2,Arjun Mehta,Faculty,fac-002,1-Apr-19,ACAD,PGT,Chandigarh,,',
       '3,Kavita Rani,Non-Teaching,,2022-06-15,Academics,PGT,,,',
       `4,Later Joiner,Teaching,,${addDays(today(), 30)},Academics,PGT,,,`,
       '5,Broken Row,Teaching,,31/02/2020,Academics,PGT,,,',

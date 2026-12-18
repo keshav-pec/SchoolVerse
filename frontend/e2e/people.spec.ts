@@ -506,7 +506,7 @@ test.describe('visual', () => {
           await shot(`profile-${name}`);
         }
 
-        // The Assign Classes drawer with the role cards, sections and subjects.
+        // The Assign Classes popup with the role cards, sections and subjects.
         await page.goto(`/people/${employee.employeeId}?tab=academic`);
         await page.getByRole('button', { name: /assign classes/i }).first().click();
         const assign = page.getByRole('dialog', { name: /assign classes/i });
