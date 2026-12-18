@@ -307,6 +307,10 @@ describe('faculty academic assignments (FSM-04)', () => {
     const hod = await assign(t, e.employeeId, [{ assignmentType: 'HOD', classOfferingId: t.classOfferingId }]);
     expect(hod.status).toBe(201);
     expect((hod.body.data as FacultyAssignmentDTO[])[0]).toMatchObject({ sectionId: null, schoolClassName: 'Class 8' });
+    // A head of department can lead one subject of the class (the Assign Classes popup always sends one).
+    const withSubject = await assign(t, e.employeeId, [{ assignmentType: 'HOD', classOfferingId: t.classOfferingId, subjectOfferingId: t.offerings.MATH }]);
+    expect(withSubject.status).toBe(201);
+    expect((withSubject.body.data as FacultyAssignmentDTO[])[0]).toMatchObject({ assignmentType: 'HOD', sectionId: null, subjectName: 'Mathematics' });
 
     // A subject from another class does not belong to this section.
     const [other] = await t.agent.get(`${API}/academic-sessions/${t.sessionId}/class-offerings`).query({ locationId: t.moh.locationId }).expect(200).then((r) => r.body.data as { classOfferingId: string }[]);

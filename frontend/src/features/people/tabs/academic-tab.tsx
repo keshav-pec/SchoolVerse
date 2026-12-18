@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import {
-  ACADEMIC_ASSIGNMENT_TYPES,
   ACADEMIC_ASSIGNMENT_TYPE_LABELS,
   type AcademicAssignmentType,
   type EmployeeProfileDTO,
   type FacultyAssignmentDTO,
 } from '@shared';
-import { ArrowRight, Award, BookOpen, BookOpenCheck, ChevronDown, Info, LayoutGrid, Plus, Save, UserRoundCheck, UsersRound, type LucideIcon } from 'lucide-react';
+import { ArrowRight, Award, BookOpen, BookOpenCheck, ChevronDown, Info, LayoutGrid, Plus, Save, UserRoundCheck, type LucideIcon } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardDescription, CardHeader } from '@/components/ui/card';
@@ -34,19 +33,18 @@ import { CancelAssignmentDialog, EndAssignmentDialog } from '../assignment-dialo
 import { sortAssignments } from '../assignment-order';
 import { ASSIGNMENT_TYPE_HINTS, END_CANCEL_HELP } from '../help-copy';
 
-const NEEDS_SECTIONS: AcademicAssignmentType[] = [
-  'SUBJECT_FACULTY',
-  'CLASS_TEACHER',
-  'CO_CLASS_TEACHER',
-];
+/** The roles offered in the popup, in this order. Co-class teacher is not offered any more; ones already saved still show and still count. */
+const PICKABLE_TYPES: readonly AcademicAssignmentType[] = ['SUBJECT_FACULTY', 'CLASS_TEACHER', 'HOD', 'COORDINATOR'];
+const NEEDS_SECTIONS: AcademicAssignmentType[] = ['SUBJECT_FACULTY', 'CLASS_TEACHER'];
+/** A head of department leads the teachers of a subject in a class, so they pick subjects but not sections. */
+const NEEDS_SUBJECTS: AcademicAssignmentType[] = ['SUBJECT_FACULTY', 'HOD'];
 
 /** The server takes at most this many rows in one save. */
 const MAX_ITEMS = 50;
 
-const ROLE_ICONS: Record<AcademicAssignmentType, LucideIcon> = {
+const ROLE_ICONS: Partial<Record<AcademicAssignmentType, LucideIcon>> = {
   SUBJECT_FACULTY: BookOpen,
   CLASS_TEACHER: UserRoundCheck,
-  CO_CLASS_TEACHER: UsersRound,
   COORDINATOR: LayoutGrid,
   HOD: Award,
 };
@@ -171,14 +169,16 @@ function AssignDialog({
   const sections = useSections(classOfferingId || undefined);
   const subjects = useSubjectOfferings(classOfferingId || undefined);
   const needsSections = NEEDS_SECTIONS.includes(type);
-  const needsSubjects = type === 'SUBJECT_FACULTY';
+  const needsSubjects = NEEDS_SUBJECTS.includes(type);
   const activeClasses = (classes.data ?? []).filter((g) => g.status === 'ACTIVE');
   const activeSections = (sections.data ?? []).filter((s) => s.status === 'ACTIVE');
   const activeSubjects = (subjects.data ?? []).filter((s) => s.status === 'ACTIVE');
   const count = needsSections
     ? sectionIds.length * (needsSubjects ? subjectIds.length : 1)
     : classOfferingId
-      ? 1
+      ? needsSubjects
+        ? subjectIds.length
+        : 1
       : 0;
   const setupLink = (
     <Link
@@ -224,7 +224,9 @@ function AssignDialog({
               }))
             : [{ assignmentType: type, sectionId, ...dates }],
         )
-      : [{ assignmentType: type, classOfferingId, ...dates }];
+      : needsSubjects
+        ? subjectIds.map((subjectOfferingId) => ({ assignmentType: type, classOfferingId, subjectOfferingId, ...dates }))
+        : [{ assignmentType: type, classOfferingId, ...dates }];
     try {
       await create.mutateAsync(items);
       onClose();
@@ -243,8 +245,10 @@ function AssignDialog({
   const summary =
     count === 0
       ? null
-      : needsSubjects
-        ? `${subjectNames.join(', ')} for ${sectionNames.join(', ')}`
+      : type === 'HOD'
+        ? `${ACADEMIC_ASSIGNMENT_TYPE_LABELS[type]} for ${subjectNames.join(', ')} in ${className ?? 'this class'}`
+        : needsSubjects
+          ? `${subjectNames.join(', ')} for ${sectionNames.join(', ')}`
         : needsSections
           ? `${ACADEMIC_ASSIGNMENT_TYPE_LABELS[type]} of ${sectionNames.join(', ')}`
           : `${ACADEMIC_ASSIGNMENT_TYPE_LABELS[type]} of ${className ?? 'this class'}`;
@@ -306,16 +310,15 @@ function AssignDialog({
               What will they do? <Star />
             </StepHeading>
           </legend>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-            {ACADEMIC_ASSIGNMENT_TYPES.map((t, i) => {
-              const Icon = ROLE_ICONS[t];
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {PICKABLE_TYPES.map((t) => {
+              const Icon = ROLE_ICONS[t] ?? BookOpen;
               return (
                 <label
                   key={t}
                   className={cn(
                     'flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border px-2 py-3 text-center text-[13px] leading-tight font-semibold transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand/40',
                     type === t ? 'border-brand bg-brand-soft text-brand' : 'border-line text-ink hover:border-brand/40 hover:bg-canvas',
-                    i === ACADEMIC_ASSIGNMENT_TYPES.length - 1 && 'col-span-2 sm:col-span-1',
                   )}
                 >
                   <input
@@ -384,29 +387,31 @@ function AssignDialog({
           )}
         </section>
 
-        {needsSections && (
+        {(needsSections || needsSubjects) && (
           <section aria-labelledby="assign-step-sections" className="space-y-4">
             <StepHeading n={3} id="assign-step-sections">
-              {needsSubjects ? 'Which sections and subjects?' : 'Which sections?'}
+              {needsSections && needsSubjects ? 'Which sections and subjects?' : needsSections ? 'Which sections?' : 'Which subjects?'}
             </StepHeading>
             {!classOfferingId ? (
               <p className="rounded-xl border border-dashed border-line px-4 py-5 text-center text-sm text-muted">
-                Choose a class first. Its {needsSubjects ? 'sections and subjects' : 'sections'} show here.
+                Choose a class first. Its {needsSections && needsSubjects ? 'sections and subjects' : needsSections ? 'sections' : 'subjects'} show here.
               </p>
             ) : (
               <>
-                <ChipPicker
-                  legend="Sections"
-                  items={activeSections.map((s) => ({ id: s.sectionOfferingId, label: s.displayName }))}
-                  picked={sectionIds}
-                  onChange={setSectionIds}
-                  loading={sections.isLoading}
-                  empty={
-                    <>
-                      This class has no sections yet. Add them on the Classes tab of Academic Setup. {setupLink}
-                    </>
-                  }
-                />
+                {needsSections && (
+                  <ChipPicker
+                    legend="Sections"
+                    items={activeSections.map((s) => ({ id: s.sectionOfferingId, label: s.displayName }))}
+                    picked={sectionIds}
+                    onChange={setSectionIds}
+                    loading={sections.isLoading}
+                    empty={
+                      <>
+                        This class has no sections yet. Add them on the Classes tab of Academic Setup. {setupLink}
+                      </>
+                    }
+                  />
+                )}
                 {needsSubjects && (
                   <ChipPicker
                     legend="Subjects"

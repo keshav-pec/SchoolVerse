@@ -51,7 +51,7 @@ export const ASSIGNMENT_TYPE_HINTS: Record<AcademicAssignmentType, string> = {
   CLASS_TEACHER: 'In charge of a section: attendance, notes home, parent meetings. One per section.',
   CO_CLASS_TEACHER: 'Helps the class teacher of a section and stands in when they are away.',
   COORDINATOR: 'Looks after a whole class across all its sections, e.g. Class 8 Coordinator.',
-  HOD: 'Head of department for a class, e.g. leads the Science teachers of Class 11.',
+  HOD: 'Leads the teachers of the subjects you pick in one class. Example: Science in Class 11.',
 };
 
 export const END_CANCEL_HELP = (

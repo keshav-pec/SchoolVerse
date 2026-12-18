@@ -514,6 +514,47 @@ describe('Classes & Subjects tab (FSM-04)', () => {
     });
   });
 
+  it('a head of department picks subjects for one class, not sections; co-class teacher is not offered', async () => {
+    const api = mockApi('SCHOOL_ADMIN', {
+      [`GET ${API}/academic-sessions`]: { data: [session] },
+      [`GET ${API}/employees/${EMPLOYEE_ID}/academic-assignments`]: { data: [] },
+      [`GET ${API}/academic-sessions/${SESSION}/class-offerings`]: { data: [{ classOfferingId: CLASS, displayName: 'Class 8', status: 'ACTIVE' }] },
+      [`GET ${API}/class-offerings/${CLASS}/sections`]: { data: [offering('sA', { displayName: '8-A' })] },
+      [`GET ${API}/class-offerings/${CLASS}/subjects`]: { data: [offering('jM', { subjectName: 'Mathematics' }), offering('jS', { subjectName: 'Science' })] },
+      [`POST ${API}/employees/${EMPLOYEE_ID}/academic-assignments`]: ({ body }) => ({ status: 201, data: (body as { items: unknown[] }).items }),
+    });
+    renderWithApp(
+      <Ready>
+        <AcademicTab employee={employeeProfile()} />
+      </Ready>,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /assign classes/i }));
+    const dialog = await screen.findByRole('dialog', { name: /assign classes/i });
+    expect(within(dialog).getAllByRole('radio').map((r) => r.getAttribute('value'))).toEqual(['SUBJECT_FACULTY', 'CLASS_TEACHER', 'HOD', 'COORDINATOR']);
+    expect(within(dialog).queryByText(/co-class teacher/i)).not.toBeInTheDocument();
+
+    await user.click(within(dialog).getByText('Head of department'));
+    expect(within(dialog).getByText(/choose a class first\. its subjects show here/i)).toBeInTheDocument();
+    await pickOption(user, within(dialog).getByLabelText(/^class\W*$/i), 'Class 8');
+    const subjects = await within(dialog).findByRole('group', { name: /subjects/i });
+    expect(within(dialog).queryByRole('group', { name: /sections/i })).not.toBeInTheDocument();
+    // Saving with no subject says what is missing.
+    await user.click(within(dialog).getByRole('button', { name: 'Assign' }));
+    expect(await within(dialog).findByText('Choose at least one subject.')).toBeInTheDocument();
+    await user.click(within(subjects).getByRole('button', { name: 'Select All' }));
+    expect(within(dialog).getByText(/Head of department for Mathematics, Science in Class 8/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Assign 2' }));
+
+    await waitFor(() => expect(api.callsTo('/academic-assignments', 'POST')).toHaveLength(1));
+    expect(api.callsTo('/academic-assignments', 'POST')[0]!.body).toEqual({
+      items: [
+        { assignmentType: 'HOD', classOfferingId: CLASS, subjectOfferingId: 'jM' },
+        { assignmentType: 'HOD', classOfferingId: CLASS, subjectOfferingId: 'jS' },
+      ],
+    });
+  });
+
   it('numbers the rows and sorts them by class, then section, then subject', async () => {
     const a = (id: string, schoolClassName: string, sectionName: string | null, subjectName: string | null) => ({
       academicAssignmentId: id, employeeId: EMPLOYEE_ID, academicSessionId: SESSION, locationId: MOH, locationCode: 'MOH',
