@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { plural } from '@shared';
 import type { CloseCheckDTO, CloseReadinessDTO, ClosedPeriodDTO, JournalDTO, OpeningPreviewDTO } from '@shared';
 import { AppError } from '../../../core/errors';
 import { duplicateKeyFields } from '../../../db/errors';
@@ -116,7 +117,7 @@ export async function commitOpening(ctx: ServiceContext, data: { asOf: string },
     throw new AppError('OPENING_ALREADY_POSTED');
   }
   const preview = openingPreview(parsed.rows, parsed.problems, hash, false, parsed.rows.length + parsed.problems.length);
-  if (preview.problems.length > 0) throw new AppError('IMPORT_INVALID', `${preview.problems.length} problem${preview.problems.length === 1 ? '' : 's'} found. Nothing was posted.`, { problems: preview.problems.slice(0, 20) });
+  if (preview.problems.length > 0) throw new AppError('IMPORT_INVALID', `${plural(preview.problems.length, 'problem')} found. Nothing was posted.`, { problems: preview.problems.slice(0, 20) });
   try {
     await withTransaction(async (db) => {
       const roles = await rolesMap(f, db);
@@ -228,7 +229,7 @@ export async function closeReadiness(ctx: ServiceContext, periodId: string): Pro
   const monthLabel = new Date(`${p.startDate}T00:00:00Z`).toLocaleString('en-IN', { month: 'long', timeZone: 'UTC' });
   return {
     periodId: p._id, periodCode: p.code, state: p.state, checks, blockers, warnings,
-    headline: parts.length ? `${monthLabel} close: ${parts.join(' + ')} = ${blockers} need attention.` : `${monthLabel} close: nothing needs attention.${warnings ? ` ${warnings} warning${warnings === 1 ? '' : 's'} can be accepted with a reason.` : ''}`,
+    headline: parts.length ? `${monthLabel} close: ${parts.join(' + ')} = ${blockers} need attention.` : `${monthLabel} close: nothing needs attention.${warnings ? ` ${plural(warnings, 'warning')} can be accepted with a reason.` : ''}`,
     canClose: p.state === 'OPEN' && blockers === 0,
     ...(p.state === 'OPEN' ? { closedByName: null, closedAt: null } : await periodDTO(f, p).then((d) => ({ closedByName: d.closedByName, closedAt: d.closedAt }))),
   };

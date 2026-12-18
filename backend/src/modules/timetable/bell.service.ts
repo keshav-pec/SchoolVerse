@@ -1,4 +1,5 @@
 import {
+  plural,
   SCHEDULABLE_PERIOD_TYPES,
   clockToMinutes,
   minutesToClock,
@@ -332,8 +333,8 @@ export function buildGeneratedPeriods(data: Pick<GenerateBellData, 'start' | 'en
   const atEnd = Math.max(0, end - cursor);
   const leftoverMinutes = gaps + atEnd;
   const parts: string[] = [];
-  if (atEnd > 0) parts.push(`${atEnd} minute${atEnd === 1 ? '' : 's'} left at the end of the day`);
-  if (gaps > 0) parts.push(`${gaps} minute${gaps === 1 ? '' : 's'} left before a break`);
+  if (atEnd > 0) parts.push(`${plural(atEnd, 'minute')} left at the end of the day`);
+  if (gaps > 0) parts.push(`${plural(gaps, 'minute')} left before a break`);
   return { periods, leftoverMinutes, message: parts.length ? `${parts.join(' and ')}. A full period does not fit there.` : null };
 }
 

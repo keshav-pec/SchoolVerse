@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { CircleAlert, History, Pencil, Send, Trash2, TriangleAlert } from 'lucide-react';
-import { EXAM_PLANNING_STATUSES, EXAM_TYPES_WITHOUT_ROOMS, type ExamClashDTO, type ExamDTO, type ExamDateSheetDTO, type ExamSittingDTO } from '@shared';
+import { plural, EXAM_PLANNING_STATUSES, EXAM_TYPES_WITHOUT_ROOMS, type ExamClashDTO, type ExamDTO, type ExamDateSheetDTO, type ExamSittingDTO } from '@shared';
 import { ConfirmDialog } from '@/components/sv/confirm-dialog';
 import { ErrorState } from '@/components/sv/error-state';
 import { HelpHeading } from '@/components/sv/help';
@@ -16,7 +16,7 @@ import { useAuth } from '@/lib/auth';
 import { messageFor } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { endClock, examApi, plural, shortDay, useDateSheet, useDateSheetVersions, useExamMutation, usePlanningOptions } from './api';
+import { endClock, examApi, shortDay, useDateSheet, useDateSheetVersions, useExamMutation, usePlanningOptions } from './api';
 import { TickChips } from './bits';
 import { CLASH_TITLES, COPY } from './help-copy';
 

@@ -1,11 +1,11 @@
-import { WEEKDAY_LABELS, type DailyExceptionDTO, type DailyScheduleDTO, type DailySummaryDTO, type DailyQuery, type EffectiveItemDTO, type EffectiveScheduleDTO, type ScheduleTarget, type ViewQuery } from '@shared';
+import { plural, WEEKDAY_LABELS, type DailyExceptionDTO, type DailyScheduleDTO, type DailySummaryDTO, type DailyQuery, type EffectiveItemDTO, type EffectiveScheduleDTO, type ScheduleTarget, type ViewQuery } from '@shared';
 import { AppError } from '../../../core/errors';
 import type { ServiceContext } from '../../../platform/rbac/tenant-context';
 import { spaceService } from '../../spaces/spaceService';
 import { todayFor } from '../../staff/status';
 import { addDays, applyOverrides, daysBetween, mondayOf, niceDate, weekdayOf } from '../engine/effective';
 import { loadLite } from '../engine/lite';
-import { namerOf, plural } from '../engine/messages';
+import { namerOf } from '../engine/messages';
 import { readablePlan } from '../guards';
 import { setupOn } from '../setup';
 import { TimetablePlan, type TimetablePlanDoc } from '../models';

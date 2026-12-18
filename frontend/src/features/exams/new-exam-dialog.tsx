@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { EXAM_TYPES, EXAM_TYPE_LABELS, type ExamDTO, type ExamLayoutDTO, type ExamRulesDTO, type ExamType } from '@shared';
+import { plural, EXAM_TYPES, EXAM_TYPE_LABELS, type ExamDTO, type ExamLayoutDTO, type ExamRulesDTO, type ExamType } from '@shared';
 import { Modal } from '@/components/sv/modal';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -58,7 +58,7 @@ export function NewExamDialog({ open, onClose, locationId, sessionId, rules, lay
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const classes = useMemo(() => ruleClasses(rules), [rules]);
-  const create = useExamMutation((body: ExamFormBody) => examApi.createExam({ ...body, locationId, academicSessionId: sessionId }), { quiet: true, success: (e) => `${e.name} created with ${e.paperCount} paper${e.paperCount === 1 ? '' : 's'}.` });
+  const create = useExamMutation((body: ExamFormBody) => examApi.createExam({ ...body, locationId, academicSessionId: sessionId }), { quiet: true, success: (e) => `${e.name} created with ${plural(e.paperCount, 'paper')}.` });
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
 
   const submit = () => {

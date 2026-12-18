@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import {
+  plural,
   ACADEMIC_ASSIGNMENT_TYPE_LABELS,
   type AcademicAssignmentType,
   type EmployeeProfileDTO,
@@ -195,7 +196,7 @@ function AssignDialog({
       }),
     {
       quiet: true,
-      success: (rows) => `${rows.length} assignment${rows.length === 1 ? '' : 's'} added.`,
+      success: (rows) => `${plural(rows.length, 'assignment')} added.`,
     },
   );
 

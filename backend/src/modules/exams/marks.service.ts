@@ -1,5 +1,5 @@
 import type { ClientSession } from 'mongoose';
-import { EXAM_MARKS_STATUSES } from '@shared';
+import { plural, EXAM_MARKS_STATUSES } from '@shared';
 import type {
   AssignExamSheetData,
   ExamCellConflictDTO,
@@ -179,7 +179,7 @@ async function writeCells(ctx: ServiceContext, sheet: ExamMarkSheetDoc, planned:
       const docs: ExamMarkDoc[] = [];
       for (const p of todo) {
         if (p.cur) {
-          const doc = await ExamMark.findOneAndUpdate({ _id: p.cur._id, tenantId: ctx.tenantId, version: p.cur.version }, { $set: { ...p.next, source, updatedBy: ctx.userId }, $inc: { version: 1 } }, { session: db, new: true }).lean<ExamMarkDoc>();
+          const doc = await ExamMark.findOneAndUpdate({ _id: p.cur._id, tenantId: ctx.tenantId, version: p.cur.version }, { $set: { ...p.next, source, updatedBy: ctx.userId }, $inc: { version: 1 } }, { session: db, returnDocument: 'after' }).lean<ExamMarkDoc>();
           if (!doc) throw new Conflicts([{ studentId: p.studentId, partKey: p.partKey, yours: p.input }]);
           docs.push(doc);
         } else {
@@ -192,7 +192,7 @@ async function writeCells(ctx: ServiceContext, sheet: ExamMarkSheetDoc, planned:
         docs.map((d) => ({ tenantId: ctx.tenantId, schoolId: sheet.schoolId, examId: sheet.examId, sheetId: sheet._id, markId: d._id, studentId: d.studentId, partKey: d.partKey, ...storedOf(d), version: d.version, source, changedBy: ctx.userId, changedAt: at })),
         { session: db },
       );
-      const updated = await ExamMarkSheet.findOneAndUpdate({ _id: sheet._id, tenantId: ctx.tenantId, status: { $in: ['OPEN', 'RETURNED'] } }, { $inc: { revision: 1 }, $addToSet: { editedBy: ctx.userId }, $set: { updatedBy: ctx.userId } }, { session: db, new: true }).lean<ExamMarkSheetDoc>();
+      const updated = await ExamMarkSheet.findOneAndUpdate({ _id: sheet._id, tenantId: ctx.tenantId, status: { $in: ['OPEN', 'RETURNED'] } }, { $inc: { revision: 1 }, $addToSet: { editedBy: ctx.userId }, $set: { updatedBy: ctx.userId } }, { session: db, returnDocument: 'after' }).lean<ExamMarkSheetDoc>();
       if (!updated) throw new AppError('EXAM_SHEET_LOCKED');
       return { revision: updated.revision, docs, at };
     });
@@ -278,7 +278,7 @@ export async function pastePreview(ctx: ServiceContext, sheetId: string, data: P
     const extra = values.slice(data.partKeys.length).filter((v) => v.trim() !== '');
     const cells: ExamPastePreviewDTO['rows'][number]['cells'] = [];
     const save: ExamPastePreviewDTO['toSave'] = [];
-    let error: string | null = extra.length ? `This line has ${values.length} values but you chose ${data.partKeys.length} column${data.partKeys.length === 1 ? '' : 's'}. Nothing from it is saved.` : null;
+    let error: string | null = extra.length ? `This line has ${values.length} values but you chose ${plural(data.partKeys.length, 'column')}. Nothing from it is saved.` : null;
     data.partKeys.forEach((partKey, k) => {
       const input = (values[k] ?? '').trim();
       const cur = shape.marks.get(cellKey(row.studentId, partKey)) ?? null;
@@ -410,7 +410,7 @@ async function receipt(ctx: ServiceContext, sheet: ExamMarkSheetDoc, replayed: b
     submittedAt: at.toISOString(),
     submittedBy: names.get(sheet.submittedBy ?? '') ?? 'Someone',
     students: sheet.submittedStudents,
-    text: `Submitted ${timeIn(at, tz)} · ${sheet.submittedStudents} student${sheet.submittedStudents === 1 ? '' : 's'}`,
+    text: `Submitted ${timeIn(at, tz)} · ${plural(sheet.submittedStudents, 'student')}`,
     replayed,
     next,
   };

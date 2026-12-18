@@ -359,4 +359,3 @@ export function endClock(start: string | null, minutes: number): string {
 }
 
 /** "3 students", "1 student" */
-export const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;

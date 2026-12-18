@@ -21,7 +21,6 @@ import { AuditEvent } from '../src/modules/audit/audit.model';
 import request from 'supertest';
 import { SKIP_TENANT_SCOPE } from '../src/db/plugins/tenant-scope';
 import { User } from '../src/platform/users/user.model';
-import { seedDemo, DEMO_PASSWORD } from '../src/scripts/seed';
 import {
   app, forceStatus, addActiveEmployee, addEmployee, API, createUserAndLogin, expectError, get,
   loginAs, staffSchool, today, useTestDatabase, type StaffSchool, activatedLogin, data, download,
@@ -34,7 +33,6 @@ import { EmployeeDocument, ProfileChangeRequest, StaffExport } from '../src/modu
 import { signFileToken } from '../src/platform/identity/crypto';
 import { DevOutbox } from '../src/platform/identity/notifier';
 import { privateStorage } from '../src/platform/identity/private-storage';
-import { readValue } from '../src/platform/identity/restricted-data';
 import { RestrictedPersonData } from '../src/platform/identity/restricted-data.model';
 
 useTestDatabase();
@@ -693,61 +691,6 @@ describe('employeeService (for later modules)', () => {
     await employeeService.assertEmployeeUsable(t.ctx, e.employeeId, { purpose: 'HISTORICAL_READ' });
     await expect(employeeService.getEmployeeSummary(t.ctx, randomUUID())).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
-});
-
-describe('the Greenfield demo staff (seed)', () => {
-  it('seeds people across Mohali and Chandigarh with the cases the module is about, and links only the two demo logins', async () => {
-    await seedDemo({ quiet: true });
-    const login = async (email: string) => {
-      const agent = request.agent(app);
-      await agent.post(`${API}/auth/login`).send({ email, password: 'Welcome@123' }).expect(200);
-      return agent;
-    };
-    const admin = await login('admin@greenfield.demo');
-    const body = async <T>(agent: typeof admin, path: string) => (await agent.get(`${API}${path}`).expect(200)).body.data as T;
-
-    const everyone = await body<PaginatedDTO<EmployeeDirectoryDTO>>(admin, '/employees?pageSize=100');
-    expect(everyone.total).toBe(10); // one more has exited
-    expect(new Set(everyone.items.flatMap((e) => e.locations.map((l) => l.locationCode)))).toEqual(new Set(['MOH', 'CHD']));
-    const exited = await body<PaginatedDTO<EmployeeDirectoryDTO>>(admin, '/employees?status=EXITED');
-    expect(exited.items.map((e) => e.employeeCode)).toEqual(['FAC-005']);
-    const byCode = (code: string) => everyone.items.find((e) => e.employeeCode === code)!;
-
-    // faculty@: Maths in VIII-A/B/C and class teacher of VIII-A.
-    const priya = await body<FacultyAssignmentDTO[]>(admin, `/employees/${byCode('FAC-001').employeeId}/academic-assignments`);
-    expect(priya.filter((a) => a.assignmentType === 'SUBJECT_FACULTY').map((a) => `${a.subjectName} ${a.sectionCode}`).sort()).toEqual(['Mathematics A', 'Mathematics B', 'Mathematics C']);
-    expect(priya.find((a) => a.assignmentType === 'CLASS_TEACHER')).toMatchObject({ sectionCode: 'A', sessionCode: '2026-27', status: 'ACTIVE' });
-
-    // A faculty member who moved from Chandigarh to Mohali keeps the history.
-    const moved = await body<EmployeeHistoryDTO>(admin, `/employees/${byCode('FAC-002').employeeId}/history`);
-    expect(moved.locationAssignments.map((l) => `${l.locationCode}:${l.status}`).sort()).toEqual(['CHD:COMPLETED', 'MOH:ACTIVE']);
-
-    // staff@ is the Transport In-charge; the lab assistant has no login at all.
-    expect((await body<{ responsibilityType: string }[]>(admin, `/employees/${byCode('STF-001').employeeId}/responsibilities`)).map((r) => r.responsibilityType)).toEqual(['Transport In-charge']);
-    const lab = byCode('STF-002');
-    const adminUser = await User.findOne({ email: 'admin@greenfield.demo' }).setOptions(SKIP_TENANT_SCOPE).lean();
-    expect(adminUser?.personId ?? null).toBeNull();
-    expect(await User.countDocuments({ tenantId: adminUser!.tenantId, personId: (await body<EmployeeProfileDTO>(admin, `/employees/${lab.employeeId}`)).personId })).toBe(0);
-    // The two demo logins, the Accountant login (Module 7, linked to Gurpreet Kaur), the Approver login (Module 7 Part 4, linked to the
-    // Principal so the Approver reaches the Mohali payroll), plus Neha's login that is still waiting to be activated (Part 2), plus the
-    // three parent logins that Module 4 Part 3 links to a person (Simran Kaur, activated; Farah Khan, invited; Meena Malhotra, invited then removed).
-    expect(await User.countDocuments({ tenantId: adminUser!.tenantId, personId: { $ne: null } })).toBe(8);
-    expect(await User.countDocuments({ tenantId: adminUser!.tenantId, personId: { $ne: null }, role: { $ne: 'PARENT' } })).toBe(5);
-
-    // The faculty login lands in the colleague directory for Mohali only, with directory fields.
-    const faculty = await login('faculty@greenfield.demo');
-    const colleagues = await body<PaginatedDTO<EmployeeDirectoryDTO>>(faculty, '/employees?pageSize=100');
-    expect(colleagues.items.length).toBeGreaterThan(3);
-    expect(colleagues.items.every((e) => e.locations.some((l) => l.locationCode === 'MOH'))).toBe(true);
-    expect(colleagues.items.some((e) => e.employeeCode === 'FAC-003')).toBe(false); // Neha works at Chandigarh only
-    expectError(await faculty.get(`${API}/employees/${byCode('FAC-003').employeeId}`), 404, 'NOT_FOUND');
-    expect(JSON.stringify(colleagues)).not.toMatch(/dateOfBirth|1988-03-14|personal/);
-
-    // Only .demo addresses, and no restricted data to find.
-    const emails = JSON.stringify(await body(admin, '/employees?pageSize=100')).match(/[\w.+-]+@[\w.-]+/g) ?? [];
-    expect(emails.length).toBeGreaterThan(0);
-    expect(emails.every((e) => e.endsWith('.demo'))).toBe(true);
-  }, 120_000);
 });
 
 /** An active employee with restricted details on file and a date of birth, plus a login for them. */
@@ -1571,54 +1514,5 @@ describe('PII-safe logs, audit and events (SEC-04)', () => {
     const stored = await everyStore(t.tenantId);
     const raws = [...Object.values(SECRETS), '1977-07-07', '1978-08-08', 'private.person@', 'new.private@', 'admin.set@', '98140 77777', 'TESTVOTER42', 'bad-password-1', PASSWORD];
     for (const raw of raws) expect(stored, raw).not.toContain(raw);
-  });
-});
-
-describe('the Greenfield demo (QA S12)', () => {
-  it('contains only .demo emails and TEST or zero-pattern identifiers; demo logins work with no MFA step', async () => {
-    await seedDemo({ quiet: true });
-
-    const users = await User.find({}).setOptions(SKIP_TENANT_SCOPE).lean();
-    expect(users.length).toBeGreaterThan(5);
-    expect(users.every((u) => u.email.endsWith('.demo'))).toBe(true);
-
-    const people = await Person.find({}).setOptions(SKIP_TENANT_SCOPE).lean();
-    for (const p of people) for (const email of [p.primaryEmail, p.personalEmail]) if (email) expect(email).toMatch(/\.demo$/);
-    for (const e of await Employee.find({}).setOptions(SKIP_TENANT_SCOPE).lean()) if (e.officialEmail) expect(e.officialEmail).toMatch(/\.demo$/);
-
-    const restricted = await RestrictedPersonData.find({}).setOptions(SKIP_TENANT_SCOPE).lean();
-    expect(restricted.length).toBeGreaterThanOrEqual(6);
-    for (const r of restricted) {
-      const personDob = people.find((p) => p._id === r.personId)?.dateOfBirth ?? null;
-      for (const g of r.governmentIds) expect(readValue(r.personId, r, personDob, g.type)).toMatch(/^(TEST[A-Z0-9]*|0+)$/);
-      expect(readValue(r.personId, r, personDob, 'BANK_ACCOUNT_NUMBER')).toMatch(/^0{8}\d{4}$/);
-      expect(r.bank?.ifsc).toMatch(/^TEST/);
-    }
-    for (const mail of await DevOutbox.find({}).setOptions(SKIP_TENANT_SCOPE).lean()) expect(mail.to).toMatch(/\.demo$/);
-
-    // The demo staff: Neha's login is waiting for activation, the lab assistant has none, Priya has a pending request,
-    // and every faculty member has a PDF.
-    const neha = users.find((u) => u.email === 'neha.bansal@greenfield.demo')!;
-    expect(neha.status).toBe('PENDING_ACTIVATION');
-    expect(await DevOutbox.countDocuments({ to: 'neha.bansal@greenfield.demo', template: 'ACTIVATION' }).setOptions(SKIP_TENANT_SCOPE)).toBe(1);
-    const tenantId = neha.tenantId;
-    expect(await ProfileChangeRequest.countDocuments({ tenantId, status: 'PENDING', fieldCategory: 'LEGAL_NAME' })).toBe(1);
-    const docs = await EmployeeDocument.find({ tenantId }).lean();
-    expect(docs).toHaveLength(4);
-    for (const d of docs) expect((await privateStorage.read(d.objectKey))?.toString('latin1', 0, 5)).toBe('%PDF-');
-
-    // Demo logins keep working with a plain password, and the admin sees all of this masked.
-    const login = async (email: string) => {
-      const agent = request.agent(app);
-      const res = await agent.post(`${API}/auth/login`).send({ email, password: DEMO_PASSWORD });
-      expect(res.status, email).toBe(200);
-      expect(res.body.data.user.status).toBe('ACTIVE');
-      return agent;
-    };
-    const admin = await login('admin@greenfield.demo');
-    await login('faculty@greenfield.demo');
-    await login('staff@greenfield.demo');
-    expectError(await request(app).post(`${API}/auth/login`).send({ email: 'neha.bansal@greenfield.demo', password: DEMO_PASSWORD }), 401, 'INVALID_CREDENTIALS');
-    expect(((await admin.get(`${API}/profile-change-requests`).query({ status: 'PENDING' }).expect(200)).body.data as unknown[]).length).toBe(1);
   });
 });

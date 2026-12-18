@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ClientSession } from 'mongoose';
-import { FUNDED_STATUSES, type FeeDocumentStatus } from '@shared';
+import { plural, FUNDED_STATUSES, type FeeDocumentStatus } from '@shared';
 import { AppError } from '../../../core/errors';
 import { rolesMap } from '../core/chart.service';
 import { auditFinance, emitFinance, type FinanceCtx } from '../core/context';
@@ -109,7 +109,7 @@ export async function allocateInTx(
   }
 
   const { journal } = await postJournal(f, db, {
-    eventType: 'allocation.applied', sourceKey: `alloc:${input.batchKey}`, accountingDate: input.date, lines: mergeLines(lines), memo: input.note ?? `Payment applied to ${items.length} bill${items.length === 1 ? '' : 's'}`,
+    eventType: 'allocation.applied', sourceKey: `alloc:${input.batchKey}`, accountingDate: input.date, lines: mergeLines(lines), memo: input.note ?? `Payment applied to ${plural(items.length, 'bill')}`,
     sourceType: 'collection', sourceId: input.collectionId ?? input.batchKey,
   });
   for (const r of rows) {

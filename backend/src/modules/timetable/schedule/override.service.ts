@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { minutesToClock, OVERRIDE_TYPE_LABELS, WEEKDAY_LABELS, type ApplyRoomChangesData, type BulkSubstitutionsData, type CancelLessonsData, type CreateOverrideData, type ListOverridesQuery, type OverrideBulkResultDTO, type OverrideDTO, type OverrideFailureDTO, type OverrideResultDTO, type UpdateOverrideData } from '@shared';
+import { plural, minutesToClock, OVERRIDE_TYPE_LABELS, WEEKDAY_LABELS, type ApplyRoomChangesData, type BulkSubstitutionsData, type CancelLessonsData, type CreateOverrideData, type ListOverridesQuery, type OverrideBulkResultDTO, type OverrideDTO, type OverrideFailureDTO, type OverrideResultDTO, type UpdateOverrideData } from '@shared';
 import type { ClientSession } from 'mongoose';
 import { AppError } from '../../../core/errors';
 import { duplicateKeyFields } from '../../../db/errors';
@@ -8,7 +8,7 @@ import { User } from '../../../platform/users/user.model';
 import type { ServiceContext } from '../../../platform/rbac/tenant-context';
 import { todayFor } from '../../staff/status';
 import { emitTimetableEvent, recordTimetableAudit } from '../audit';
-import { namerOf, plural } from '../engine/messages';
+import { namerOf } from '../engine/messages';
 import { weekdayOf } from '../engine/effective';
 import { loadLite } from '../engine/lite';
 import { lockPlan, readablePlan, writablePlan } from '../guards';

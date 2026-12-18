@@ -1,4 +1,4 @@
-import { type ExamCellDTO, type ExamLevelDTO, type ExamPartKind, type ExamSheetColumnDTO } from '@shared';
+import { type ExamCellDTO, type ExamLevelDTO, type ExamPartKind } from '@shared';
 import { marksText } from './calc';
 import type { StoredCell } from './models';
 
@@ -22,8 +22,6 @@ export interface SheetColumn {
   sittingId: string | null;
   sittingDate: string | null;
 }
-
-export const columnDTO = (c: SheetColumn): ExamSheetColumnDTO => ({ ...c });
 
 export interface CellInput {
   value: string;

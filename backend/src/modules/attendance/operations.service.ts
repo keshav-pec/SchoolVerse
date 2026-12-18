@@ -1,4 +1,5 @@
 import {
+  plural,
   ATTENDANCE_ATTENTION_GROUPS,
   ATTENDANCE_ATTENTION_LABELS,
   ATTENDANCE_STATUS_LABELS,
@@ -96,8 +97,6 @@ const blank = (group: AttendanceAttentionGroup, id: string, date: string, today:
   id, group, severity: 'ACTION', cause: '', classLabel: null, date, who: null, ageDays: Math.max(0, daysBetween(date, today)), impact: '', actions: [],
   registerId: null, target: null, correctionId: null, leaveRequestId: null, disputeId: null, studentId: null, studentName: null,
 });
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 function missingRows(rows: ExpectedWithState[], teachers: Map<string, string>, clock: SchoolClock): AttendanceAttentionRowDTO[] {
   return rows

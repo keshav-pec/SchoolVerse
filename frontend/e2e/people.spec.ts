@@ -1,5 +1,12 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { chooseOption, createPersonWithLogin, DEMO_PASSWORD, expectToast, login, outboxLink, VIEWPORTS, visualPage, WEB } from './helpers';
+
+/** Activates the open employee profile and waits for "<name> is now active." */
+async function activate(page: Page, name: string) {
+  await page.getByRole('button', { name: 'Activate', exact: true }).first().click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Activate', exact: true }).click();
+  await expectToast(page, `${name} is now active.`);
+}
 
 test.describe('onboarding', () => {
   test.describe.configure({ mode: 'serial' });
@@ -36,12 +43,7 @@ test.describe('onboarding', () => {
     const steps = page.getByRole('list', { name: 'Next steps' });
     await expect(steps).toContainText('Assign classes');
     await expect(steps).toContainText('Create a login');
-    await page.getByRole('button', { name: 'Activate', exact: true }).first().click();
-    await page
-      .getByRole('alertdialog')
-      .getByRole('button', { name: 'Activate', exact: true })
-      .click();
-    await expectToast(page, 'Asha Verma is now active.');
+    await activate(page, 'Asha Verma');
 
     // ── Maths for VIII-A and VIII-B in one go
     await page.getByRole('tab', { name: /classes & subjects/i }).click();
@@ -128,12 +130,7 @@ test.describe('onboarding', () => {
 
     // Staff get Responsibilities in place of Classes & Subjects.
     await expect(page.getByRole('tab', { name: /classes & subjects/i })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Activate', exact: true }).first().click();
-    await page
-      .getByRole('alertdialog')
-      .getByRole('button', { name: 'Activate', exact: true })
-      .click();
-    await expectToast(page, 'Dev Kumar is now active.');
+    await activate(page, 'Dev Kumar');
     // ── transfer from Mohali to Chandigarh
     await page.getByRole('tab', { name: 'Overview' }).click();
     await page.getByRole('button', { name: /^transfer$/i }).click();

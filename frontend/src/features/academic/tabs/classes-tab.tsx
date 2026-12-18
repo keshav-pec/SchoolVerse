@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
+import { plural } from '@shared';
 import type { ApplySectionsResult, ClassMasterDTO, ClassOfferingDTO } from '@shared';
 import { EmptyMap } from '@/components/illustrations/empty-map';
 import { Alert } from '@/components/ui/alert';
@@ -214,7 +215,7 @@ function SectionsForAll({ sessionId, locationId, classCount }: { sessionId: stri
     success: (r) =>
       r.sectionsAdded === 0
         ? 'Every class already has these sections.'
-        : `Added ${r.sectionsAdded} section${r.sectionsAdded === 1 ? '' : 's'} across ${r.classesChanged} class${r.classesChanged === 1 ? '' : 'es'}.${r.sectionsSkipped > 0 ? ` ${r.sectionsSkipped} already existed and were left as they are.` : ''}`,
+        : `Added ${plural(r.sectionsAdded, 'section')} across ${r.classesChanged} class${r.classesChanged === 1 ? '' : 'es'}.${r.sectionsSkipped > 0 ? ` ${r.sectionsSkipped} already existed and were left as they are.` : ''}`,
   });
 
   const submit = async () => {

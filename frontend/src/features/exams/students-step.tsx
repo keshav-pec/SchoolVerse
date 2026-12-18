@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { CheckCheck, CheckCircle2, Pencil, RefreshCw } from 'lucide-react';
-import { EXAM_PLANNING_STATUSES, type ExamDTO, type ExamStudentListDTO, type ExamStudentRowDTO } from '@shared';
+import { plural, EXAM_PLANNING_STATUSES, type ExamDTO, type ExamStudentListDTO, type ExamStudentRowDTO } from '@shared';
 import { ErrorState } from '@/components/sv/error-state';
 import { HelpHeading } from '@/components/sv/help';
 import { Modal } from '@/components/sv/modal';
@@ -18,7 +18,7 @@ import { useAuth } from '@/lib/auth';
 import { messageFor } from '@/lib/errors';
 import { formatDateOnly } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { EX, examApi, plural, useExamMutation, useStudentList } from './api';
+import { EX, examApi, useExamMutation, useStudentList } from './api';
 import { CHANGE_LABELS, COPY } from './help-copy';
 
 function EditStudent({ exam, row, onClose }: { exam: ExamDTO; row: ExamStudentRowDTO; onClose: () => void }) {

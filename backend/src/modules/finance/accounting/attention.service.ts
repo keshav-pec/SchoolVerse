@@ -1,3 +1,4 @@
+import { plural } from '@shared';
 import type { FinanceAttentionDTO, FinanceAttentionGroupDTO, FinanceOverviewDTO, SearchResultDTO } from '@shared';
 import { can, type ServiceContext } from '../../../platform/rbac/tenant-context';
 import { Person } from '../../staff/person.model';
@@ -54,7 +55,7 @@ export async function attention(ctx: ServiceContext, query: { locationId?: strin
   if (can(ctx, 'finance:billing:create') || can(ctx, 'finance:billing:approve')) {
     const runs = await BillingRun.find({ ...t, state: { $in: ['DRAFT', 'VALIDATED', 'APPROVED'] }, ...(query.locationId ? { locationId: query.locationId } : scope.all ? {} : { locationId: { $in: scope.locationIds } }) }).lean<{ _id: string; periodKey: string; state: string }[]>();
     const problems = await BillingRunRow.countDocuments({ tenantId: f.tenantId, runId: { $in: runs.map((r) => r._id) }, status: 'NEEDS_ATTENTION' });
-    group('BILLING', 'Billing', [...runs.map((r) => ({ id: r._id, label: `The ${r.periodKey} billing run is not issued yet (${r.state.toLowerCase()})`, fix: { action: 'OPEN_RUN', label: 'Open Billing', path: '/finance/fees?tab=billing' } })), ...(problems ? [{ id: 'rows', label: `${problems} bill${problems === 1 ? '' : 's'} need a look before they can be issued`, fix: { action: 'FIX_ROWS', label: 'Fix Them', path: '/finance/fees?tab=billing' } }] : [])], runs.length + problems);
+    group('BILLING', 'Billing', [...runs.map((r) => ({ id: r._id, label: `The ${r.periodKey} billing run is not issued yet (${r.state.toLowerCase()})`, fix: { action: 'OPEN_RUN', label: 'Open Billing', path: '/finance/fees?tab=billing' } })), ...(problems ? [{ id: 'rows', label: `${plural(problems, 'bill')} need a look before they can be issued`, fix: { action: 'FIX_ROWS', label: 'Fix Them', path: '/finance/fees?tab=billing' } }] : [])], runs.length + problems);
   }
 
   if (can(ctx, 'finance:collection:verify') || can(ctx, 'finance:cashier:supervise')) {

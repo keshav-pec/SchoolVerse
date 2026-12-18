@@ -1,5 +1,6 @@
 import type { ClientSession } from 'mongoose';
 import {
+  plural,
   type EndSubjectEnrollmentData,
   type InitializeSubjectsResultDTO,
   type ProgrammeChangePreviewDTO,
@@ -101,8 +102,6 @@ function assertOpen(enrollment: StudentEnrollmentDoc) {
   if (enrollment.state !== 'OPEN') throw new AppError('ENROLLMENT_CLOSED');
 }
 
-const plural = (n: number) => `${n} mandatory subject${n === 1 ? '' : 's'}`;
-
 // ───────────────────────────────────────────────────────────── initialize
 
 /**
@@ -156,7 +155,7 @@ export async function initializeSubjects(ctx: ServiceContext, enrollmentId: stri
   });
   return {
     added: added.length,
-    message: added.length > 0 ? `${plural(added.length)} added` : 'All mandatory subjects were already added.',
+    message: added.length > 0 ? `${plural(added.length, 'mandatory subject')} added` : 'All mandatory subjects were already added.',
     subjects: await toSubjectDTOs(ctx, added, today),
   };
 }

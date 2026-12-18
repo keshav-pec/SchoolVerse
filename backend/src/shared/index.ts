@@ -37,3 +37,4 @@ export * from './schemas/attendance';
 export * from './exams';
 export * from './schemas/exams';
 export * from './data-classification';
+export * from './text';

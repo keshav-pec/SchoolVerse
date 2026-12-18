@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Armchair, Pin, PinOff, Printer, Repeat, Trash2, UserPlus } from 'lucide-react';
-import { EXAM_TYPES_WITHOUT_ROOMS, type ExamDTO, type ExamRoomDTO, type ExamSeatDTO, type ExamSlotDTO } from '@shared';
+import { plural, EXAM_TYPES_WITHOUT_ROOMS, type ExamDTO, type ExamRoomDTO, type ExamSeatDTO, type ExamSlotDTO } from '@shared';
 import { ErrorState } from '@/components/sv/error-state';
 import { HelpHeading } from '@/components/sv/help';
 import { Modal } from '@/components/sv/modal';
@@ -15,7 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/lib/auth';
 import { messageFor } from '@/lib/errors';
 import { cn } from '@/lib/utils';
-import { examApi, plural, shortDay, useDateSheet, useExamMutation, usePlanningOptions, useSlot } from './api';
+import { examApi, shortDay, useDateSheet, useExamMutation, usePlanningOptions, useSlot } from './api';
 import { COPY, type PlannerStep } from './help-copy';
 
 interface SlotRef {

@@ -1,9 +1,9 @@
-import { SCHEDULE_ATTENTION_LABELS, SCHEDULE_ATTENTION_GROUPS, type RuleCode, type ScheduleAttentionDTO, type ScheduleAttentionGroup, type ScheduleAttentionGroupDTO, type ScheduleAttentionRowDTO } from '@shared';
+import { plural, SCHEDULE_ATTENTION_LABELS, SCHEDULE_ATTENTION_GROUPS, type RuleCode, type ScheduleAttentionDTO, type ScheduleAttentionGroup, type ScheduleAttentionGroupDTO, type ScheduleAttentionRowDTO } from '@shared';
 import type { ServiceContext } from '../../../platform/rbac/tenant-context';
 import { explainUnplaced } from '../engine/alternatives';
 import { issuesFor, neededTags } from '../engine/check';
 import { coverageRows, itemLabel, needItems } from '../engine/coverage';
-import { listWords, namerOf, plural, tagLabel } from '../engine/messages';
+import { listWords, namerOf, tagLabel } from '../engine/messages';
 import { rankSlots, targetOfItem, validOnly } from '../engine/rank';
 import { loadSnapshot } from '../engine/snapshot';
 import type { Issue } from '../engine/types';

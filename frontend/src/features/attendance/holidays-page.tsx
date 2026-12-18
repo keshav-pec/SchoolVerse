@@ -17,6 +17,7 @@ import { ContextBar } from '../students/students-layout';
 import { StudentContextProvider, useStudentContext } from '../students/context';
 import { addNoSchoolDays, removeNoSchoolDay, useAttendanceMutation, useNoSchoolDays } from './api';
 import { COPY } from './help-copy';
+import { plural } from '@shared';
 
 /** `/attendance/holidays`: the days this campus is closed. The API still calls them No-School Days. */
 export function AttendanceHolidaysPage() {
@@ -55,7 +56,7 @@ function HolidaysCard({ locationId, sessionId }: { locationId: string; sessionId
   const [removing, setRemoving] = useState<{ id: string; label: string } | null>(null);
   const add = useAttendanceMutation(() => addNoSchoolDays({ locationId, academicSessionId: sessionId, from, ...(to ? { to } : {}), name: name.trim() }), {
     quiet: true,
-    success: (r) => `${r.added.length} holiday${r.added.length === 1 ? '' : 's'} added.${r.skipped.length > 0 ? ` ${r.skipped.length} ${r.skipped.length === 1 ? 'was' : 'were'} already on the list.` : ''}`,
+    success: (r) => `${plural(r.added.length, 'holiday')} added.${r.skipped.length > 0 ? ` ${r.skipped.length} ${r.skipped.length === 1 ? 'was' : 'were'} already on the list.` : ''}`,
   });
   const remove = useAttendanceMutation((id: string) => removeNoSchoolDay(id), { success: 'Holiday removed.' });
 

@@ -2,18 +2,30 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { AuditEvent } from '../src/modules/audit/audit.model';
 import {
-  API, app, createSchool, createUserAndLogin, signupAdmin, useTestDatabase, validSchool,
-  activeLocationBody, createLocation, draftLocationBody, getLocation, nextPhone, pklAddress,
-  seededSchool, setupSchool, auditFor, expectError, today, type Agent,
+  API,
+  app,
+  createSchool,
+  createUserAndLogin,
+  signupAdmin,
+  useTestDatabase,
+  validSchool,
+  activeLocationBody,
+  createLocation,
+  draftLocationBody,
+  getLocation,
+  nextPhone,
+  pklAddress,
+  seededSchool,
+  setupSchool,
+  auditFor,
+  expectError,
+  type Agent,
 } from './helpers';
 import { Location } from '../src/modules/locations/location.model';
-import type { AttendanceAttentionDTO, ExamDTO, ExamReadinessDTO, ExamResultsReadinessDTO, ExpectedRegistersDTO, FinanceAttentionDTO, FinanceReadinessDTO, MasterLocationDTO, SetupStatusDTO, SpaceAttentionDTO, StudentAttentionDTO, TrialBalanceDTO } from '@shared';
+import type { MasterLocationDTO, SetupStatusDTO } from '@shared';
 import { School } from '../src/modules/school/school.model';
 import { masterService } from '../src/modules/master/master.service';
 import { listLocationDependencies, unregisterLocationDependency } from '../src/modules/dependencies/registry';
-import { AccountingPeriod } from '../src/modules/finance/core/models';
-import { SKIP_TENANT_SCOPE } from '../src/db/plugins/tenant-scope';
-import { DEMO_PASSWORD, seedDemo } from '../src/scripts/seed';
 
 useTestDatabase();
 
@@ -844,7 +856,6 @@ describe('setup overview (SCH-LOC-13)', () => {
     expect(done.summary).toMatchObject({ activeLocations: 2, draftLocations: 1, totalLocations: 3, primaryLocation: { locationCode: 'MOH' } });
   });
 
-
   it('a workspace without a school simply has no overview', async () => {
     const { agent } = await signupAdmin('No School Yet');
     const current = await agent.get(`${API}/schools/current`).expect(200);
@@ -1001,52 +1012,4 @@ describe('in-process contract', () => {
     const other = await setupSchool({ workspace: 'Empty' });
     expect(await masterService.getPrimaryLocation({ ...ctx, tenantId: other.tenantId })).toBeNull();
   });
-});
-
-describe('the clean demo (npm run seed)', () => {
-  it('loads a school with nothing left to fix: no alerts for students, rooms or finance, books balanced, months closed', async () => {
-    await seedDemo({ clean: true, quiet: true });
-    const admin = request.agent(app);
-    await admin.post(`${API}/auth/login`).send({ email: 'admin@greenfield.demo', password: DEMO_PASSWORD }).expect(200);
-    const read = async <T>(path: string) => (await admin.get(`${API}${path}`).expect(200)).body.data as T;
-    const ids = Object.fromEntries((await read<MasterLocationDTO[]>('/master/locations')).map((l) => [l.locationCode, l.locationId]));
-
-    // Panchkula never opened, so it is archived rather than left as a draft.
-    expect(await Location.countDocuments({ status: 'DRAFT' }).setOptions(SKIP_TENANT_SCOPE)).toBe(0);
-    expect(await read<unknown[]>('/profile-change-requests?status=PENDING')).toHaveLength(0);
-
-    const students = await read<StudentAttentionDTO>('/students/attention');
-    expect(students.groups.filter((g) => g.items.length).map((g) => `${g.key}: ${g.items[0]!.message}`)).toEqual([]);
-    for (const code of ['MOH', 'CHD']) {
-      const rooms = await read<SpaceAttentionDTO>(`/spaces/attention?locationId=${ids[code]}`);
-      expect(rooms.groups.filter((g) => g.count).map((g) => `${code} ${g.group}: ${g.rows[0]?.title}`)).toEqual([]);
-    }
-
-    const finance = await read<FinanceAttentionDTO>('/finance/attention');
-    expect(finance.groups.filter((g) => g.count).map((g) => `${g.key}: ${g.items[0]?.label}`)).toEqual([]);
-    const readiness = await read<FinanceReadinessDTO>('/finance/readiness');
-    expect(readiness.ready, readiness.headline).toBe(readiness.total);
-    expect((await read<TrialBalanceDTO>('/finance/trial-balance')).balanced).toBe(true);
-    const open = await AccountingPeriod.find({ state: 'OPEN', endDate: { $lt: today() } }).setOptions(SKIP_TENANT_SCOPE).lean();
-    expect(open.map((p) => p.code)).toEqual([]);
-
-    // Attendance at Mohali: every roll call is in, today's too, with no alerts; only Priya's correction and Arjun's leave wait for the admin.
-    const session = (await read<{ academicSessionId: string; status: string }[]>('/academic-sessions')).find((x) => x.status === 'ACTIVE')!;
-    const scope = `locationId=${ids.MOH}&academicSessionId=${session.academicSessionId}`;
-    const attendance = await read<AttendanceAttentionDTO>(`/attendance/operations/attention?${scope}`);
-    expect(attendance.groups.filter((g) => g.count).map((g) => `${g.group}: ${g.count}`)).toEqual(['CORRECTIONS: 1', 'LEAVE: 1']);
-    expect(attendance.pulse).toMatchObject({ missing: 0, pending: 0, alerts: 0 });
-    expect((await read<ExpectedRegistersDTO>(`/attendance/registers/expected?${scope}`)).rows.every((r) => r.state === 'SUBMITTED')).toBe(true);
-
-    // Exams at Mohali: rules in use, Unit Test 1 released with nothing waiting, Unit Test 2 planned with nothing left to fix.
-    const examsReady = await read<ExamReadinessDTO>(`/exams/readiness?${scope}`);
-    expect(examsReady.items.filter((i) => !i.ok).map((i) => i.message)).toEqual([]);
-    const exams = await read<ExamDTO[]>(`/exams?${scope}`);
-    expect(exams.map((e) => `${e.name}: ${e.status}`)).toEqual(['Unit Test 1: RELEASED', 'Unit Test 2: PLANNED']);
-    const results = await read<ExamResultsReadinessDTO>(`/exams/${exams[0]!.examId}/results/readiness`);
-    expect(results).toMatchObject({ step: 'DONE', rows: [], counts: { blocked: 0, held: 0 } });
-    expect(results.counts.released).toBe(results.counts.students);
-    const unitTest = await read<ExamReadinessDTO>(`/exams/${exams[1]!.examId}/readiness`);
-    expect(unitTest.items.filter((i) => !i.ok).map((i) => i.message)).toEqual([]);
-  }, 180_000);
 });

@@ -83,7 +83,10 @@ A module that adds a charge (transport, a lost library book) adds a **fee head**
 
 ## Tests
 
-- **Backend:** `backend/tests/`, one file per area. All files share one in-memory MongoDB replica set (`tests/global-setup.ts`), each with its own database, so they run in parallel. Agents, the seed school, `expectError`, `auditFor` and the per-module school builders (`scheduleSchool`, `publishedSchool`, `attendanceSchool`, `examSchool` …) are in `tests/helpers.ts`.
+- **Backend:** `backend/tests/`, one file per area. All files share one in-memory MongoDB replica set (`tests/global-setup.ts`) and run in parallel. Agents, the seed school, `expectError`, `auditFor` and the per-module school builders (`scheduleSchool`, `publishedSchool`, `attendanceSchool`, `examSchool` …) are in `tests/helpers.ts`.
+  - A database's collections and indexes take ~20 s to make, so `useTestDatabase()` takes a ready one from a pool and hands it back empty.
+  - The school builders are wrapped in `cached(…)`: the first call in a file builds the school and keeps a copy; later calls on an empty database put the copy back (same ids and logins). A builder called with a function option, or after the test already made a tenant, builds as usual.
+  - The demo seed is tested only in `demo-seed.test.ts`, which loads it once per block with `useSeededDatabase()`; add seed checks there.
 - **Frontend:** `src/features/*/__tests__/` (React Testing Library, mocked `fetch`); pick dropdown options with `pickOption` from `@/test/utils`.
 - **E2E:** `frontend/e2e/`, one spec per area, on one shared database in order. The people, students and spaces specs run first on purpose: they use the seeded Mohali campus and session that the later specs replace. Use `chooseOption` from `e2e/helpers.ts`.
 - QA scenario ids go in test titles, so `grep -rn "<id>"` finds the test.

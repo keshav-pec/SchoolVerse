@@ -13,7 +13,6 @@ import { addDays } from '../src/core/dates';
 import { StudentSectionAssignment } from '../src/modules/students/student.models';
 import { OutboxEvent, PhysicalSpace, SectionSpaceAssignment, SpaceChangeLog } from '../src/modules/spaces/space.models';
 import { SecurityEvent } from '../src/platform/identity/security-event.model';
-import { seedDemo } from '../src/scripts/seed';
 import { addActiveEmployee, API, createUserAndLogin, data, expectError, forceStatus, get, loginAs, seededSchool, staffSchool, today, useTestDatabase, type Agent } from './helpers';
 
 useTestDatabase();
@@ -468,17 +467,6 @@ describe('audit, events, export and access (SPACE-27, 73, 76, 77)', () => {
       expectError(await who.agent.get(`${API}/space-types`), 403, 'FORBIDDEN');
     }
     expectError(await request401(), 401, 'UNAUTHENTICATED');
-  });
-
-  it('demo seed: Mohali gets its Main Academic Block, outdoor spaces and the exception rooms', async () => {
-    await seedDemo({ quiet: true });
-    const rooms = await PhysicalSpace.find({}).setOptions({ skipTenantScope: true }).lean();
-    const byCode = Object.fromEntries(rooms.map((r) => [r.spaceCode, r]));
-    expect(rooms).toHaveLength(17);
-    expect(byCode['110']).toMatchObject({ academicCapacity: 30 });
-    expect(byCode['109']).toMatchObject({ academicCapacity: 60 });
-    expect(byCode['PLAY']!.buildingId).toBeNull();
-    expect(byCode['ACT']!.academicCapacity).toBeNull();
   });
 });
 

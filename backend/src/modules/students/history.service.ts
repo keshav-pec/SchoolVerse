@@ -1,4 +1,4 @@
-import { AUDIT_ACTION_LABELS, DEFAULT_TIMEZONE, STUDENT_STATUS_LABELS, type StudentHistoryDTO, type StudentHistoryEntryDTO, type StudentStatus } from '@shared';
+import { plural, AUDIT_ACTION_LABELS, DEFAULT_TIMEZONE, STUDENT_STATUS_LABELS, type StudentHistoryDTO, type StudentHistoryEntryDTO, type StudentStatus } from '@shared';
 import { todayIn } from '../../core/dates';
 import { toIso } from '../../core/objects';
 import type { ServiceContext } from '../../platform/rbac/tenant-context';
@@ -152,14 +152,14 @@ export async function getStudentHistory(ctx: ServiceContext, studentId: string, 
       kind: 'SUBJECT',
       occurredOn: first.effectiveFrom,
       recordedAt: first.createdAt,
-      title: first.source === 'AUTO_MANDATORY' ? `${rows.length} required subject${rows.length === 1 ? '' : 's'} added` : `${rows.length} subject${rows.length === 1 ? '' : 's'} added`,
+      title: first.source === 'AUTO_MANDATORY' ? `${rows.length} required subject${rows.length === 1 ? '' : 's'} added` : `${plural(rows.length, 'subject')} added`,
       detail: list(names),
       actor: first.createdBy,
     });
   }
   for (const [key, rows] of ended) {
     const first = rows[0]!;
-    push({ entryId: `subjects:end:${key}`, kind: 'SUBJECT', occurredOn: first.effectiveTo!, recordedAt: first.updatedAt, title: `${rows.length} subject${rows.length === 1 ? '' : 's'} ended`, detail: list(rows.map((r) => subjectNameOf.get(r.subjectOfferingId) ?? 'Unknown subject')), actor: first.updatedBy });
+    push({ entryId: `subjects:end:${key}`, kind: 'SUBJECT', occurredOn: first.effectiveTo!, recordedAt: first.updatedAt, title: `${plural(rows.length, 'subject')} ended`, detail: list(rows.map((r) => subjectNameOf.get(r.subjectOfferingId) ?? 'Unknown subject')), actor: first.updatedBy });
   }
 
   for (const l of links) {

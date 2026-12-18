@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
+import { CookieAccessInfo } from 'cookiejar';
 import request from 'supertest';
 import { DEFAULT_TIMEZONE, permissionsFor, SYSTEM_FIELDS, type AcademicSessionDTO, type AccountDTO, type AuditEventDTO, type BankAccountDTO, type BellGenerateResultDTO, type TimetableVersionDTO, type BillingCommitDTO, type BillingRunDTO, type BillingValidationDTO, type CollectionResultDTO, type CreateStudentResultDTO, type EmployeeProfileDTO, type FeeDocumentListDTO, type FeeHeadDTO, type FeePlanDTO, type FinancialYearDTO, type LocationDetailDTO, type PayrollRunDTO, type Role, type RunEmployeeDTO, type RunLineDTO, type SalaryComponentDTO, type SalaryStructureDTO, type SchoolDTO, type SessionStatus, type StatutoryRuleDTO, type SubjectOfferingDTO, type TaxCodeDTO, type TrialBalanceDTO } from '@shared';
 import type { ServiceContext } from '../src/platform/rbac/tenant-context';
@@ -18,6 +19,7 @@ import { StudentFeeAssignment } from '../src/modules/finance/fees/models';
 import { fyCodeFor } from '../src/modules/finance/core/context';
 import { RestrictedPersonData } from '../src/platform/identity/restricted-data.model';
 import { sealBank } from '../src/platform/identity/restricted-data';
+import { seedDemo } from '../src/scripts/seed';
 
 export const app = createApp();
 export const API = '/api/v1';
@@ -31,28 +33,92 @@ export type Agent = ReturnType<typeof request.agent>;
  * Collections are wiped between tests; indexes are kept so unique rules stay enforced.
  */
 export function useTestDatabase() {
-  beforeAll(async () => {
-    await mongoose.connect(inject('mongoUri'), { dbName: `t_${randomUUID().slice(0, 8)}` });
-    await Promise.all(Object.values(mongoose.models).map((m) => m.init()));
-  });
-
+  connectForBlock();
   beforeEach(async () => {
     const collections = await mongoose.connection.db!.collections();
     await Promise.all(collections.map((c) => c.deleteMany({})));
   });
+}
 
+/** Its own database with the demo seed loaded once for the whole `describe` block. Nothing is wiped, so its tests only read. */
+export function useSeededDatabase(options: { clean?: boolean } = {}) {
+  connectForBlock(() => seedDemo({ quiet: true, ...options }));
+}
+
+/**
+ * Making a database's ~190 collections and their indexes takes about 20 seconds, so test files share a pool of ready databases
+ * instead of making and dropping their own: a block takes a free one (or makes one when all are busy) and gives it back empty.
+ */
+function connectForBlock(load?: () => Promise<unknown>) {
+  let dbName = '';
+  const withPool = async <T>(use: (pool: mongoose.mongo.Collection<{ _id: string; busy: boolean }>) => Promise<T>) => {
+    const client = await mongoose.mongo.MongoClient.connect(inject('mongoUri'));
+    try {
+      return await use(client.db('test_pool').collection('databases'));
+    } finally {
+      await client.close();
+    }
+  };
+  beforeAll(async () => {
+    dbName = await withPool(async (pool) => {
+      const free = await pool.findOneAndUpdate({ busy: false }, { $set: { busy: true } });
+      if (free) return free._id;
+      const name = `t_${randomUUID().slice(0, 8)}`;
+      await pool.insertOne({ _id: name, busy: true });
+      return name;
+    });
+    await mongoose.connect(inject('mongoUri'), { dbName });
+    await Promise.all(Object.values(mongoose.models).map((m) => m.init()));
+    await load?.();
+  }, 300_000);
   afterAll(async () => {
-    await mongoose.connection.dropDatabase();
+    const collections = await mongoose.connection.db!.collections();
+    await Promise.all(collections.map((c) => c.deleteMany({})));
     await mongoose.disconnect();
+    await withPool((pool) => pool.updateOne({ _id: dbName }, { $set: { busy: false } }));
   });
+}
+
+/**
+ * Builds a school once per test file. The first call runs `build` and keeps a copy of every collection and of each login's cookies;
+ * later calls on a fresh database (no tenant yet) put that copy back instead of building it again, and return the same helpers.
+ * The data, ids and logins are the same as a new build, so a test can't tell the difference. Calls with a function option, or made
+ * after the test has already added a tenant, build as usual.
+ */
+function cached<F extends (...args: never[]) => Promise<object>>(build: F): F {
+  const made = new Map<string, { result: object; data: [string, mongoose.mongo.Document[]][]; jars: [Agent, unknown][] }>();
+  const agentsIn = (value: object) => [value, ...Object.values(value)].flatMap((v) => (v && typeof v === 'object' && 'jar' in v ? [v as Agent] : v && typeof v === 'object' && 'agent' in v ? [(v as { agent: Agent }).agent] : []));
+  return (async (...args: Parameters<F>) => {
+    const db = mongoose.connection.db!;
+    const key = JSON.stringify(args);
+    const plain = !JSON.stringify(args, (_k, v) => (typeof v === 'function' ? '[function]' : v)).includes('"[function]"');
+    if (!plain || (await db.collection('tenants').countDocuments()) > 0) return build(...args);
+    const hit = made.get(key);
+    if (hit) {
+      const collections = await db.collections();
+      await Promise.all(collections.map((c) => c.deleteMany({})));
+      await Promise.all(hit.data.map(([name, docs]) => db.collection(name).insertMany(docs)));
+      for (const [agent, cookies] of hit.jars) {
+        const jar = new (agent.jar.constructor as new () => Agent['jar'])();
+        for (const cookie of cookies as Parameters<Agent['jar']['setCookie']>[0][]) jar.setCookie(cookie);
+        agent.jar = jar;
+      }
+      return { ...hit.result };
+    }
+    const result = await build(...args);
+    const data = await Promise.all((await db.collections()).map(async (c) => [c.collectionName, await c.find({}).toArray()] as [string, mongoose.mongo.Document[]]));
+    const jars = [...new Set(agentsIn(result))].map((a) => [a, a.jar.getCookies(CookieAccessInfo.All)] as [Agent, unknown]);
+    made.set(key, { result: { ...result }, data: data.filter(([, docs]) => docs.length), jars });
+    return result;
+  }) as F;
 }
 
 // ───────────────────────────────────────────────────────────── responses
 
 export const data = <T>(res: { body: { data: T } }) => res.body.data;
 
-/** GET `${API}${path}` with the caller's agent; must return 200. Returns `data`. */
-export const get = async <T>(t: { agent: Agent }, path: string) => (await t.agent.get(`${API}${path}`).expect(200)).body.data as T;
+/** GET `${API}${path}` as an agent (or a school's `agent`); must return `status`. Returns `data`. */
+export const get = async <T>(who: Agent | { agent: Agent }, path: string, status = 200) => (await ('jar' in who ? who : who.agent).get(`${API}${path}`).expect(status)).body.data as T;
 
 // ───────────────────────────────────────────────────────────── users
 
@@ -152,7 +218,7 @@ export async function getLocation(agent: Agent, locationId: string): Promise<Loc
  * A tenant with a School Admin and a school. With `seedLocations`, adds the PRD §19 dataset:
  * Mohali MOH (Primary, active), Chandigarh CHD (active), Panchkula PKL (incomplete draft).
  */
-export async function setupSchool(options: { seedLocations?: boolean; workspace?: string } = {}) {
+export const setupSchool = cached(async function setupSchool(options: { seedLocations?: boolean; workspace?: string } = {}) {
   const admin = await signupAdmin(options.workspace ?? 'Greenfield');
   const school = await createSchool(admin.agent);
   const ctx = { ...admin, school, tenantId: admin.session.tenant.tenantId };
@@ -172,13 +238,13 @@ export async function setupSchool(options: { seedLocations?: boolean; workspace?
   );
   const pkl = await createLocation(admin.agent, school.schoolId, draftLocationBody());
   return { ...ctx, moh, chd, pkl };
-}
+});
 
 /** `setupSchool` with the PRD §19 locations, typed as present. */
-export async function seededSchool(workspace?: string) {
+export const seededSchool = cached(async function seededSchool(workspace?: string) {
   const s = await setupSchool({ seedLocations: true, workspace });
   return { ...s, moh: s.moh!, chd: s.chd!, pkl: s.pkl! };
-}
+});
 
 // ───────────────────────────────────────────────────────────── assertions
 
@@ -238,10 +304,10 @@ export async function loadReference() {
 export type Reference = Awaited<ReturnType<typeof loadReference>>;
 
 /** A seeded school (MOH, CHD active, PKL draft) plus the reference data. */
-export async function academicSchool(workspace?: string) {
+export const academicSchool = cached(async function academicSchool(workspace?: string) {
   const s = await seededSchool(workspace);
   return { ...s, ref: await loadReference() };
-}
+});
 
 export function sessionBody(locations: Record<string, unknown>[], overrides: Record<string, unknown> = {}) {
   return { name: 'Academic Year 2026-27', code: '2026-27', startDate: '2026-04-01', endDate: '2027-03-31', locations, ...overrides };
@@ -314,14 +380,14 @@ export function serviceContextFor(tenantId: string, userId: string, role: Role =
 }
 
 /** A school with MOH (CBSE) and CHD (PSEB) in a DRAFT session, plus English, Hindi, Mathematics and Science. */
-export async function draftSession() {
+export const draftSession = cached(async function draftSession() {
   const s = await academicSchool();
   const session = await createSession(s.agent, [s.ref.pin(s.moh.locationId, 'CBSE'), s.ref.pin(s.chd.locationId, 'PSEB')]);
   const subjects = await createStarterSubjects(s.agent);
   const sessionUrl = `${API}/academic-sessions/${session.academicSessionId}`;
   const userId = s.session.user.userId;
   return { ...s, session, subjects, sessionUrl, id: session.academicSessionId, ctx: serviceContextFor(s.tenantId, userId) };
-}
+});
 export type DraftSession = Awaited<ReturnType<typeof draftSession>>;
 
 /** Adds the smallest plan that passes validation: Class 6 at Mohali with a section, a subject and a session-wide term. */
@@ -344,7 +410,7 @@ export function today() {
  * A school (MOH, CHD active, PKL draft) with an ACTIVE session 2026-27: Class VIII at Mohali with sections A, B, C and
  * Mathematics + Science, a department and a designation. Everything the staff tests need to assign classes.
  */
-export async function staffSchool(workspace?: string) {
+export const staffSchool = cached(async function staffSchool(workspace?: string) {
   const s = await academicSchool(workspace);
   const session = await createSession(s.agent, [s.ref.pin(s.moh.locationId), s.ref.pin(s.chd.locationId, 'PSEB')]);
   const subjects = await createStarterSubjects(s.agent);
@@ -368,7 +434,7 @@ export async function staffSchool(workspace?: string) {
     desig,
     ctx: serviceContextFor(s.tenantId, s.session.user.userId),
   };
-}
+});
 export type StaffSchool = Awaited<ReturnType<typeof staffSchool>>;
 
 let employeeSeq = 0;
@@ -559,7 +625,7 @@ export async function activatedParent(t: { agent: Agent }, studentId: string, em
  * published. Class X is added to 2026-27 after the clone, so it is not offered next year: Class VIII students have a next class,
  * Class IX students have none, and Class X is the last class.
  */
-export async function promotionSchool() {
+export const promotionSchool = cached(async function promotionSchool() {
   const t = await staffSchool();
   const subjects = Object.fromEntries((await t.agent.get(`${API}/subjects?pageSize=100`).expect(200)).body.data.items.map((s: { subjectCode: string; subjectId: string }) => [s.subjectCode, s.subjectId])) as Record<string, string>;
   const classWithSections = async (classId: string) => {
@@ -573,7 +639,7 @@ export async function promotionSchool() {
   await forceStatus(t.tenantId, next.academicSessionId, 'PUBLISHED');
   const ten = await classWithSections(t.ref.classId.G10!);
   return { ...t, nextSessionId: next.academicSessionId, nine, ten };
-}
+});
 
 // ───────────────────────────────────────────────────────────── finance (Module 7): calls under /finance, and a school ready for money
 
@@ -596,7 +662,7 @@ export const money = (rupees: number) => rupees * 100;
 export const withKey = (agent: Agent, path: string, key: string, body: unknown) => agent.post(`${API}/finance${path}`).set('Idempotency-Key', key).send(body as object);
 
 /** A seeded school with finance set up: standard chart and tax codes, FY 2026-27 (and the year of today), a fees bank account and a cash account. */
-export async function financeBase() {
+export const financeBase = cached(async function financeBase() {
   const t = await staffSchool();
   await post(t, '/setup/standard').expect(200);
   const fy = await created<FinancialYearDTO>(await post(t, '/financial-years', { code: '2026-27' }));
@@ -605,7 +671,7 @@ export async function financeBase() {
   const accounts = Object.fromEntries((await getOk<AccountDTO[]>(t, '/chart-of-accounts')).map((a) => [a.code, a]));
   const taxCodes = Object.fromEntries((await getOk<TaxCodeDTO[]>(t, '/tax-codes')).map((c) => [c.code, c]));
   return { ...t, fy, accounts, taxCodes };
-}
+});
 
 /** A Staff login (a real employee at Mohali) holding the given finance bundles. */
 export async function staffWith(t: Awaited<ReturnType<typeof staffSchool>>, bundles: string[], employeeOver: Record<string, unknown> = {}) {
@@ -630,7 +696,7 @@ const heads = async (t: Awaited<ReturnType<typeof financeBase>>) => {
  * Finance ready for money to move: a published Class VIII plan (Tuition ₹4,000 monthly, Annual ₹8,000 yearly, a ₹5,000 refundable deposit),
  * a fees bank account, a cash account, and staff logins: a cashier, a second cashier, an accountant and an approver.
  */
-export async function moneySchool() {
+export const moneySchool = cached(async function moneySchool() {
   const t = await financeBase();
   const h = await heads(t);
   const item = (head: FeeHeadDTO, rupees: number, frequency: string, extra: Record<string, unknown> = {}) => ({ feeHeadId: head.feeHeadId, amountPaise: money(rupees), frequency, dueDay: 10, ...extra });
@@ -647,7 +713,7 @@ export async function moneySchool() {
   const accountant = await staffWith(t, ['ACCOUNTANT']);
   const approver = await staffWith(t, ['APPROVER']);
   return { ...t, heads: h, plan: published, planVersionId: published.publishedVersion!.versionId, bank, cash, cashier, cashier2, accountant, approver };
-}
+});
 export type MoneySchool = Awaited<ReturnType<typeof moneySchool>>;
 
 /** A new Class VIII student whose enrollment and fee plan start on `from`. */
@@ -699,7 +765,7 @@ export const trial = (t: MoneySchool, asOf?: string) => getOk<TrialBalanceDTO>(t
 export const MONTH = '2026-11';
 
 /** Payroll ready: three approved statutory rules, a structure (Basic + 40% HRA), a payroll officer, a second officer, two approvers. */
-export async function payrollSchool(options: { approveRules?: boolean } = {}) {
+export const payrollSchool = cached(async function payrollSchool(options: { approveRules?: boolean } = {}) {
   const t = await moneySchool();
   const officer = await staffWith(t, ['PAYROLL_OFFICER']);
   const officer2 = await staffWith(t, ['PAYROLL_OFFICER']);
@@ -711,7 +777,7 @@ export async function payrollSchool(options: { approveRules?: boolean } = {}) {
   await payOk(await pay(t.approver, `/salary-structure-versions/${structure.latestVersion!.versionId}/approve`));
   if (options.approveRules !== false) for (const r of await payGet<StatutoryRuleDTO[]>(t, '/statutory-rules')) await payOk(await pay(t.approver, `/statutory-rules/${r.ruleId}/approve`));
   return { ...t, officer, officer2, approver2, basic, hra, structureVersionId: structure.latestVersion!.versionId };
-}
+});
 export type PaySchool = Awaited<ReturnType<typeof payrollSchool>>;
 
 /** An active employee with a salary (basic in rupees), bank details and, optionally, a tax declaration and November days. */
@@ -743,7 +809,7 @@ export const lineAmount = (lines: RunLineDTO[], key: string) => lines.find((l) =
  * The staff school (Class VIII at Mohali, sections A B C, Maths + Science, ACTIVE session) with a timetable plan for Mohali.
  * `post`, `put` and `patch` send as the School Admin and return the raw response; `ok` unwraps a 2xx body.
  */
-export async function timetableSchool(options: { operatingDays?: string[] } = {}) {
+export const timetableSchool = cached(async function timetableSchool(options: { operatingDays?: string[] } = {}) {
   const t = await staffSchool();
   const send = (method: 'post' | 'put' | 'patch' | 'delete') => (path: string, body: unknown = {}, agent: Agent = t.agent) => agent[method](`${API}${path}`).send(body as object);
   const tt = { post: send('post'), put: send('put'), patch: send('patch'), del: send('delete') };
@@ -758,7 +824,7 @@ export async function timetableSchool(options: { operatingDays?: string[] } = {}
   const regular = { name: 'Regular', kind: 'REGULAR', start: '08:00', end: '14:05', periodMinutes: 45, breaks: [{ name: 'Short Break', start: '10:15', end: '10:30', type: 'BREAK' }, { name: 'Lunch', start: '12:00', end: '12:30', type: 'LUNCH' }] };
   const getData = async <T>(path: string, status = 200): Promise<T> => unwrap<T>(await t.agent.get(`${API}${path}`), status);
   return { ...t, tt, unwrap, plan, planId, regular, getData };
-}
+});
 export type TimetableSchool = Awaited<ReturnType<typeof timetableSchool>>;
 
 // ───────────────────────────────────────────────────────────── timetable lessons and the clash checker (Module 6, Part 3)
@@ -769,7 +835,7 @@ export type TimetableSchool = Awaited<ReturnType<typeof timetableSchool>>;
  * 103, 40 seats), a Chemistry Lab (30 seats) and a small Counselling Room (10 seats) when asked, and an open Draft. `lesson` and `put`
  * build and send a lesson as the School Admin.
  */
-export async function scheduleSchool(options: { lab?: boolean; needsLab?: boolean; draft?: boolean; operatingDays?: string[] } = {}) {
+export const scheduleSchool = cached(async function scheduleSchool(options: { lab?: boolean; needsLab?: boolean; draft?: boolean; operatingDays?: string[] } = {}) {
   const t = await timetableSchool({ operatingDays: options.operatingDays });
   const bell = t.unwrap<BellGenerateResultDTO>(await t.tt.post(`/timetable-plans/${t.planId}/bell-schedules/generate`, t.regular), 201).schedule;
   const needs = [
@@ -809,7 +875,7 @@ export async function scheduleSchool(options: { lab?: boolean; needsLab?: boolea
   const put = (body: Record<string, unknown>, agent: Agent = t.agent, id = versionId) => agent.post(`${API}/timetable-versions/${id}/entries`).send(body);
   const send = (method: 'post' | 'patch' | 'delete' | 'get', path: string, body: unknown = {}, agent: Agent = t.agent) => (method === 'get' ? agent.get(`${API}${path}`) : agent[method](`${API}${path}`).send(body as object));
   return { ...t, bell, maths, sci, rooms: { ...home, spare, small, lab }, versionId, draft, p, breakId, lesson, put, send };
-}
+});
 export type ScheduleSchool = Awaited<ReturnType<typeof scheduleSchool>>;
 
 // ───────────────────────────────────────────────────────────── publishing and one-day changes (Module 6, Part 5)
@@ -830,7 +896,7 @@ export const plusDays = (date: string, n: number) => new Date(Date.parse(`${date
  * Maths is taught by `maths`, Science by `sci`. `spare` is a third teacher with no lessons and no assignments. Everything not placed is
  * left unplaced on purpose (the publish tick covers it). `lessons` gives each placed lesson by name.
  */
-export async function publishedSchool(options: { lab?: boolean } = {}) {
+export const publishedSchool = cached(async function publishedSchool(options: { lab?: boolean } = {}) {
   const t = await scheduleSchool({ lab: options.lab });
   const place = async (section: 'A' | 'B' | 'C', subject: 'MATH' | 'SCI', weekday: string, period: number) => {
     const res = await t.put(t.lesson(section, subject, weekday, period));
@@ -850,7 +916,7 @@ export async function publishedSchool(options: { lab?: boolean } = {}) {
   const res = await t.send('post', `/timetable-versions/${t.versionId}/publish`, { acknowledgeWarnings: true });
   expect(res.status, JSON.stringify(res.body)).toBe(200);
   return { ...t, spare, lessons, monday: nextDate('MON'), tuesday: plusDays(nextDate('MON'), 1), published: (res.body.data as { version: TimetableVersionDTO }).version };
-}
+});
 export type PublishedSchool = Awaited<ReturnType<typeof publishedSchool>>;
 
 // ───────────────────────────────────────────────────────────── student attendance (Module 9)
@@ -884,7 +950,7 @@ export const attendanceRules = (overrides: Record<string, unknown> = {}) => ({
  *     moves its start back to the session start, so today's and yesterday's lessons exist. `maths` and `sci` get faculty logins.
  * `att` sends to `/attendance…` as anyone and returns the raw response.
  */
-export async function attendanceSchool(options: { mode?: 'DAILY' | 'PERIOD' | 'HYBRID'; timetable?: boolean; rules?: Record<string, unknown> } = {}) {
+export const attendanceSchool = cached(async function attendanceSchool(options: { mode?: 'DAILY' | 'PERIOD' | 'HYBRID'; timetable?: boolean; rules?: Record<string, unknown> } = {}) {
   const t = await scheduleSchool({ operatingDays: ALL_WEEKDAYS });
   const start = '2026-04-01';
   const day = today();
@@ -928,7 +994,7 @@ export async function attendanceSchool(options: { mode?: 'DAILY' | 'PERIOD' | 'H
   };
   const policy = await publishRules();
   return { ...t, start, day, yesterday, classTeacher, mathsLogin, sciLogin, studentsA, studentsB, lessons, att, scope, policy, publishRules };
-}
+});
 export type AttendanceSchool = Awaited<ReturnType<typeof attendanceSchool>>;
 
 let attendanceParentSeq = 0;
@@ -977,7 +1043,7 @@ export function rulesContentOf(r: import('@shared').ExamRulesDTO): import('@shar
  *   - `newExam()` creates "Unit Test 1" for Class VIII over five days from a week today; `confirmLists()` confirms 8-A and 8-B
  *   - `placePaper()` gives a paper its date, time and rooms
  */
-export async function examSchool() {
+export const examSchool = cached(async function examSchool() {
   const t = await scheduleSchool({ operatingDays: ALL_WEEKDAYS });
   const start = '2026-04-01';
   const { Subject } = await import('../src/modules/academic/subject.model');
@@ -1033,7 +1099,7 @@ export async function examSchool() {
     return t.unwrap<import('@shared').ExamDateSheetDTO>(await ex('patch', `/${examId}/papers/${paper.sittingId}`, { version: paper.version, date, startTime, roomIds, ...over }));
   };
   return { ...t, start, subjectIds, offeringOf, studentsA, studentsB, approver, approverEmployee, ex, scope, draftRules, approveRules, activeRules, examStart, examBody, newExam, studentList, confirmLists, dateSheet, paperOf, placePaper };
-}
+});
 export type ExamSchool = Awaited<ReturnType<typeof examSchool>>;
 
 /** `rules` changes the Exam Rules before they are approved (grace, how exams add up); `exam` adds fields to "Unit Test 1" (e.g. `combineKey`). */
@@ -1049,7 +1115,7 @@ export interface MarksSchoolOptions {
  * sheet published and marks opened. `teacher` is the Maths subject teacher's login (Maths sheets go to them). With `layout`, the exam has
  * an approved Marks report layout and 8-A a class teacher (`classTeacher`), so 8-A also gets Remarks and Co-scholastic sheets.
  */
-export async function marksSchool<P = undefined>(options: MarksSchoolOptions & { beforeOpen?: (t: ExamSchool, examId: string) => Promise<P> } = {}) {
+export const marksSchool = cached(async function marksSchool<P = undefined>(options: MarksSchoolOptions & { beforeOpen?: (t: ExamSchool, examId: string) => Promise<P> } = {}) {
   const t = await examSchool();
   if (options.rules) {
     const draft = await t.draftRules();
@@ -1097,7 +1163,7 @@ export async function marksSchool<P = undefined>(options: MarksSchoolOptions & {
     return agent.post(`${API}/exams/mark-sheets/${sheetId}/submit`).set('Idempotency-Key', key).send({ revision: now.revision, rowsHash: now.rowsHash });
   };
   return { ...t, exam, layoutId, classTeacher, teacher, prepared: prepared as P, sheets, sheetIdOf, sheet, save, fill, submit };
-}
+});
 export type MarksSchool = Awaited<ReturnType<typeof marksSchool>>;
 
 /**
@@ -1109,7 +1175,7 @@ export type MarksSchool = Awaited<ReturnType<typeof marksSchool>>;
  *   - `publishAll(section)` does every step for a section and returns the approved run
  *   - `parentOf(studentId)` is an activated Parent login for that student's guardian
  */
-export async function resultsSchool(options: Omit<MarksSchoolOptions, 'layout'> = {}) {
+export const resultsSchool = cached(async function resultsSchool(options: Omit<MarksSchoolOptions, 'layout'> = {}) {
   const t = await marksSchool({ ...options, layout: true });
   const examId = t.exam.examId;
   type Run = import('@shared').ExamResultRunDTO;
@@ -1154,5 +1220,5 @@ export async function resultsSchool(options: Omit<MarksSchoolOptions, 'layout'> 
     return activatedParent(t, studentId, person!.primaryEmail);
   };
   return { ...t, examId, approveSheet, approveSection, calculate, approveRun, buildCards, release, readiness, readySection, publishAll, parentOf };
-}
+});
 export type ResultsSchool = Awaited<ReturnType<typeof resultsSchool>>;

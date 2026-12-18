@@ -1,5 +1,6 @@
 import { useMemo, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { Lock, Plus, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { plural } from '@shared';
 import type { GridCellDTO, GridDTO, GridPeriodDTO, SlotStatus, Weekday } from '@shared';
 import { cn } from '@/lib/utils';
 
@@ -248,7 +249,7 @@ function Lesson({ cell, view, editable, selected, picked, onSelect, onDragStart,
   const details = detailsOf(cell, view);
   const overridden = cell.issueList.some((i) => i.overriddenReason);
   const problems = cell.issues.clash + cell.issues.warning;
-  const label = [titleOf(cell), ...details, cell.isFixed ? 'fixed' : '', problems > 0 ? `${problems} warning${problems === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ');
+  const label = [titleOf(cell), ...details, cell.isFixed ? 'fixed' : '', problems > 0 ? plural(problems, 'warning') : ''].filter(Boolean).join(', ');
   const choose = (e: MouseEvent | KeyboardEvent) => onSelect(cell, { shift: e.shiftKey });
   return (
     <div

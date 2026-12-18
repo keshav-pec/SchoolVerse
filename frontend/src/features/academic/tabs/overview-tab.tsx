@@ -1,4 +1,5 @@
 import { ArrowRight, Check, CircleAlert, CircleDashed, Info, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { plural } from '@shared';
 import type { AcademicOverviewDTO, AcademicSessionDTO, ValidationIssueDTO, ValidationResultDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -91,7 +92,7 @@ export function OverviewTab({
 }) {
   const { can } = useAuth();
   const overview = useOverview(session.academicSessionId, can('academic:view_config'));
-  const validate = useAcademicMutation((_: void) => sessionCall.validate(session.academicSessionId), { success: (r) => (r.canPublish ? 'Validation passed.' : `Validation found ${r.summary.errors} error${r.summary.errors === 1 ? '' : 's'}.`) });
+  const validate = useAcademicMutation((_: void) => sessionCall.validate(session.academicSessionId), { success: (r) => (r.canPublish ? 'Validation passed.' : `Validation found ${plural(r.summary.errors, 'error')}.`) });
   const errors = validation?.summary.errors ?? session.lastValidation?.errors ?? 0;
 
   return (

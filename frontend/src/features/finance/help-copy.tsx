@@ -28,13 +28,6 @@ export const SCHOOL_TAX_INTRO: ReactNode = (
   </p>
 );
 
-export const CHART_INTRO: ReactNode = (
-  <p>
-    The list of accounts where every rupee is recorded, such as Tuition Income or Bank. Most schools use <b>the standard chart</b> as it is. Accounts the
-    system uses by itself are locked.
-  </p>
-);
-
 export const YEARS_INTRO: ReactNode = (
   <p>
     A financial year runs from April to March, for example 2026-27. Adding a year also makes its 12 months. Money can only be recorded in a month that is

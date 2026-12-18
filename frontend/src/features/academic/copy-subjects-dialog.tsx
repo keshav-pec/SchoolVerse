@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Copy, X } from 'lucide-react';
-import { SUBJECT_OFFERING_TYPE_LABELS } from '@shared';
+import { plural, SUBJECT_OFFERING_TYPE_LABELS } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { ComboboxField } from '@/components/ui/field';
@@ -30,10 +30,10 @@ export function CopySubjectsDialog({ classOfferingId, sessionId, locationId, onC
 
   const copy = useAcademicMutation((ids: string[]) => api.post<{ created: unknown[]; skipped: number }>(`/class-offerings/${classOfferingId}/subjects/copy-from/${fromId}`, { subjectOfferingIds: ids }), {
     quiet: true,
-    success: (r) => `Copied ${r.created.length} subject${r.created.length === 1 ? '' : 's'}.`,
+    success: (r) => `Copied ${plural(r.created.length, 'subject')}.`,
   });
 
-  const options = (classes.data ?? []).filter((c) => c.classOfferingId !== classOfferingId).map((c) => ({ value: c.classOfferingId, label: c.displayName, hint: `${c.subjectCount} subject${c.subjectCount === 1 ? '' : 's'}` }));
+  const options = (classes.data ?? []).filter((c) => c.classOfferingId !== classOfferingId).map((c) => ({ value: c.classOfferingId, label: c.displayName, hint: plural(c.subjectCount, 'subject') }));
 
   return (
     <Modal
@@ -60,7 +60,7 @@ export function CopySubjectsDialog({ classOfferingId, sessionId, locationId, onC
               }
             }}
           >
-            <Copy /> Save{chosen.length ? ` ${chosen.length} Subject${chosen.length === 1 ? '' : 's'}` : ''}
+            <Copy /> Save{chosen.length ? ` ${plural(chosen.length, 'Subject')}` : ''}
           </Button>
         </>
       }

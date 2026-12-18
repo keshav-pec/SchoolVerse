@@ -147,9 +147,6 @@ export const useCorrections = (params: { registerId?: string; studentId?: string
     enabled,
   });
 
-export const useDisputes = (locationId: string | undefined, enabled = true) =>
-  useQuery({ queryKey: [...AT, 'disputes', locationId], queryFn: () => api.get<DisputeDTO[]>(`/attendance/disputes${qs({ locationId, status: 'OPEN' })}`), enabled: enabled && !!locationId });
-
 export const useLeaveList = (params: { locationId?: string; status?: LeaveRequestState }, enabled = true) =>
   useQuery({ queryKey: [...AT, 'leave', params], queryFn: () => api.get<LeaveRequestDTO[]>(`/attendance/leave${qs({ ...params })}`), enabled: enabled && !!params.locationId });
 

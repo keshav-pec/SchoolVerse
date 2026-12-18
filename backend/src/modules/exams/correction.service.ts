@@ -225,7 +225,7 @@ export async function approveCorrection(ctx: ServiceContext, correctionId: strin
   const now = new Date();
   await withTransaction(async (db) => {
     let doc: ExamMarkDoc | null;
-    if (current) doc = await ExamMark.findOneAndUpdate({ _id: current._id, tenantId: ctx.tenantId, version: current.version }, { $set: { ...c.after, source: 'CORRECTION', updatedBy: ctx.userId }, $inc: { version: 1 } }, { session: db, new: true }).lean<ExamMarkDoc>();
+    if (current) doc = await ExamMark.findOneAndUpdate({ _id: current._id, tenantId: ctx.tenantId, version: current.version }, { $set: { ...c.after, source: 'CORRECTION', updatedBy: ctx.userId }, $inc: { version: 1 } }, { session: db, returnDocument: 'after' }).lean<ExamMarkDoc>();
     else doc = (await ExamMark.create([{ tenantId: ctx.tenantId, schoolId: exam.schoolId, examId: exam._id, sheetId: c.sheetId, studentId: c.studentId, partKey: c.partKey, ...c.after, version: 1, source: 'CORRECTION', createdBy: c.requestedBy, updatedBy: ctx.userId }], { session: db }))[0]!.toObject() as ExamMarkDoc;
     if (!doc) throw new AppError('STALE_VERSION', 'This mark changed just now. Ask for the correction again.');
     await ExamMarkHistory.create([{ tenantId: ctx.tenantId, schoolId: exam.schoolId, examId: exam._id, sheetId: c.sheetId, markId: doc._id, studentId: c.studentId, partKey: c.partKey, ...storedOf(doc), version: doc.version, source: 'CORRECTION', changedBy: ctx.userId, changedAt: now }], { session: db });

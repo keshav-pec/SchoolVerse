@@ -1,8 +1,8 @@
-import { OVERRIDABLE_RULES, PERIOD_TYPE_LABELS, type IssueFixDTO, type IssueSeverity, type RuleCode, type SuitabilityTagCode } from '@shared';
+import { plural, OVERRIDABLE_RULES, PERIOD_TYPE_LABELS, type IssueFixDTO, type IssueSeverity, type RuleCode, type SuitabilityTagCode } from '@shared';
 import { resolveBell } from '../bell.resolve';
 import { overlaps } from './board';
 import { signatureOf } from './entries';
-import { listWords, namerOf, plural, tagLabel } from './messages';
+import { listWords, namerOf, tagLabel } from './messages';
 import { teachersFor } from './snapshot';
 import type { CheckOutcome, EntryRec, Issue, Op, Snapshot } from './types';
 import { limitsOf, runOf, weekLessons } from './workload';

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { Eye, Send } from 'lucide-react';
 import { toast } from 'sonner';
+import { plural } from '@shared';
 import type { ExamCorrectionImpactDTO, ExamDTO, ExamResultPartDTO, ExamResultRunDTO, ExamResultsReadinessDTO } from '@shared';
 import { ConfirmDialog } from '@/components/sv/confirm-dialog';
 import { Modal } from '@/components/sv/modal';
@@ -15,7 +16,7 @@ import { FormProblem, messageFor } from '@/lib/errors';
 import { formatDateOnly } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { newKey } from '../attendance/api';
-import { addDays, EX, examApi, plural, sectionResultsQuery, todayIso, useExamMutation, useReleasePreview, type CorrectionBody, type ReleaseScope } from './api';
+import { addDays, EX, examApi, sectionResultsQuery, todayIso, useExamMutation, useReleasePreview, type CorrectionBody, type ReleaseScope } from './api';
 import { TickChips } from './bits';
 import { COPY } from './help-copy';
 

@@ -1,8 +1,9 @@
+import { plural } from '@shared';
 import type { AlternativeDTO, OneDayRoomChoiceDTO, SubstituteChoiceDTO } from '@shared';
 import { OverrideFaculty } from '../models';
 import type { ServiceContext } from '../../../platform/rbac/tenant-context';
 import { neededTags } from '../engine/check';
-import { listWords, namerOf, plural, tagLabel } from '../engine/messages';
+import { listWords, namerOf, tagLabel } from '../engine/messages';
 import type { EntryRec, Snapshot } from '../engine/types';
 import { limitsOf } from '../engine/workload';
 import { checkDay, type DayState } from './day';

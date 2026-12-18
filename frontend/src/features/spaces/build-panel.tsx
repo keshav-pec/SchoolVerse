@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  plural,
   BUILDING_TYPE_LABELS,
   BUILDING_TYPES,
   floorCodeFor,
@@ -140,7 +141,7 @@ function BuildingTab({ tree, locationId, onCreated }: { tree: SpaceTreeDTO; loca
           if (choice === NEW && !name.trim()) throw new FormProblem('Enter the building name.');
           if (choice !== NEW && parsed.length === 0) throw new FormProblem('Type the floors to add, for example “Ground, First, Second”.');
           const r = await create.mutateAsync();
-          toast.success(r.floors.length > 0 ? `${r.buildingName}: ${r.floors.length} floor${r.floors.length === 1 ? '' : 's'} added.` : `${r.buildingName} was added.`);
+          toast.success(r.floors.length > 0 ? `${r.buildingName}: ${plural(r.floors.length, 'floor')} added.` : `${r.buildingName} was added.`);
           setName('');
           setCode('');
           setFloorsText('');
@@ -247,7 +248,7 @@ function GeneratorTab({ tree, presetBuilding, presetFloor, onDone }: { tree: Spa
           if (!body) throw new FormProblem(mode === 'range' ? 'Enter a start and end number, for example 101 to 110.' : 'Type at least one room name.');
           if (blocked) throw new FormProblem('Some codes clash with rooms that are already here. Change the numbers or the prefix first.');
           const r = await generate.mutateAsync(body);
-          toast.success(`${r.created.length} room${r.created.length === 1 ? '' : 's'} created.`);
+          toast.success(`${plural(r.created.length, 'room')} created.`);
           onDone({ kind: 'floor', buildingId, floorId });
         } catch (err) {
           setError(messageFor(err));
@@ -297,7 +298,7 @@ function GeneratorTab({ tree, presetBuilding, presetFloor, onDone }: { tree: Spa
       {floorId && debounced && (preview.isLoading ? <Skeleton className="h-20" /> : preview.isError ? <Alert tone="danger">{messageFor(preview.error)}</Alert> : preview.data ? <PreviewList preview={preview.data} /> : null)}
       <Footnote error={error} />
       <Button type="submit" loading={generate.isPending} loadingText="Creating…" disabled={!floorId || !body || blocked}>
-        <Wand2 /> {preview.data ? `Create ${preview.data.willCreate} Room${preview.data.willCreate === 1 ? '' : 's'}` : 'Create Rooms'}
+        <Wand2 /> {preview.data ? `Create ${plural(preview.data.willCreate, 'Room')}` : 'Create Rooms'}
       </Button>
       {blocked && <p className="text-[13px] text-danger">Fix the red codes first. The button works again when nothing clashes.</p>}
     </form>
@@ -340,7 +341,7 @@ function DuplicateTab({ tree, onDone }: { tree: SpaceTreeDTO; onDone: (s: Select
           if (addNumber === null) throw new FormProblem('Enter the number to add, for example 100.');
           if (blocked) throw new FormProblem('Some codes clash with rooms that are already there. Change the number first.');
           const r = await duplicate.mutateAsync(JSON.parse(body));
-          toast.success(`${r.created.length} room${r.created.length === 1 ? '' : 's'} copied.`);
+          toast.success(`${plural(r.created.length, 'room')} copied.`);
           onDone({ kind: 'floor', buildingId: toBuilding, floorId: toFloor });
         } catch (err) {
           setError(messageFor(err));

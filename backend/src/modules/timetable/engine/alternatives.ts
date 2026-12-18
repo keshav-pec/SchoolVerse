@@ -1,7 +1,8 @@
+import { plural } from '@shared';
 import type { AlternativeDTO, ExplainUnplacedDTO, UnplacedReason } from '@shared';
 import { roomOptions } from './build';
 import { allowedTeachers, checkChange, neededTags } from './check';
-import { listWords, namerOf, plural, tagLabel } from './messages';
+import { listWords, namerOf, tagLabel } from './messages';
 import { evaluate, slotsFor, teachersOf, type Slot, type Target } from './rank';
 import type { CheckOutcome, EntryRec, Issue, Op, Snapshot } from './types';
 

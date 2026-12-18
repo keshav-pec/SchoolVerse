@@ -925,11 +925,5 @@ export const IMPORT_COMMIT_BATCH = 50;
 export const STUDENT_EXPORT_PURPOSES = ['DIRECTORY', 'ACADEMIC', 'GUARDIAN_CONTACTS'] as const;
 export type StudentExportPurpose = (typeof STUDENT_EXPORT_PURPOSES)[number];
 
-export const STUDENT_EXPORT_PURPOSE_LABELS: Record<StudentExportPurpose, string> = {
-  DIRECTORY: 'Directory (name, admission number, class, section, roll, status)',
-  ACADEMIC: 'Academic (adds admission date, programme and subjects)',
-  GUARDIAN_CONTACTS: 'Parent contacts (adds primary parent name and phone)',
-};
-
 /** Links a student export file is open for. */
 export const STUDENT_EXPORT_LINK_SECONDS = 15 * 60;

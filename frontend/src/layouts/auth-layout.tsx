@@ -1,14 +1,6 @@
 import { Outlet } from 'react-router';
-import { motion } from 'motion/react';
-import { MapPin, ShieldCheck, Sparkles } from 'lucide-react';
 import { CampusScene } from '@/components/illustrations/campus-scene';
 import { Logo } from '@/components/sv/logo';
-
-// const CHIPS = [
-//   { Icon: MapPin, text: 'Every campus, one source of truth', cls: 'left-6 top-[18%] bg-white text-ink', delay: 0.3 },
-//   { Icon: ShieldCheck, text: 'Your data stays in your school', cls: 'right-6 top-[38%] bg-sun text-navy', delay: 0.5 },
-//   { Icon: Sparkles, text: 'Set up in minutes, not months', cls: 'left-10 bottom-[30%] bg-lavender text-white', delay: 0.7 },
-// ];
 
 export function AuthLayout() {
   return (
@@ -39,18 +31,6 @@ export function AuthLayout() {
 
         <div className="relative mx-auto w-full max-w-[560px]">
           <CampusScene />
-          {/* {CHIPS.map(({ Icon, text, cls, delay }) => (
-            <motion.div
-              key={text}
-              initial={{ opacity: 0, y: 12, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ delay, type: 'spring', stiffness: 220, damping: 18 }}
-              className={`absolute flex items-center gap-2 rounded-full px-3.5 py-2 text-[13px] font-semibold shadow-pop ${cls}`}
-            >
-              <Icon className="size-4" />
-              {text}
-            </motion.div>
-          ))} */}
         </div>
       </aside>
     </div>

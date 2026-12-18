@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Printer, Send } from 'lucide-react';
+import { plural } from '@shared';
 import type { ExamDTO, ExamHallTicketsDTO } from '@shared';
 import { ConfirmDialog } from '@/components/sv/confirm-dialog';
 import { ErrorState } from '@/components/sv/error-state';
@@ -14,7 +15,7 @@ import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { examApi, plural, useExamMutation, useHallTickets } from './api';
+import { examApi, useExamMutation, useHallTickets } from './api';
 import { HallTicketView } from './hall-ticket-view';
 import { COPY, type PlannerStep } from './help-copy';
 

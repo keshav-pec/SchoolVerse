@@ -1,4 +1,5 @@
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
+import { plural } from '@shared';
 import type { LocationAddressDTO } from '@shared';
 
 /** `+919876543210` → `+91 98765 43210`. Falls back to the raw value. */
@@ -28,9 +29,9 @@ export function formatRelative(value: string, now = Date.now()): string {
   if (min < 1) return 'just now';
   if (min < 60) return `${min} min ago`;
   const hours = Math.round(min / 60);
-  if (hours < 24) return `${hours} hr${hours === 1 ? '' : 's'} ago`;
+  if (hours < 24) return `${plural(hours, 'hr')} ago`;
   const days = Math.round(hours / 24);
-  if (days < 7) return `${days} day${days === 1 ? '' : 's'} ago`;
+  if (days < 7) return `${plural(days, 'day')} ago`;
   return formatDateTime(value);
 }
 
@@ -144,7 +145,7 @@ export function formatAuditValue(field: string, value: unknown): string {
     if (field === 'address.country') return countryName(value);
     return value;
   }
-  if (Array.isArray(value)) return value.length === 0 ? 'empty' : `${value.length} item${value.length === 1 ? '' : 's'}`;
+  if (Array.isArray(value)) return value.length === 0 ? 'empty' : plural(value.length, 'item');
   if (typeof value === 'object') return JSON.stringify(value);
   return String(value);
 }

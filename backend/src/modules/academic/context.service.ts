@@ -1,3 +1,4 @@
+import { plural } from '@shared';
 import type {
   AcademicContextDTO,
   AcademicContextClassesDTO,
@@ -75,12 +76,12 @@ export async function getOverview(ctx: ServiceContext, academicSessionId: string
     })),
     checklist: [
       item('session', 'Session', session.startDate < session.endDate && session.locations.length > 0 ? 'completed' : 'pending', `${session.startDate} to ${session.endDate}`),
-      item('board', 'Board', session.locations.length > 0 ? 'completed' : 'pending', session.locations.length ? `${session.locations.length} location${session.locations.length === 1 ? '' : 's'} with a board` : 'Add a location and its board'),
-      item('classes', 'Classes', classes.length > 0 ? 'completed' : 'pending', classes.length ? `${classes.length} class${classes.length === 1 ? '' : 's'}` : 'Add classes'),
+      item('board', 'Board', session.locations.length > 0 ? 'completed' : 'pending', session.locations.length ? `${plural(session.locations.length, 'location')} with a board` : 'Add a location and its board'),
+      item('classes', 'Classes', classes.length > 0 ? 'completed' : 'pending', classes.length ? plural(classes.length, 'class', 'classes') : 'Add classes'),
       item('sections', 'Sections', classesWith(sections) ? 'completed' : 'pending', classesWith(sections) ? `${sections.length} sections` : `${classes.length ? missing(sections) : 0} class(s) without sections`),
       item('subjects', 'Subjects', classesWith(offerings) ? 'completed' : 'pending', classesWith(offerings) ? `${new Set(offerings.map((o) => o.subjectId)).size} subjects offered` : `${classes.length ? missing(offerings) : 0} class(s) without subjects`),
-      item('rules', 'Rules', groups + programmes + constraints > 0 ? 'completed' : 'optional', `${groups} choice group${groups === 1 ? '' : 's'}, ${programmes} programme${programmes === 1 ? '' : 's'}`),
-      item('terms', 'Terms', terms > 0 ? 'completed' : 'optional', terms ? `${terms} term${terms === 1 ? '' : 's'}` : 'No terms yet'),
+      item('rules', 'Rules', groups + programmes + constraints > 0 ? 'completed' : 'optional', `${groups} choice group${groups === 1 ? '' : 's'}, ${plural(programmes, 'programme')}`),
+      item('terms', 'Terms', terms > 0 ? 'completed' : 'optional', terms ? plural(terms, 'term') : 'No terms yet'),
       item(
         'validation',
         'Validation',

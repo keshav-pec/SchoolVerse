@@ -17,17 +17,9 @@ export type FileScanner = (body: Buffer) => Promise<ScanResult>;
 /** The standard antivirus test string. Every scanner must flag it, and it is harmless, so tests and demos use it. */
 export const EICAR_SIGNATURE = 'X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*';
 
-const defaultScanner: FileScanner = async (body) =>
+/** Callers only see `scanFile`, so ClamAV or a cloud scanner can replace this without touching them. */
+export const scanFile: FileScanner = async (body) =>
   body.includes(EICAR_SIGNATURE) ? { clean: false, reason: 'EICAR' } : { clean: true };
-
-let scanner: FileScanner = defaultScanner;
-
-/** Swap in ClamAV or a cloud scanner later without touching callers. */
-export function setFileScanner(next: FileScanner | null) {
-  scanner = next ?? defaultScanner;
-}
-
-export const scanFile: FileScanner = (body) => scanner(body);
 
 /** A name that is safe in a `Content-Disposition` header and on disk listings. */
 export function safeFileName(name: string, fallback = 'download'): string {

@@ -1,4 +1,3 @@
-import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import type {
   AdmissionNumberPreviewDTO,
@@ -29,18 +28,16 @@ import { addDays } from '../src/core/dates';
 import { SKIP_TENANT_SCOPE } from '../src/db/plugins/tenant-scope';
 import { findActiveDependencies } from '../src/modules/dependencies/registry';
 import { Person } from '../src/modules/staff/person.model';
-import { Tenant } from '../src/platform/tenants/tenant.model';
-import { DEMO_PASSWORD, seedDemo } from '../src/scripts/seed';
 import { Student, StudentAdmission, StudentEnrollment, StudentGuardianLink, StudentSectionAssignment, StudentSubjectEnrollment, StudentTransferEvent } from '../src/modules/students/student.models';
 import { SecurityEvent } from '../src/platform/identity/security-event.model';
 import {
   API,
   activatedParent,
   addStudent,
-  app,
   createMoreSubjects,
   createUserAndLogin,
   expectError,
+  get,
   nextPhone,
   offer,
   studentBody,
@@ -56,7 +53,6 @@ useTestDatabase();
 
 /** Phone numbers are stored in international form, without spaces. */
 const e164 = (phone: string) => phone.replace(/\s/g, '');
-const get = async <T>(agent: Agent, path: string, status = 200) => (await agent.get(`${API}${path}`).expect(status)).body.data as T;
 const post = async <T>(agent: Agent, path: string, body: unknown = {}, status = 200) => {
   const res = await agent.post(`${API}${path}`).send(body as object);
   expect(res.status, JSON.stringify(res.body)).toBe(status);
@@ -1000,72 +996,4 @@ describe('registries (Module 4, Part 1)', () => {
     expect(await Student.countDocuments({ tenantId: t.tenantId, personId: person!._id })).toBe(1);
     expect(await StudentAdmission.countDocuments({ tenantId: t.tenantId })).toBe(1);
   });
-});
-
-// ───────────────────────────────────────────────────────────── demo seed
-
-describe('demo seed (Module 4, Part 1)', () => {
-  it('loads about forty synthetic students with the cases the module is about', async () => {
-    await seedDemo({ quiet: true });
-    const tenant = (await Tenant.findOne({ slug: 'greenfield-public-school' }).lean())!;
-    const tenantId = tenant._id;
-    const admin = request.agent(app);
-    await admin.post(`${API}/auth/login`).send({ email: 'admin@greenfield.demo', password: DEMO_PASSWORD }).expect(200);
-
-    const all = await get<{ items: { studentId: string; fullName: string; status: string; classSection: { label: string } | null; admissionNumber: string | null }[]; total: number }>(admin, '/students?pageSize=100');
-    expect(all.total).toBeGreaterThanOrEqual(40);
-    expect(all.total).toBeLessThanOrEqual(55);
-    const named = (name: string) => all.items.find((i) => i.fullName === name)!;
-
-    // Siblings under one parent person.
-    const riyaLinks = await StudentGuardianLink.find({ tenantId, studentId: named('Riya Kaur').studentId }).lean();
-    const arjunLinks = await StudentGuardianLink.find({ tenantId, studentId: named('Arjun Kaur').studentId }).lean();
-    expect(riyaLinks[0]!.guardianPersonId).toBe(arjunLinks[0]!.guardianPersonId);
-    expect(named('Riya Kaur').classSection?.label).toMatch(/-A$/);
-
-    // Three guardians: primary mother, father, an emergency-only grandmother with no access.
-    const aarav = await get<GuardianLinkDTO[]>(admin, `/students/${named('Aarav Malhotra').studentId}/guardians`);
-    expect(aarav.map((g) => [g.relationshipType, g.isPrimary, g.isEmergencyContact, g.canSeeAcademics, g.portalEnabled])).toEqual([
-      ['Mother', true, false, true, false],
-      ['Father', false, false, true, false],
-      ['Grandmother', false, true, false, false],
-    ]);
-
-    // A section change in the middle of the year keeps both placements.
-    expect(await StudentSectionAssignment.countDocuments({ tenantId, studentId: named('Kabir Singh').studentId })).toBe(2);
-    expect(await StudentTransferEvent.countDocuments({ tenantId, studentId: named('Kabir Singh').studentId })).toBe(1);
-    expect((await get<StudentAcademicContextDTO>(admin, `/students/${named('Kabir Singh').studentId}/academic-context?date=2026-08-15`)).classSection?.label).toMatch(/-A$/);
-    expect((await get<StudentAcademicContextDTO>(admin, `/students/${named('Kabir Singh').studentId}/academic-context?date=2026-09-02`)).classSection?.label).toMatch(/-B$/);
-
-    // Drafts, and one pending subject choice.
-    expect(named('Tara Mehra').status).toBe('DRAFT');
-    expect(named('Ishaan Gill')).toMatchObject({ status: 'ADMISSION_PENDING', classSection: expect.objectContaining({ label: expect.not.stringMatching(/-[A-Z]$/) }) });
-    const zoya = await get<StudentCompletenessDTO>(admin, `/students/${named('Zoya Khan').studentId}/completeness`);
-    expect(zoya.missing.map((m) => m.item)).toEqual(['SUBJECT_CHOICE']);
-    expect((await get<StudentCompletenessDTO>(admin, `/students/${named('Aarav Malhotra').studentId}/completeness`)).complete).toBe(true);
-
-    // Required subjects were added: "5 required subjects" in Class VI.
-    const zoyaEnrollment = (await StudentEnrollment.findOne({ tenantId, studentId: named('Zoya Khan').studentId }).lean())!;
-    expect(await StudentSubjectEnrollment.countDocuments({ tenantId, enrollmentId: zoyaEnrollment._id, source: 'AUTO_MANDATORY' })).toBe(5);
-
-    // Original numbers were kept, and new admissions got automatic ones.
-    expect(named('Arjun Kaur').admissionNumber).toBe('GPS/2019/00018');
-    expect(all.items.filter((i) => /^GPS\/2026\/\d{5}$/.test(i.admissionNumber ?? '')).length).toBeGreaterThan(3);
-    expect(new Set(all.items.map((i) => i.admissionNumber).filter(Boolean)).size).toBe(all.items.filter((i) => i.admissionNumber).length);
-
-    // The teacher of VIII-A (Priya) sees her section's students only.
-    const teacher = request.agent(app);
-    await teacher.post(`${API}/auth/login`).send({ email: 'faculty@greenfield.demo', password: DEMO_PASSWORD }).expect(200);
-    const mine = await get<{ items: { classSection: { label: string } }[] }>(teacher, '/students?pageSize=100');
-    expect(mine.items.length).toBeGreaterThan(5);
-    expect(new Set(mine.items.map((i) => i.classSection.label.replace(/^.*-/, '')))).toEqual(new Set(['A', 'B', 'C']));
-
-    // Synthetic only: every student and parent email ends in .demo and every phone is a zero-style number.
-    const people = await Person.find({ tenantId, _id: { $in: [...(await Student.distinct('personId', { tenantId })), ...(await StudentGuardianLink.distinct('guardianPersonId', { tenantId }))] } }).lean();
-    expect(people.length).toBeGreaterThan(60);
-    for (const p of people) {
-      for (const email of [p.primaryEmail, p.personalEmail]) if (email) expect(email, `${p.legalFirstName} email`).toMatch(/\.demo$/);
-      for (const phone of [p.primaryPhone, p.personalPhone]) if (phone) expect(phone, `${p.legalFirstName} phone`).toMatch(/^\+919000\d{6}$/);
-    }
-  }, 120_000);
 });

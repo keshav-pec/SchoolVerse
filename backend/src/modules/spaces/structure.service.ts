@@ -1,4 +1,5 @@
 import {
+  plural,
   floorFromName,
   type BuildingDTO,
   type BulkFloorsData,
@@ -149,8 +150,8 @@ export async function deleteBuilding(ctx: ServiceContext, id: string): Promise<v
     const rooms = await PhysicalSpace.countDocuments({ tenantId: ctx.tenantId, buildingId: id }).session(db);
     const items: SpaceDependencyDTO[] = [];
     if (doc.status !== 'DRAFT') items.push({ kind: 'ROOMS', label: 'Only a draft building can be deleted. Archive this one instead.' });
-    if (floors > 0) items.push({ kind: 'ROOMS', label: `It has ${floors} floor${floors === 1 ? '' : 's'}.`, count: floors });
-    if (rooms > 0) items.push({ kind: 'ROOMS', label: `It has ${rooms} room${rooms === 1 ? '' : 's'}, some of them in the past.`, count: rooms });
+    if (floors > 0) items.push({ kind: 'ROOMS', label: `It has ${plural(floors, 'floor')}.`, count: floors });
+    if (rooms > 0) items.push({ kind: 'ROOMS', label: `It has ${plural(rooms, 'room')}, some of them in the past.`, count: rooms });
     if (items.length > 0) throw structureBlocked('This building', items);
     await Building.deleteOne({ _id: id, tenantId: ctx.tenantId }, { session: db });
     await recordSpaceAudit(ctx, db, { entityType: 'building', entityId: id, action: 'building.deleted', locationId: doc.locationId, metadata: { buildingCode: doc.buildingCode } });
@@ -265,7 +266,7 @@ export async function deleteFloor(ctx: ServiceContext, id: string): Promise<void
     const rooms = await PhysicalSpace.countDocuments({ tenantId: ctx.tenantId, floorId: id }).session(db);
     const items: SpaceDependencyDTO[] = [];
     if (doc.status !== 'DRAFT') items.push({ kind: 'ROOMS', label: 'Only a draft floor can be deleted. Archive this one instead.' });
-    if (rooms > 0) items.push({ kind: 'ROOMS', label: `It has ${rooms} room${rooms === 1 ? '' : 's'}, some of them in the past.`, count: rooms });
+    if (rooms > 0) items.push({ kind: 'ROOMS', label: `It has ${plural(rooms, 'room')}, some of them in the past.`, count: rooms });
     if (items.length > 0) throw structureBlocked('This floor', items);
     await Floor.deleteOne({ _id: id, tenantId: ctx.tenantId }, { session: db });
     await recordSpaceAudit(ctx, db, { entityType: 'floor', entityId: id, action: 'floor.deleted', locationId: doc.locationId, metadata: { floorCode: doc.floorCode } });

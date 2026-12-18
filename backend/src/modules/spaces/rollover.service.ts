@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { plural } from '@shared';
 import type { RolloverCommitDTO, RolloverData, RolloverReviewReason, RolloverRowDTO, RolloverSummaryDTO } from '@shared';
 import { AppError } from '../../core/errors';
 import { withTransaction } from '../../db/transaction';
@@ -28,8 +29,6 @@ async function loadSession(ctx: ServiceContext, id: string): Promise<AcademicSes
   if (!doc) throw AppError.notFound('Academic session not found.');
   return doc;
 }
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export async function previewRollover(ctx: ServiceContext, data: RolloverData): Promise<RolloverSummaryDTO> {
   const today = await todayFor(ctx);

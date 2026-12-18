@@ -1,4 +1,4 @@
-import { REPORT_TITLES, VERSION_PHASE_LABELS, WEEKDAYS, WEEKDAY_LABELS, type ReportColumnDTO, type ReportQuery, type ReportType, type TimetableReportDTO } from '@shared';
+import { plural, REPORT_TITLES, VERSION_PHASE_LABELS, WEEKDAYS, WEEKDAY_LABELS, type ReportColumnDTO, type ReportQuery, type ReportType, type TimetableReportDTO } from '@shared';
 import { AppError } from '../../../core/errors';
 import { withTransaction } from '../../../db/transaction';
 import { User } from '../../../platform/users/user.model';
@@ -8,7 +8,7 @@ import { recordTimetableAudit } from '../audit';
 import { allowedTeachers } from '../engine/check';
 import { coverageRows } from '../engine/coverage';
 import { addDays, niceDate } from '../engine/effective';
-import { namerOf, plural, tagLabel } from '../engine/messages';
+import { namerOf, tagLabel } from '../engine/messages';
 import { loadSnapshot } from '../engine/snapshot';
 import type { Snapshot } from '../engine/types';
 import { teacherWorkload } from '../engine/workload';

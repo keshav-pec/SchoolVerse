@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { plural } from '@shared';
 import type { GenerationRunDTO, SmartDraftData, UnresolvedDTO, UnplacedReason } from '@shared';
 import { AppError } from '../../../core/errors';
 import { withTransaction } from '../../../db/transaction';
@@ -229,7 +230,7 @@ export async function runSmartDraft(ctx: ServiceContext, versionId: string, data
 
 async function recordRun(ctx: ServiceContext, plan: Awaited<ReturnType<typeof writablePlan>>, versionId: string, data: SmartDraftData, startedAt: Date, planned: Planned, created: number, pruned: number, warnings: number, rev: number, changeSetId: string | null, snap: Snapshot): Promise<GenerationRunDTO> {
   const unresolved = [...planned.unresolved];
-  if (pruned > 0) unresolved.push({ key: 'saved-late', label: 'Some lessons', remaining: pruned, reason: 'NO_SLOT', message: `${pruned} lesson${pruned === 1 ? '' : 's'} no longer fitted when saving, because something changed. Run Smart Draft again.` });
+  if (pruned > 0) unresolved.push({ key: 'saved-late', label: 'Some lessons', remaining: pruned, reason: 'NO_SLOT', message: `${plural(pruned, 'lesson')} no longer fitted when saving, because something changed. Run Smart Draft again.` });
   const left = unresolved.reduce((n, u) => n + u.remaining, 0);
   const placed = Math.max(0, planned.needed - left);
   const summary = `${fmt(placed)} of ${fmt(planned.needed)} placed · ${fmt(left)} left · 0 clashes · ${fmt(warnings)} warning${warnings === 1 ? '' : 's'}`;

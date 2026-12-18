@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ClipboardCheck, LockOpen, UserRoundCog } from 'lucide-react';
-import { EXAM_SHEET_STATE_LABELS, type ExamDTO, type ExamSheetSummaryDTO } from '@shared';
+import { plural, EXAM_SHEET_STATE_LABELS, type ExamDTO, type ExamSheetSummaryDTO } from '@shared';
 import { ConfirmDialog } from '@/components/sv/confirm-dialog';
 import { ErrorState } from '@/components/sv/error-state';
 import { HelpHeading } from '@/components/sv/help';
@@ -13,7 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/lib/auth';
 import { FormProblem } from '@/lib/errors';
 import { formatDateOnly } from '@/lib/format';
-import { examApi, plural, useExamMutation, useExamSheets, usePlanningOptions } from './api';
+import { examApi, useExamMutation, useExamSheets, usePlanningOptions } from './api';
 import { DeadEnd } from './bits';
 import { COPY, SHEET_STATE_TONES, type PlannerStep } from './help-copy';
 

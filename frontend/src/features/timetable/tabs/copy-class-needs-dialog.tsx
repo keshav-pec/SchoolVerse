@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Copy, X } from 'lucide-react';
+import { plural } from '@shared';
 import type { RequirementCopyClassResultDTO, RequirementListDTO, TimetablePlanDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -11,8 +12,6 @@ import { messageFor } from '@/lib/errors';
 import { useClassOfferings } from '../../academic/api';
 import { useStudentContext } from '../../students/context';
 import { useRequirements, useTimetableMutation } from '../api';
-
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /**
  * Copies the Subject Needs of another class into this one. Pick the class, take out any subject you don't want, then save.

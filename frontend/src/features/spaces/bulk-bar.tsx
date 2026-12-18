@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { SPACE_FEATURES, SPACE_STATUS_LABELS, SPACE_SUITABILITY_TAGS, SPACE_TARGET_STATUSES, type BulkEditResultDTO } from '@shared';
+import { plural, SPACE_FEATURES, SPACE_STATUS_LABELS, SPACE_SUITABILITY_TAGS, SPACE_TARGET_STATUSES, type BulkEditResultDTO } from '@shared';
 import { Armchair, CircleCheck, Replace, Sparkles, Tags, ToggleRight, X } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -93,7 +93,7 @@ function BulkDialog({ kind, ids, onClose, onDone }: { kind: Kind; ids: string[];
           else onClose();
         }
       }}
-      title={`${TITLES[kind]} for ${ids.length} room${ids.length === 1 ? '' : 's'}`}
+      title={`${TITLES[kind]} for ${plural(ids.length, 'room')}`}
       footer={
         result ? (
           <Button onClick={onDone}>Done</Button>
@@ -103,7 +103,7 @@ function BulkDialog({ kind, ids, onClose, onDone }: { kind: Kind; ids: string[];
               Cancel
             </Button>
             <Button onClick={() => void submit()} loading={apply.isPending} loadingText="Saving…" disabled={!changes || preview.isLoading || (preview.data?.done.length ?? 1) === 0}>
-              {preview.data ? `Change ${preview.data.done.length} Room${preview.data.done.length === 1 ? '' : 's'}` : 'Apply Change'}
+              {preview.data ? `Change ${plural(preview.data.done.length, 'Room')}` : 'Apply Change'}
             </Button>
           </>
         )

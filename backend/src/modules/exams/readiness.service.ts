@@ -1,4 +1,4 @@
-import { EXAM_TYPES_WITHOUT_ROOMS, type ExamReadinessDTO, type ExamReadinessItemDTO } from '@shared';
+import { plural, EXAM_TYPES_WITHOUT_ROOMS, type ExamReadinessDTO, type ExamReadinessItemDTO } from '@shared';
 import type { ServiceContext } from '../../platform/rbac/tenant-context';
 import { User } from '../../platform/users/user.model';
 import { employeeService } from '../staff/employee-contract';
@@ -14,7 +14,6 @@ import { rulesFacts } from './rules.service';
 
 const item = (key: string, ok: boolean, severity: 'BLOCKER' | 'WARNING', message: string, fix: { label: string; to: string } | null): ExamReadinessItemDTO => ({ key, ok, severity, message, fix: ok ? null : fix });
 const done = (items: ExamReadinessItemDTO[]): ExamReadinessDTO => ({ ready: items.every((i) => i.ok || i.severity === 'WARNING'), items });
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** Before any exam: rules in use, a layout, and a second person who can approve. */
 export async function campusReadiness(ctx: ServiceContext, locationId: string, academicSessionId: string): Promise<ExamReadinessDTO> {

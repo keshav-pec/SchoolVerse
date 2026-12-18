@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Gift, Pencil, Plus } from 'lucide-react';
-import { CONCESSION_TYPES, CONCESSION_VALUE_TYPES, STACK_MODES, type ConcessionAwardDTO, type ConcessionPolicyDTO, type ConcessionSuggestionDTO, type ConcessionType, type ConcessionValueType, type StackMode } from '@shared';
+import { plural, CONCESSION_TYPES, CONCESSION_VALUE_TYPES, STACK_MODES, type ConcessionAwardDTO, type ConcessionPolicyDTO, type ConcessionSuggestionDTO, type ConcessionType, type ConcessionValueType, type StackMode } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -51,7 +51,7 @@ export function ConcessionsTab() {
     setMessage(null);
     try {
       const r = await awardMany.mutateAsync(open.map((s) => ({ studentId: s.studentId, policyId: s.policyId })));
-      setMessage(`${r.done.length} concession${r.done.length === 1 ? '' : 's'} awarded${r.skipped.length ? `. ${r.skipped.length} skipped: ${r.skipped[0]!.message}` : '.'}`);
+      setMessage(`${plural(r.done.length, 'concession')} awarded${r.skipped.length ? `. ${r.skipped.length} skipped: ${r.skipped[0]!.message}` : '.'}`);
     } catch (e) {
       setMessage(messageFor(e));
     }

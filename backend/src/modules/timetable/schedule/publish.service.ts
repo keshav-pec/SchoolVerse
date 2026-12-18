@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { RULE_LABELS, WEEKDAYS, type CloneVersionData, type CompareChangeDTO, type CompareDTO, type PublishData, type PublishResultDTO, type RuleCode, type TimetableVersionDTO, type ValidationClashDTO, type ValidationSectionDTO, type ValidationWarningDTO, type ValidationWarningGroupDTO, type VersionValidationDTO } from '@shared';
+import { plural, RULE_LABELS, WEEKDAYS, type CloneVersionData, type CompareChangeDTO, type CompareDTO, type PublishData, type PublishResultDTO, type RuleCode, type TimetableVersionDTO, type ValidationClashDTO, type ValidationSectionDTO, type ValidationWarningDTO, type ValidationWarningGroupDTO, type VersionValidationDTO } from '@shared';
 import { AppError } from '../../../core/errors';
 import { withTransaction } from '../../../db/transaction';
 import type { ServiceContext } from '../../../platform/rbac/tenant-context';
@@ -9,7 +9,7 @@ import { coverageRows } from '../engine/coverage';
 import { issuesFor } from '../engine/check';
 import { addDays, niceDate } from '../engine/effective';
 import { loadLite } from '../engine/lite';
-import { namerOf, plural } from '../engine/messages';
+import { namerOf } from '../engine/messages';
 import { loadSnapshot } from '../engine/snapshot';
 import type { EntryRec, Snapshot } from '../engine/types';
 import { lockYear, setupsOf, writablePlan } from '../guards';

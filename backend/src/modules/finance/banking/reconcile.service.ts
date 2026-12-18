@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ClientSession } from 'mongoose';
+import { plural } from '@shared';
 import type { AutoMatchResultDTO, MatchCandidateDTO, MatchDTO, ReconExceptionsDTO, ReconSummaryDTO } from '@shared';
 import { AppError } from '../../../core/errors';
 import { daysBetween } from '../../../core/dates';
@@ -49,8 +50,8 @@ function score(line: BankStatementLineDoc, item: BankItem): Scored | null {
   const nameHit = Boolean(item.payer && item.payer.split(/\s+/).some((w) => w.length >= 3 && desc.includes(w.toUpperCase().replace(/[^A-Z0-9]/g, ''))));
   if (refHit && sameAmount) return { item, confidence: 'HIGH', reasons: ['Same reference', 'Same amount'], mismatch: false };
   if (refHit && !sameAmount) return { item, confidence: 'LOW', reasons: ['Same reference', `The bank shows ${formatMoney(amountOf(line))} but ${formatMoney(item.amountPaise)} was recorded`], mismatch: true };
-  if (sameAmount && days <= 4 && nameHit) return { item, confidence: 'MEDIUM', reasons: ['Same amount', 'The payer\'s name is in the bank description', `${days} day${days === 1 ? '' : 's'} apart`], mismatch: false };
-  if (sameAmount && days <= 7) return { item, confidence: 'LOW', reasons: ['Same amount', `${days} day${days === 1 ? '' : 's'} apart`], mismatch: false };
+  if (sameAmount && days <= 4 && nameHit) return { item, confidence: 'MEDIUM', reasons: ['Same amount', 'The payer\'s name is in the bank description', `${plural(days, 'day')} apart`], mismatch: false };
+  if (sameAmount && days <= 7) return { item, confidence: 'LOW', reasons: ['Same amount', `${plural(days, 'day')} apart`], mismatch: false };
   return null;
 }
 

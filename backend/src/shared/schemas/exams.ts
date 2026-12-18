@@ -97,7 +97,6 @@ export const examRulesContentSchema = z
     checkedOn: requiredDateSchema.nullable(),
   })
   .strict();
-export type ExamRulesContentData = z.output<typeof examRulesContentSchema>;
 
 export const createExamRulesSchema = z
   .object({

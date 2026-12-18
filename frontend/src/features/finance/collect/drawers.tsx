@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { BellRing } from 'lucide-react';
+import { plural } from '@shared';
 import type { ClaimDTO, ReminderPreviewDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -99,7 +100,7 @@ export function RemindersDrawer({ open, onClose, highlightStudentId }: { open: b
   const [preview, setPreview] = useState<ReminderPreviewDTO | null>(null);
   const body = { minDaysOverdue: Number(days) || 0, ...(ctx.locationId ? { locationId: ctx.locationId } : {}) };
   const look = useFinanceMutation(() => collectApi.previewReminders(body), { quiet: true });
-  const send = useFinanceMutation(() => collectApi.sendReminders(body), { success: (r) => `Sent ${r.sent} reminder${r.sent === 1 ? '' : 's'}.${r.skipped ? ` ${r.skipped} had no email.` : ''}` });
+  const send = useFinanceMutation(() => collectApi.sendReminders(body), { success: (r) => `Sent ${plural(r.sent, 'reminder')}.${r.skipped ? ` ${r.skipped} had no email.` : ''}` });
   return (
     <Drawer open={open} onOpenChange={(o) => !o && onClose()}>
       <DrawerContent title="Send reminders" description="A polite email to families whose bills are late.">

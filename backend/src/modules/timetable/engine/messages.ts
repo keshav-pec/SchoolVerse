@@ -7,7 +7,6 @@ import type { EntryRec, Snapshot } from './types';
  * review say the same thing. Names are looked up each time; nothing is stored.
  */
 
-export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const listWords = (items: string[]) => (items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 export const tagLabel = (code: string) => SPACE_SUITABILITY_TAGS.find((t) => t.code === code)?.label ?? code;
 

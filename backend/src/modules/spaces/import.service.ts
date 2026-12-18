@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  plural,
   SPACE_FEATURES,
   SPACE_IMPORT_FIELDS,
   SPACE_IMPORT_FIELD_LABELS,
@@ -374,5 +375,5 @@ export async function commitSpaceImport(ctx: ServiceContext, id: string): Promis
     await recordSpaceAudit(ctx, db, { entityType: 'space_import', entityId: id, action: 'space_import.committed', locationId: doc.locationId, metadata: { imported, skipped, alreadyImported: already } });
   });
   const result = await toImportDTO(ctx, await loadImport(ctx, id));
-  return { imported, skipped, alreadyImported: already, message: imported === 0 && already > 0 ? 'Everything in this file was already imported.' : `${imported} room${imported === 1 ? '' : 's'} imported${skipped > 0 ? `, ${skipped} left out because they need attention` : ''}.`, import: result };
+  return { imported, skipped, alreadyImported: already, message: imported === 0 && already > 0 ? 'Everything in this file was already imported.' : `${plural(imported, 'room')} imported${skipped > 0 ? `, ${skipped} left out because they need attention` : ''}.`, import: result };
 }

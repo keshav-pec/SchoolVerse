@@ -3,7 +3,7 @@ import { useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Clock, DoorOpen, NotebookPen, Save, Send, UserCheck, UserX } from 'lucide-react';
-import { EXAM_INCIDENT_KINDS, EXAM_INCIDENT_LABELS, EXAM_PRESENCE_LABELS, EXAM_PRESENCE_STATUSES, type ExamIncidentKind, type ExamPresenceStatus, type ExamRegisterDTO, type ExamSittingRegistersDTO } from '@shared';
+import { plural, EXAM_INCIDENT_KINDS, EXAM_INCIDENT_LABELS, EXAM_PRESENCE_LABELS, EXAM_PRESENCE_STATUSES, type ExamIncidentKind, type ExamPresenceStatus, type ExamRegisterDTO, type ExamSittingRegistersDTO } from '@shared';
 import { ConfirmDialog } from '@/components/sv/confirm-dialog';
 import { ErrorState } from '@/components/sv/error-state';
 import { TabIntro } from '@/components/sv/help';
@@ -20,7 +20,7 @@ import { FormProblem, messageFor } from '@/lib/errors';
 import { formatDateOnly, formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { newKey } from '../attendance/api';
-import { EX, examApi, plural, useExamRegisters } from './api';
+import { EX, examApi, useExamRegisters } from './api';
 import { COPY } from './help-copy';
 
 /**

@@ -1,3 +1,4 @@
+import { plural } from '@shared';
 import type { ChoiceRuleType, ConstraintType, OfferingStatus, RuleVersionStatus, SessionStatus, SubjectOfferingType, ValidationIssueDTO, ValidationLevel } from '@shared';
 
 /**
@@ -136,7 +137,7 @@ export function validateAcademicSession(input: ValidationInput): ValidationIssue
       add(
         'ERROR',
         'GROUP_MIN_EXCEEDS_ELIGIBLE',
-        `${where} needs at least ${group.min} subject${group.min === 1 ? '' : 's'} but only ${eligible} active subject${eligible === 1 ? ' is' : 's are'} available.`,
+        `${where} needs at least ${plural(group.min, 'subject')} but only ${eligible} active subject${eligible === 1 ? ' is' : 's are'} available.`,
         'subject_choice_group',
         group.id,
       );

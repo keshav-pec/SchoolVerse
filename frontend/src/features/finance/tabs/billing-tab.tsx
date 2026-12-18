@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { CircleCheck, FileCheck2, RefreshCw, SearchCheck } from 'lucide-react';
+import { plural } from '@shared';
 import type { BillingCommitDTO, BillingReason, BillingRowDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -179,7 +180,7 @@ export function BillingTab() {
             }
           />
           {result && (
-            <Alert tone={result.failed ? 'warning' : 'success'} className="mt-3" title={`Issued ${result.issued} bill${result.issued === 1 ? '' : 's'} for ${formatMoney(result.totalPaise)}`}>
+            <Alert tone={result.failed ? 'warning' : 'success'} className="mt-3" title={`Issued ${plural(result.issued, 'bill')} for ${formatMoney(result.totalPaise)}`}>
               <span className="flex items-start gap-1.5">
                 <CircleCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
                 {result.alreadyIssued > 0 ? `${result.alreadyIssued} were already issued before. ` : ''}

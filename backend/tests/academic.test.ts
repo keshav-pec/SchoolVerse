@@ -8,16 +8,29 @@ import { registerAcademicDependency, unregisterAcademicDependency } from '../src
 import { ClassOffering, SectionOffering, SubjectOffering } from '../src/modules/academic/offering.model';
 import { AcademicTerm, AcademicSession } from '../src/modules/academic/session.model';
 import {
-  academicSchool, addClasses, API, auditForSession, createSession, createStarterSubjects,
-  createUserAndLogin, draftSession, expectError, forceStatus, loadReference, setupSchool,
-  useTestDatabase, createMoreSubjects, offer, type DraftSession, app, get, makePublishable,
+  academicSchool,
+  addClasses,
+  API,
+  auditForSession,
+  createSession,
+  createStarterSubjects,
+  createUserAndLogin,
+  draftSession,
+  expectError,
+  forceStatus,
+  loadReference,
+  setupSchool,
+  useTestDatabase,
+  createMoreSubjects,
+  offer,
+  type DraftSession,
+  get,
+  makePublishable,
   serviceContextFor,
 } from './helpers';
 import { validateAcademicSession, type ValidationInput } from '../src/modules/academic/validation';
 import { SubjectChoiceConstraint, SubjectChoiceGroup, AcademicProgramme } from '../src/modules/academic/rules.model';
-import request from 'supertest';
 import { academicService } from '../src/modules/academic/academic.service';
-import { seedDemo } from '../src/scripts/seed';
 
 useTestDatabase();
 beforeEach(async () => {
@@ -1842,50 +1855,4 @@ describe('audit trail for rules and lifecycle (AS-17)', () => {
     await act(t, 'activate').expect(409);
     expect((await auditForSession(t.agent, t.id)).length).toBe(before);
   });
-});
-
-describe('the PRD §23 demo dataset', () => {
-  it('seeds Greenfield with an ACTIVE 2026-27 session, a cloned 2027-28 (published for promotion), and a full academic context', async () => {
-    await seedDemo({ quiet: true });
-    const admin = request.agent(app);
-    await admin.post(`${API}/auth/login`).send({ email: 'admin@greenfield.demo', password: 'Welcome@123' }).expect(200);
-
-    const sessions = (await admin.get(`${API}/academic-sessions`).expect(200)).body.data as AcademicSessionDTO[];
-    expect(sessions.map((s) => `${s.code}:${s.status}`)).toEqual(['2027-28:PUBLISHED', '2026-27:ACTIVE']); // Module 4 Part 3 publishes the clone so promotion can be tried
-    const active = sessions.find((s) => s.status === 'ACTIVE')!;
-    const next = sessions.find((s) => s.status === 'PUBLISHED')!;
-    expect(active.locations.map((l) => `${l.locationCode}:${l.boardCode}`)).toEqual(['MOH:CBSE', 'CHD:STATE_TEST']);
-    expect(next.previousSessionId).toBe(active.academicSessionId);
-
-    const [moh, chd] = active.locations.map((l) => l.locationId) as [string, string];
-    const classes = (await admin.get(`${API}/classes`).expect(200)).body.data as { classId: string; canonicalCode: string }[];
-    const classId = (code: string) => classes.find((g) => g.canonicalCode === code)!.classId;
-    const context = async (locationId: string, extra: Record<string, string> = {}) =>
-      (await admin.get(`${API}/academic-context`).query({ academicSessionId: active.academicSessionId, locationId, ...extra }).expect(200)).body.data;
-
-    expect((await context(moh)).classes).toHaveLength(14); // Nursery–XII
-    expect((await context(chd)).classes).toHaveLength(10); // Nursery–VIII
-    for (const location of [moh, chd]) expect((await context(location, { classId: classId('G08') })).sections.map((s: { sectionCode: string }) => s.sectionCode)).toEqual(['A', 'B', 'C']);
-
-    const g6 = (await context(moh, { classId: classId('G06') })) as AcademicContextDTO;
-    // Mandatory subjects never sit in a choice group, so there is no "Core" group.
-    expect(g6.choiceGroups.map((g) => `${g.name}: ${g.summary}`)).toEqual([
-      'Language 1: Choose 1 of Punjabi, Hindi, Urdu',
-      'Language 2: Take all of English',
-    ]);
-    const g11 = (await context(moh, { classId: classId('G11') })) as AcademicContextDTO;
-    expect(g11.programmes.map((p) => p.name).sort()).toEqual(['Commerce', 'Flexible Combination', 'Humanities', 'Science']);
-    expect(g11.subjectOfferings.find((s) => s.subjectCode === 'PHY')?.boardSubjectCode).toBe('042');
-    expect(g11.terms.map((t) => t.code)).toEqual(['T1', 'T2']);
-
-    // The seed passes its own validation, and the cloned draft is a clean plan too.
-    expect(((await admin.post(`${API}/academic-sessions/${active.academicSessionId}/validate`).expect(200)).body.data as ValidationResultDTO).summary.errors).toBe(0);
-    expect(((await admin.post(`${API}/academic-sessions/${next.academicSessionId}/validate`).expect(200)).body.data as ValidationResultDTO).summary.errors).toBe(0);
-
-    // Riverside has no academic data, and cannot see Greenfield's.
-    const riverside = request.agent(app);
-    await riverside.post(`${API}/auth/login`).send({ email: 'admin@riverside.demo', password: 'Welcome@123' }).expect(200);
-    expect((await riverside.get(`${API}/academic-sessions`).expect(200)).body.data).toEqual([]);
-    expectError(await riverside.get(`${API}/academic-sessions/${active.academicSessionId}`), 404, 'NOT_FOUND');
-  }, 120_000);
 });

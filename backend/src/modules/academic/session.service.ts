@@ -1,5 +1,6 @@
 import type { ClientSession } from 'mongoose';
 import {
+  plural,
   SESSION_EDITABLE_FIELDS,
   SESSION_STATUSES_FOR_LIMITED_VIEW,
   type AcademicSessionDTO,
@@ -308,8 +309,8 @@ async function assertLocationChangesAllowed(ctx: ServiceContext, before: Academi
       throw new AppError('ACADEMIC_HAS_DEPENDENCIES', 'This location cannot be removed because classes or terms are already set up for it. Remove them first.', {
         locationId: location.locationId,
         dependencies: [
-          ...(classes ? [{ key: 'academic.class_offerings', label: 'Classes', count: classes, message: `${classes} class${classes === 1 ? '' : 's'} set up for this location.` }] : []),
-          ...(terms ? [{ key: 'academic.terms', label: 'Terms', count: terms, message: `${terms} term${terms === 1 ? '' : 's'} set up for this location.` }] : []),
+          ...(classes ? [{ key: 'academic.class_offerings', label: 'Classes', count: classes, message: `${plural(classes, 'class', 'classes')} set up for this location.` }] : []),
+          ...(terms ? [{ key: 'academic.terms', label: 'Terms', count: terms, message: `${plural(terms, 'term')} set up for this location.` }] : []),
         ],
       });
     }

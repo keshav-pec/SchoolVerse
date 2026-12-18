@@ -1,4 +1,4 @@
-import { attendanceBundlePermissions, type AttendanceBundle } from '@shared';
+import { plural, attendanceBundlePermissions, type AttendanceBundle } from '@shared';
 import { registerPermissionProvider } from '../../platform/rbac/permission-providers';
 import { registerAcademicDependency } from '../academic/dependencies';
 import { AttendanceGrant, AttendanceRegister } from './models';
@@ -25,7 +25,7 @@ export function registerAttendanceDependencies() {
     key: 'attendance.registers',
     label: 'Attendance registers',
     entityTypes: ['academic_session', 'session_location', 'class_offering', 'section_offering', 'subject_offering'],
-    message: (n) => `Attendance was taken ${n} time${n === 1 ? '' : 's'} here. Attendance history is kept, so this cannot be removed.`,
+    message: (n) => `Attendance was taken ${plural(n, 'time')} here. Attendance history is kept, so this cannot be removed.`,
     async count({ tenantId, academicSessionId, entityType, entityId, session }) {
       const base = { tenantId, academicSessionId };
       const where: Record<string, unknown> =

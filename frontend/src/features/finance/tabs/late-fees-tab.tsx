@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { Pencil, Plus, Power, SearchCheck, Timer } from 'lucide-react';
+import { plural } from '@shared';
 import type { LateFeeKind, LateFeePeriod, LateFeePolicyDTO, LateFeePreviewDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -27,7 +28,7 @@ import { LATE_FEES_INTRO, LATE_FEE_PERIOD_LABELS } from '../help-copy';
 type Rule = Pick<LateFeePolicyDTO, 'kind' | 'period' | 'value' | 'graceDays' | 'capPaise'>;
 
 const pct = (bps: number) => `${Number((bps / 100).toFixed(2))}%`;
-const days = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
+const days = (n: number) => plural(n, 'day');
 
 /** "₹100 once, starting 5 days after the due date, at most ₹500." The whole rule in one sentence. */
 export function ruleSentence(r: Rule): string {

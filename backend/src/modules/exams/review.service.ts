@@ -1,4 +1,4 @@
-import { EXAM_MARKS_STATUSES, type ApproveExamSheetData, type ApproveSelectedSheetsData, type ExamApproveSelectedDTO, type ExamMarkSheetDTO, type ExamReviewFlagDTO, type ExamReviewItemDTO, type ExamReviewQuery, type ReturnExamSheetData } from '@shared';
+import { plural, EXAM_MARKS_STATUSES, type ApproveExamSheetData, type ApproveSelectedSheetsData, type ExamApproveSelectedDTO, type ExamMarkSheetDTO, type ExamReviewFlagDTO, type ExamReviewItemDTO, type ExamReviewQuery, type ReturnExamSheetData } from '@shared';
 import { AppError } from '../../core/errors';
 import { withTransaction } from '../../db/transaction';
 import type { ServiceContext } from '../../platform/rbac/tenant-context';
@@ -13,8 +13,6 @@ import { Exam, ExamMarkSheet, type ExamDoc, type ExamMarkSheetDoc } from './mode
  * are information only). A reviewer sends back the whole sheet or chosen cells with a reason, or approves it. Nobody approves a sheet
  * they entered marks on. An approved sheet is frozen; a change after that is a correction (Part 5).
  */
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** The average percentage over the parts counted in the total, for students with marks in every one of them. */
 function averageOf(shape: SheetShape): Frac | null {

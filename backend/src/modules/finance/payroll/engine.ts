@@ -1,3 +1,4 @@
+import { plural } from '@shared';
 import type { ComponentCalc, ComponentType, PayDayBasis, PayMode, PayrollRounding, RunExceptionDTO, RunType } from '@shared';
 import { addDays, daysBetween } from '../../../core/dates';
 import { formatMoney, percentOf, roundHalfUp } from '../core/money';
@@ -88,7 +89,7 @@ export function calculate(i: EngineInput): EngineOutput {
   const employedDays = empEnd < empStart ? 0 : daysBetween(empStart, empEnd) + 1;
   const notEmployed = Math.max(0, i.daysInMonth - employedDays);
   if (notEmployed > 0 && !extraRun) {
-    exceptions.push(ex('JOINED_OR_EXITED_THIS_MONTH', 'REVIEW', `${i.employee.joiningDate > i.monthStart ? 'Joined' : 'Leaves'} part-way through the month, so ${notEmployed} day${notEmployed === 1 ? '' : 's'} are not paid.`, 'Check the paid days, then carry on.'));
+    exceptions.push(ex('JOINED_OR_EXITED_THIS_MONTH', 'REVIEW', `${i.employee.joiningDate > i.monthStart ? 'Joined' : 'Leaves'} part-way through the month, so ${plural(notEmployed, 'day')} are not paid.`, 'Check the paid days, then carry on.'));
   }
   let paidNum = 0;
   let paidDen = 0;

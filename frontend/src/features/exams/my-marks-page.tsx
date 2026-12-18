@@ -1,6 +1,6 @@
 import { Link, useSearchParams } from 'react-router';
 import { ArrowRight, ClipboardList, NotebookPen } from 'lucide-react';
-import { EXAM_SHEET_STATE_LABELS, type ExamDutySummaryDTO, type ExamSheetSummaryDTO } from '@shared';
+import { plural, EXAM_SHEET_STATE_LABELS, type ExamDutySummaryDTO, type ExamSheetSummaryDTO } from '@shared';
 import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
 import { TabIntro } from '@/components/sv/help';
@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { plural, shortDay, useMarksInbox } from './api';
+import { shortDay, useMarksInbox } from './api';
 import { COPY, SHEET_STATE_TONES } from './help-copy';
 
 /**

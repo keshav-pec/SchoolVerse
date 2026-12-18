@@ -1,4 +1,5 @@
 import {
+  plural,
   DEFAULT_MAX_PER_DAY,
   SUITABILITY_TAG_CODES,
   type ApplyGradeData,
@@ -66,7 +67,7 @@ function merge(base: RequirementValuesDTO, item: Partial<RequirementValuesDTO>, 
 // ───────────────────────────────────────────────────────────── reading
 
 function totalOf(needed: number, available: number | null): WeekTotalDTO {
-  if (available === null) return { needed, available: null, ok: true, message: `Total ${needed} period${needed === 1 ? '' : 's'}. Set up Daily Periods to see if they fit the week.` };
+  if (available === null) return { needed, available: null, ok: true, message: `Total ${plural(needed, 'period')}. Set up Daily Periods to see if they fit the week.` };
   return needed <= available ? { needed, available, ok: true, message: `Total ${needed} of ${available} periods` } : { needed, available, ok: false, message: `Needs ${needed} periods, the week has ${available}` };
 }
 
@@ -238,7 +239,7 @@ export async function copyClass(ctx: ServiceContext, data: CopyClassData): Promi
   const asked = wanted ? wanted.size : sourceOfferings.length;
   if (resolved.length === 0) return { copied: 0, skipped: asked, message: 'Nothing to copy. These subjects are already set here, or are not in this class.' };
   const { saved } = await saveResolved(ctx, plan, facts, resolved, 'schedule_requirement.copied_from_class');
-  return { copied: saved, skipped: asked - saved, message: `Copied ${saved} subject${saved === 1 ? '' : 's'}.` };
+  return { copied: saved, skipped: asked - saved, message: `Copied ${plural(saved, 'subject')}.` };
 }
 
 /** Makes each target section match the source section. A section row is only written where the value differs from the class value. */

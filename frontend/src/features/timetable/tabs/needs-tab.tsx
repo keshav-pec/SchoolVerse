@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Copy, RotateCcw } from 'lucide-react';
 import {
+  plural,
   DOUBLE_MODES,
   PREFERRED_BANDS,
   SPACE_SUITABILITY_TAGS,
@@ -43,7 +44,7 @@ const BAND_LABELS: Record<PreferredBand, string> = { ANY: 'Any time', MORNING: '
 type Draft = Partial<Omit<RequirementValuesDTO, 'periodsPerWeek'>> & { periodsPerWeek?: number | '' };
 
 function liveTotal(needed: number, available: number | null) {
-  if (available === null) return { ok: true, text: `Total ${needed} period${needed === 1 ? '' : 's'}. Set up Daily Periods to see if they fit the week.` };
+  if (available === null) return { ok: true, text: `Total ${plural(needed, 'period')}. Set up Daily Periods to see if they fit the week.` };
   return needed <= available ? { ok: true, text: `Total ${needed} of ${available} periods` } : { ok: false, text: `Needs ${needed} periods, the week has ${available}` };
 }
 

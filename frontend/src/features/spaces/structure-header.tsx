@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BUILDING_TYPE_LABELS, BUILDING_TYPES, STRUCTURE_STATUS_LABELS, type SpaceTreeDTO, type StructureTargetStatus } from '@shared';
+import { plural, BUILDING_TYPE_LABELS, BUILDING_TYPES, STRUCTURE_STATUS_LABELS, type SpaceTreeDTO, type StructureTargetStatus } from '@shared';
 import { Archive, Building2, Layers, MoreHorizontal, Pencil, PlusCircle, Power } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -95,7 +95,7 @@ export function StructureHeader({ selection, tree, locationId, canEdit, onAddRoo
         </h2>
         <p className="text-[13px] text-muted">
           {rooms ?? 0} room{rooms === 1 ? '' : 's'}
-          {selection.kind === 'building' ? ` · ${building.floors.length} floor${building.floors.length === 1 ? '' : 's'}` : ''}
+          {selection.kind === 'building' ? ` · ${plural(building.floors.length, 'floor')}` : ''}
         </p>
       </div>
       <Badge tone={status === 'ACTIVE' ? 'success' : status === 'INACTIVE' ? 'warning' : 'neutral'}>{STRUCTURE_STATUS_LABELS[status]}</Badge>

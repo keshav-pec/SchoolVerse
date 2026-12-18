@@ -13,11 +13,6 @@ import type { Weekday } from './timetable';
 
 export const ATTENDANCE_MODES = ['DAILY', 'PERIOD', 'HYBRID'] as const;
 export type AttendanceMode = (typeof ATTENDANCE_MODES)[number];
-export const ATTENDANCE_MODE_LABELS: Record<AttendanceMode, { label: string; help: string }> = {
-  DAILY: { label: 'Once a day', help: 'The class teacher takes one roll call each morning. Example: 8-A at 9:00.' },
-  PERIOD: { label: 'Every lesson', help: 'Each subject teacher marks their own lesson. Example: Maths in 8-A, Period 2.' },
-  HYBRID: { label: 'Once a day + lessons', help: 'The morning roll call is the official one. Lessons add subject detail only.' },
-};
 
 export const ATTENDANCE_STATUSES = ['PRESENT', 'ABSENT', 'LATE', 'HALF_DAY', 'EXCUSED'] as const;
 export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];

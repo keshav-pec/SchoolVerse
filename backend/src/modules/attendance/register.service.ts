@@ -1,5 +1,6 @@
 import type { ClientSession } from 'mongoose';
 import {
+  plural,
   type RegisterCountsDTO,
   type RegisterDTO,
   type RegisterMarkDTO,
@@ -109,8 +110,8 @@ function assertWithinCutOff(authority: Authority, policy: AttendancePolicyDoc, d
   if (date > today) throw new AppError('DATE_IN_FUTURE');
   const late = daysBetween(date, today);
   if (late <= policy.backDays) return;
-  if (authority.how !== 'ANY') throw new AppError('CUT_OFF_PASSED', `Teachers can mark up to ${policy.backDays} day${policy.backDays === 1 ? '' : 's'} back. Ask your admin to mark ${date} or to make a correction.`);
-  if (requireReason && !reason?.trim()) throw AppError.validation({ reason: `This day is more than ${policy.backDays} day${policy.backDays === 1 ? '' : 's'} ago. Say why it is being marked late.` });
+  if (authority.how !== 'ANY') throw new AppError('CUT_OFF_PASSED', `Teachers can mark up to ${plural(policy.backDays, 'day')} back. Ask your admin to mark ${date} or to make a correction.`);
+  if (requireReason && !reason?.trim()) throw AppError.validation({ reason: `This day is more than ${plural(policy.backDays, 'day')} ago. Say why it is being marked late.` });
 }
 
 function assertMode(policy: AttendancePolicyDoc, target: RegisterTarget) {
@@ -147,7 +148,7 @@ async function toDTO(ctx: ServiceContext, reg: AttendanceRegisterDoc, target: Re
   else if (!draft) readOnlyReason = 'Attendance is submitted. Use a correction to change a mark.';
   else if (!authority) readOnlyReason = "You can't take attendance for this class.";
   else if (reg.date > today) readOnlyReason = "This day hasn't come yet.";
-  else if (authority.how !== 'ANY' && daysBetween(reg.date, today) > policy.backDays) readOnlyReason = `It is too late to mark this day. Teachers can mark up to ${policy.backDays} day${policy.backDays === 1 ? '' : 's'} back.`;
+  else if (authority.how !== 'ANY' && daysBetween(reg.date, today) > policy.backDays) readOnlyReason = `It is too late to mark this day. Teachers can mark up to ${plural(policy.backDays, 'day')} back.`;
   const scheduled = await Promise.all(reg.scheduledTeacherIds.map((id) => personRef(ctx, null, id)));
   return {
     registerId: reg._id,

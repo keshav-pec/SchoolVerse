@@ -1,3 +1,4 @@
+import { plural } from '@shared';
 import type { AssignmentWarningDTO, HomeClassroomRecommendationsData, RecommendationDTO, RecommendationSetDTO, RoomChoiceDTO, UnresolvedSectionDTO } from '@shared';
 import { AppError } from '../../core/errors';
 import type { ServiceContext } from '../../platform/rbac/tenant-context';
@@ -163,7 +164,6 @@ export async function recommendHomeClassrooms(ctx: ServiceContext, data: HomeCla
   unresolved.sort((a, b) => b.section.strength - a.section.strength || naturalCompare(a.section.label, b.section.label));
 
   const summary = { sections: list.length, eligibleRooms: pool.eligible.length, ready: recommendations.length, needsReview: unresolved.length, alreadyAssigned: alreadyAssigned.length };
-  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   const message = `We found ${plural(summary.sections, 'section', 'sections')} and ${plural(summary.eligibleRooms, 'eligible room', 'eligible rooms')}. ${summary.ready} ${summary.ready === 1 ? 'is' : 'are'} ready.${summary.needsReview ? ` ${summary.needsReview} need${summary.needsReview === 1 ? 's' : ''} your attention.` : ''}${summary.alreadyAssigned ? ` ${summary.alreadyAssigned} already ${summary.alreadyAssigned === 1 ? 'has' : 'have'} a room.` : ''}`;
   return { academicSessionId: session._id, locationId: data.locationId, from, to, summary, recommendations, unresolved, alreadyAssigned, message };
 }

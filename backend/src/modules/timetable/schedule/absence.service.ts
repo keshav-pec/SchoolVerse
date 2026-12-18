@@ -1,4 +1,4 @@
-import { clockToMinutes, minutesToClock, WEEKDAY_LABELS, type AbsenceDTO, type AbsenceImpactDTO, type AbsenceImpactData, type AffectedLessonDTO, type ListAbsencesQuery, type OneDayRoomChoiceDTO, type OneDayRoomRecommendationDTO, type RecommendDayRoomsData, type RecommendSubstitutesData, type RecordAbsenceData, type RoomImpactData, type RoomImpactDTO, type RoomImpactItemDTO, type SubstituteRecommendationDTO } from '@shared';
+import { plural, clockToMinutes, minutesToClock, WEEKDAY_LABELS, type AbsenceDTO, type AbsenceImpactDTO, type AbsenceImpactData, type AffectedLessonDTO, type ListAbsencesQuery, type OneDayRoomChoiceDTO, type OneDayRoomRecommendationDTO, type RecommendDayRoomsData, type RecommendSubstitutesData, type RecordAbsenceData, type RoomImpactData, type RoomImpactDTO, type RoomImpactItemDTO, type SubstituteRecommendationDTO } from '@shared';
 import { MAX_RANGE_DAYS } from '@shared';
 import { AppError } from '../../../core/errors';
 import { withTransaction } from '../../../db/transaction';
@@ -7,7 +7,7 @@ import { spaceService } from '../../spaces/spaceService';
 import { todayFor } from '../../staff/status';
 import { emitTimetableEvent, recordTimetableAudit } from '../audit';
 import { addDays, daysBetween } from '../engine/effective';
-import { namerOf, plural } from '../engine/messages';
+import { namerOf } from '../engine/messages';
 import { loadPlanTeachers, requirePlanTeacher } from '../facts';
 import { readablePlan, writablePlan } from '../guards';
 import { AvailabilityException, type AvailabilityExceptionDoc, type TimetablePlanDoc } from '../models';

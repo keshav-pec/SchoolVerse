@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ClientSession } from 'mongoose';
+import { plural } from '@shared';
 import type {
   AssignmentChangeResultDTO,
   AssignmentSource,
@@ -393,7 +394,7 @@ export async function bulkAssign(ctx: ServiceContext, data: BulkAssignmentsData)
       } else out.failed.push({ sectionOfferingId: item.sectionOfferingId, label, physicalSpaceId: item.physicalSpaceId, code: err.code, message: err.message });
     }
   }
-  const n = (k: number) => `${k} section${k === 1 ? '' : 's'}`;
+  const n = (k: number) => plural(k, 'section');
   out.message = `${n(out.done.length)} saved${out.alreadyDone.length ? `, ${out.alreadyDone.length} already had that room` : ''}${out.failed.length ? `, ${out.failed.length} could not be saved` : ''}.`;
   if (data.source === 'SYSTEM_RECOMMENDED' && out.done.length > 0) {
     await withTransaction((db) => recordSpaceAudit(ctx, db, { entityType: 'section_space_assignment', entityId: randomUUID(), action: 'section_space_assignment.recommendations_accepted', metadata: { accepted: out.done.length, failed: out.failed.length, alreadyDone: out.alreadyDone.length } }));

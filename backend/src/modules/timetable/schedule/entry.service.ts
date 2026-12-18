@@ -1,5 +1,5 @@
 import type { AlternativeDTO, BulkData, BulkResultDTO, CheckData, CheckResultDTO, CreateEntryData, DeleteEntryData, MoveEntryData, TimetableEntryDTO, UpdateEntryData, WriteResultDTO } from '@shared';
-import { WEEKDAYS } from '@shared';
+import { plural, WEEKDAYS } from '@shared';
 import { AppError } from '../../../core/errors';
 import type { ServiceContext } from '../../../platform/rbac/tenant-context';
 import { alternativesFor } from '../engine/alternatives';
@@ -219,7 +219,7 @@ export async function bulkChange(ctx: ServiceContext, data: BulkData): Promise<B
           }
         } else throw AppError.validation({ fromSectionId: 'Choose what to copy and where to copy it.' });
         for (const c of copies) items.push({ ref: c.rec.id, label: c.label, ops: [{ type: 'create', entry: c.rec }] });
-        return { items, label: `Copied ${copies.length} lesson${copies.length === 1 ? '' : 's'}` };
+        return { items, label: `Copied ${plural(copies.length, 'lesson')}` };
       }
 
       if (data.items.length === 0) throw AppError.validation({ items: 'Choose at least one lesson.' });
@@ -245,7 +245,7 @@ export async function bulkChange(ctx: ServiceContext, data: BulkData): Promise<B
         else if (data.op === 'SET_ROOM') items.push({ ref: rec.id, label, ops: [{ type: 'update', id: rec.id, patch: { spaceId: data.physicalSpaceId ?? null } }] });
       }
       if (pre.length > 0 && data.mode === 'ALL_OR_NOTHING') throw new AppError('ENTRY_FIXED', `${pre.length} of ${lessons.length} lessons cannot be changed: ${pre[0]!.message}`, { failed: pre });
-      return { items, label: `${data.op === 'CLEAR' ? 'Cleared' : data.op === 'MOVE' ? 'Moved' : data.op === 'MARK_FIXED' ? 'Fixed' : data.op === 'UNLOCK' ? 'Unlocked' : 'Set the room of'} ${items.length} lesson${items.length === 1 ? '' : 's'}` };
+      return { items, label: `${data.op === 'CLEAR' ? 'Cleared' : data.op === 'MOVE' ? 'Moved' : data.op === 'MARK_FIXED' ? 'Fixed' : data.op === 'UNLOCK' ? 'Unlocked' : 'Set the room of'} ${plural(items.length, 'lesson')}` };
     },
   });
   const all = [...pre, ...failed];
@@ -282,7 +282,7 @@ export async function checkOps(ctx: ServiceContext, data: CheckData): Promise<Ch
   const failedOps = outcome.perOp.length - okOps;
   const summary =
     ops.length === 1
-      ? outcome.blockers[0]?.message ?? (outcome.warnings.length > 0 ? `It can be saved with ${outcome.warnings.length} warning${outcome.warnings.length === 1 ? '' : 's'}.` : 'No clashes.')
+      ? outcome.blockers[0]?.message ?? (outcome.warnings.length > 0 ? `It can be saved with ${plural(outcome.warnings.length, 'warning')}.` : 'No clashes.')
       : failedOps === 0
         ? `All ${ops.length} can be saved.`
         : `${okOps} of ${ops.length} can be saved. ${failedOps} clash${failedOps === 1 ? 'es' : ''}: ${outcome.blockers[0]!.message}`;

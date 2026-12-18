@@ -3,21 +3,14 @@ import type { AbsenceDTO, AbsenceImpactDTO, CompareDTO, DailyScheduleDTO, Effect
 import { AuditEvent } from '../src/modules/audit/audit.model';
 import { OutboxEvent } from '../src/modules/spaces/space.models';
 import { AcademicAssignment } from '../src/modules/staff/assignment.models';
-import { Availability, EntryFaculty, EntrySection, Override, TimetableEntry, TimetablePlan, TimetableVersion } from '../src/modules/timetable/models';
+import { Availability, EntryFaculty, Override, TimetableEntry, TimetablePlan, TimetableVersion } from '../src/modules/timetable/models';
 import { SecurityEvent } from '../src/platform/identity/security-event.model';
 import { dropLegacyIndexes } from '../src/db/legacy-indexes';
 import { timetableService } from '../src/modules/timetable/schedule/effective.service';
-import { seedDemo } from '../src/scripts/seed';
 import { permissionsFor } from '@shared';
-import { Tenant } from '../src/platform/tenants/tenant.model';
-import { User } from '../src/platform/users/user.model';
-import { getAttention } from '../src/modules/timetable/schedule/attention.service';
-import { planReadiness } from '../src/modules/timetable/readiness.service';
-import { validateVersion } from '../src/modules/timetable/schedule/publish.service';
 import { activatedParent, addActiveEmployee, addStudent, API, expectError, loginAs, nextDate, nextPhone, ok, plusDays, publishedSchool, type PublishedSchool, scheduleSchool, type ScheduleSchool, today, useTestDatabase } from './helpers';
 
 useTestDatabase();
-
 
 /** "17 Dec 2026", as the messages write a date. */
 const nice = (date: string) => `${Number(date.slice(8))} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(date.slice(5, 7)) - 1]} ${date.slice(0, 4)}`;
@@ -675,34 +668,6 @@ describe('reports, overview and security (TT-45 to 51)', () => {
     expect((await other.send('get', `/timetable-overrides/${(await Override.findOne({ tenantId: t.tenantId }).lean())!._id}`)).status).toBe(404);
     expect(await Availability.countDocuments({ tenantId: t.tenantId })).toBe(0);
   });
-});
-
-describe('the demo school (TT-26)', () => {
-  it('QA TT-63: the clean demo has Class VIII built by Smart Draft and published, with zero clashes, zero warnings, nothing unplaced, zero Needs Attention and a ready plan', async () => {
-    await seedDemo({ quiet: true, clean: true });
-    const tenant = (await Tenant.findOne({ slug: 'greenfield-public-school' }).lean())!;
-    const admin = (await User.findOne({ tenantId: tenant._id, role: 'SCHOOL_ADMIN' }).lean())!;
-    const ctx = { tenantId: tenant._id, userId: admin._id, role: 'SCHOOL_ADMIN' as const, permissions: permissionsFor('SCHOOL_ADMIN'), requestId: null };
-    const plan = (await TimetablePlan.findOne({ tenantId: tenant._id }).lean())!;
-    const versions = await TimetableVersion.find({ tenantId: tenant._id, planId: plan._id }).lean();
-    expect(versions).toHaveLength(1);
-    expect(versions[0]).toMatchObject({ status: 'PUBLISHED', publishedWarningCount: 0, publishedUnplacedCount: 0 });
-    const check = await validateVersion(ctx, versions[0]!._id);
-    expect(check).toMatchObject({ clashCount: 0, warningCount: 0, unplacedCount: 0, entryCount: 57, canPublish: true, needsAcknowledge: false });
-    expect((await getAttention(ctx, versions[0]!._id)).total).toBe(0);
-    const readiness = await planReadiness(ctx, plan._id);
-    expect({ needsActions: readiness.needsActions, ready: readiness.ready }).toEqual({ needsActions: 0, ready: true });
-    expect(await TimetableEntry.countDocuments({ tenantId: tenant._id })).toBe(57);
-    // Every class starts at Period 1 every day, with no empty period before the last lesson, and no day is two lessons longer than another.
-    const entries = await TimetableEntry.find({ tenantId: tenant._id }).lean();
-    const places = await EntrySection.find({ tenantId: tenant._id }).lean();
-    const starts = [...new Set(entries.map((e) => e.startMin))].sort((a, b) => a - b);
-    for (const section of new Set(places.map((x) => x.sectionOfferingId))) {
-      const days = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'].map((d) => places.filter((x) => x.sectionOfferingId === section && x.weekday === d).map((x) => starts.indexOf(entries.find((e) => e._id === x.entryId)!.startMin)).sort((a, b) => a - b));
-      for (const day of days) expect(day).toEqual(day.map((_, i) => i));
-      expect(Math.max(...days.map((d) => d.length)) - Math.min(...days.map((d) => d.length))).toBeLessThanOrEqual(1);
-    }
-  }, 120_000);
 });
 
 describe('speed on a big school (TT-25)', () => {

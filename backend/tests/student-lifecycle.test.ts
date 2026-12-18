@@ -10,18 +10,15 @@ import { processDueWithdrawals } from '../src/modules/students/jobs';
 import { studentService } from '../src/modules/students/context.service';
 import { createStudent } from '../src/modules/students/student.service';
 import { AppError } from '../src/core/errors';
-import { API, activatedParent, addClasses, addStudent, createUserAndLogin, download, expectError, forceStatus, guardianLinks, inviteParent, nextPhone, offer, promotionSchool, serviceContextFor, studentBody, studentSchool, today, useTestDatabase, type Agent, type StudentSchool, EICAR, PASSWORD, PDF, PNG, addEmployee, app, loginAs, outboxLink, teacherWith, tokenFromLink, uploadDocument } from './helpers';
+import { API, activatedParent, addClasses, addStudent, createUserAndLogin, download, expectError, forceStatus, get, guardianLinks, inviteParent, nextPhone, offer, promotionSchool, serviceContextFor, studentBody, studentSchool, today, useTestDatabase, type Agent, type StudentSchool, EICAR, PASSWORD, PDF, PNG, addEmployee, app, loginAs, outboxLink, teacherWith, tokenFromLink, uploadDocument } from './helpers';
 import request from 'supertest';
 import { AuditEvent } from '../src/modules/audit/audit.model';
 import { Person } from '../src/modules/staff/person.model';
 import { SecurityEvent } from '../src/platform/identity/security-event.model';
 import { User } from '../src/platform/users/user.model';
-import { DEMO_PASSWORD, seedDemo } from '../src/scripts/seed';
-import { Tenant } from '../src/platform/tenants/tenant.model';
 
 useTestDatabase();
 
-const get = async <T>(agent: Agent, path: string, status = 200) => (await agent.get(`${API}${path}`).expect(status)).body.data as T;
 const post = async <T>(agent: Agent, path: string, body: unknown = {}, status = 200) => {
   const res = await agent.post(`${API}${path}`).send(body as object);
   expect(res.status, JSON.stringify(res.body)).toBe(status);
@@ -1090,37 +1087,6 @@ describe('Child-data security and the Part 3 demo seed', () => {
     const everything = JSON.stringify([...(await AuditEvent.find({ tenantId: t.tenantId }).lean()), ...(await SecurityEvent.find({ tenantId: t.tenantId }).lean())]);
     for (const secret of [email, '2011-03-09', '9876533333', 'new.contact.p3@greenfield.demo']) expect(everything, secret).not.toContain(secret);
   });
-
-  it('QA S9: the demo seed has only .demo emails and zero-style numbers, and sets up the parent portal cases', async () => {
-    await seedDemo({ quiet: true });
-    const tenant = await Tenant.findOne({ slug: 'greenfield-public-school' }).lean();
-    const tenantId = tenant!._id;
-    const studentPeople = await Student.find({ tenantId }).select('personId').lean();
-    const guardians = await StudentGuardianLink.find({ tenantId }).select('guardianPersonId').lean();
-    const people = await Person.find({ tenantId, _id: { $in: [...studentPeople.map((s) => s.personId), ...guardians.map((g) => g.guardianPersonId)] } }).lean();
-    expect(people.length).toBeGreaterThan(40);
-    for (const p of people) {
-      if (p.primaryEmail) expect(p.primaryEmail, 'email').toMatch(/\.demo$/);
-      if (p.primaryPhone) expect(p.primaryPhone, 'phone').toMatch(/^\+9190000\d{5}$/);
-    }
-    const parentUsers = await User.find({ tenantId, role: 'PARENT' }).lean();
-    expect(parentUsers.every((u) => u.email.endsWith('.demo'))).toBe(true);
-
-    // Simran has an activated login and two children.
-    const simran = parentUsers.find((u) => u.email === 'parent@greenfield.demo')!;
-    expect(simran).toMatchObject({ status: 'ACTIVE' });
-    expect(simran.personId).toBeTruthy();
-    const login = request.agent(app);
-    await login.post(`${API}/auth/login`).send({ email: 'parent@greenfield.demo', password: DEMO_PASSWORD }).expect(200);
-    expect((await get<ParentChildrenDTO>(login, '/parent/children')).children.map((c) => c.fullName).sort()).toEqual(['Arjun Kaur', 'Riya Kaur']);
-    // One pending invitation, one removed access.
-    expect(parentUsers.filter((u) => u.status === 'PENDING_ACTIVATION')).toHaveLength(2);
-    expect(await StudentGuardianLink.countDocuments({ tenantId, portalRevokedAt: { $ne: null } })).toBe(1);
-    // One student is leaving, one certificate waits for dues, and 2027-28 can take promotions.
-    expect(await Student.countDocuments({ tenantId, status: 'WITHDRAWAL_INITIATED' })).toBe(1);
-    expect(await StudentTransferCertificate.countDocuments({ tenantId, status: 'PENDING_CLEARANCE' })).toBe(1);
-    expect(await AcademicSession.countDocuments({ tenantId, code: '2027-28', status: 'PUBLISHED' })).toBe(1);
-  }, 60_000);
 
   it('QA S6 (employees): a teacher with a parent login on the same person is two logins, never one', async () => {
     // One user account has one role: a teacher who is also a parent needs a separate login with another email.

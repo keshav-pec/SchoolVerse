@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { CheckCheck, ClipboardCheck } from 'lucide-react';
-import { EXAM_SHEET_STATE_LABELS, type ExamApproveSelectedDTO, type ExamReviewItemDTO } from '@shared';
+import { plural, EXAM_SHEET_STATE_LABELS, type ExamApproveSelectedDTO, type ExamReviewItemDTO } from '@shared';
 import { ConfirmDialog } from '@/components/sv/confirm-dialog';
 import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
@@ -19,7 +19,7 @@ import { messageFor } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { ContextBar } from '../students/students-layout';
 import { StudentContextProvider, useStudentContext } from '../students/context';
-import { EX, examApi, plural, useReviewList, type ReviewStatus } from './api';
+import { EX, examApi, useReviewList, type ReviewStatus } from './api';
 import { COPY, REVIEW_FLAG_TONES, SHEET_STATE_TONES } from './help-copy';
 import { sheetLink } from './my-marks-page';
 

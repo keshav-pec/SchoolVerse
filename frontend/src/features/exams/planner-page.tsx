@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { Ban, Check, RefreshCw, Save } from 'lucide-react';
-import { EXAM_PLANNING_STATUSES, EXAM_TYPES, EXAM_TYPE_LABELS, type ExamDTO, type ExamReadinessDTO, type ExamType } from '@shared';
+import { plural, EXAM_PLANNING_STATUSES, EXAM_TYPES, EXAM_TYPE_LABELS, type ExamDTO, type ExamReadinessDTO, type ExamType } from '@shared';
 import { BackLink } from '@/components/sv/back-link';
 import { ConfirmDialog } from '@/components/sv/confirm-dialog';
 import { ErrorState } from '@/components/sv/error-state';
@@ -16,7 +16,7 @@ import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { FormProblem, messageFor } from '@/lib/errors';
 import { cn } from '@/lib/utils';
-import { examApi, plural, useExam, useExamMutation, useExamReadiness, useExamRules, useLayouts } from './api';
+import { examApi, useExam, useExamMutation, useExamReadiness, useExamRules, useLayouts } from './api';
 import { ExamStatusBadge, ReadinessCard } from './bits';
 import { DateSheetStep } from './datesheet-step';
 import { HallTicketsStep } from './halltickets-step';

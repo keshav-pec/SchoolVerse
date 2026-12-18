@@ -1,4 +1,5 @@
 import {
+  plural,
   READINESS_AREAS,
   READINESS_AREA_LABELS,
   SPACE_SUITABILITY_TAGS,
@@ -41,7 +42,6 @@ const FIX: Record<ReadinessFixAction, { label: string; path: string }> = {
 };
 
 const tagLabel = (code: string) => SPACE_SUITABILITY_TAGS.find((t) => t.code === code)?.label ?? code;
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const examplesOf = (list: string[], max = 3) => (list.length > max ? [...list.slice(0, max), `and ${list.length - max} more`] : list);
 
 function item(code: string, key: string, severity: TimetableReadinessItemDTO['severity'], message: string, count: number, examples: string[], action: ReadinessFixAction, query = ''): TimetableReadinessItemDTO {

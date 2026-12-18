@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ArrowRight, CalendarPlus, CheckCircle2, Copy, ListChecks } from 'lucide-react';
-import { EXAM_TYPE_LABELS, type ExamDTO, type Permission } from '@shared';
+import { plural, EXAM_TYPE_LABELS, type ExamDTO, type Permission } from '@shared';
 import { ErrorState } from '@/components/sv/error-state';
 import { HelpHeading, TabIntro } from '@/components/sv/help';
 import { PageHeader } from '@/components/sv/page-header';
@@ -14,7 +14,7 @@ import { formatDateOnly } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { ContextBar } from '../students/students-layout';
 import { StudentContextProvider, useStudentContext } from '../students/context';
-import { plural, todayIso, useCampusReadiness, useExamRules, useExams, useLayouts } from './api';
+import { todayIso, useCampusReadiness, useExamRules, useExams, useLayouts } from './api';
 import { ExamStatusBadge, ReadinessCard } from './bits';
 import { COPY, type PlannerStep } from './help-copy';
 import { NewExamDialog } from './new-exam-dialog';

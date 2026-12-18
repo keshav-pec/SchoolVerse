@@ -1,4 +1,5 @@
 import type { ClientSession } from 'mongoose';
+import { plural } from '@shared';
 import type { AcademicSessionDTO, SessionAction, ValidationIssueDTO } from '@shared';
 import { AppError } from '../../core/errors';
 import { duplicateKeyFields } from '../../db/errors';
@@ -16,7 +17,7 @@ import { summarizeIssues } from './validation';
 
 function validationFailed(action: SessionAction, issues: ValidationIssueDTO[]) {
   const errors = issues.filter((i) => i.level === 'ERROR').length;
-  return new AppError('VALIDATION_FAILED', `Fix ${errors} error${errors === 1 ? '' : 's'} before you ${action} this session.`, {
+  return new AppError('VALIDATION_FAILED', `Fix ${plural(errors, 'error')} before you ${action} this session.`, {
     issues,
     summary: summarizeIssues(issues),
   });

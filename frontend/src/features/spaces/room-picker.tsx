@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
+import { plural } from '@shared';
 import type { HomeClassroomDTO, RoomRefDTO, SpaceDTO } from '@shared';
 import { ArrowRight, TriangleAlert } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
@@ -241,7 +242,7 @@ export function PickRoomDialog({ target, locationId, sessionId, onClose, title }
         open={!flow.dialog}
         onOpenChange={(open) => !open && onClose()}
         title={title ?? (target.currentRoom ? 'Replace room' : 'Pick a room')}
-        description={`${target.label} · ${target.strength} student${target.strength === 1 ? '' : 's'}`}
+        description={`${target.label} · ${plural(target.strength, 'student')}`}
         footer={
           <>
             <Button variant="outline" onClick={onClose}>

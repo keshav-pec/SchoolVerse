@@ -2,6 +2,24 @@ import { expect, test, type Page } from '@playwright/test';
 import { chooseOption, expectToast, financeBar, login, pageAs, schoolDate } from './helpers';
 
 /** The schedule opens on the first class in the list; the seeded Subject Needs and teachers are for Class 8. */
+/** Creates the "Regular" daily setup from the School Day Setup page. */
+async function createRegularDay(page: Page) {
+  await page.getByRole('button', { name: 'Create New Daily Setup' }).click();
+  await chooseOption(page.getByRole('combobox', { name: /^class category/i }), 'Regular');
+  await expect(page.getByTestId('preview-summary')).toContainText(/\d+ lesson periods a day/);
+  await page.getByRole('button', { name: 'Create Daily Setup' }).click();
+  await expectToast(page, /daily setup “regular” created/i);
+}
+
+/** Publishes from Review And Publish (ticking "I know …" when warnings ask for it) and lands on the versions list. */
+async function publish(page: Page) {
+  const tick = page.getByLabel(/^I know .* and I want to publish/);
+  if (await tick.count()) await tick.check();
+  await page.getByRole('button', { name: 'Publish' }).click();
+  await expectToast(page, /published/i);
+  await expect(page).toHaveURL(/\/timetable\/versions$/);
+}
+
 async function openClass8(page: Page) {
   await page.goto('/timetable/schedule');
   await financeBar(page);
@@ -31,11 +49,7 @@ test.describe('timetable setup', () => {
     await expect(page.getByText('No Daily Periods yet')).toBeVisible();
     await page.getByRole('link', { name: 'Go To School Day Setup' }).click();
 
-    await page.getByRole('button', { name: 'Create New Daily Setup' }).click();
-    await chooseOption(page.getByRole('combobox', { name: /^class category/i }), 'Regular');
-    await expect(page.getByTestId('preview-summary')).toContainText(/\d+ lesson periods a day/);
-    await page.getByRole('button', { name: 'Create Daily Setup' }).click();
-    await expectToast(page, /daily setup “regular” created/i);
+    await createRegularDay(page);
     await expect(page.getByRole('row', { name: /^Regular/ })).toContainText('Regular');
 
     await page.goto('/timetable');
@@ -293,11 +307,7 @@ test.describe('timetable setup', () => {
     await page.reload();
     await expect(page.getByTestId('validation-summary')).toContainText('0 clashes');
     await page.screenshot({ path: 'e2e/screenshots/timetable-desktop-review-and-publish.png', fullPage: true });
-    const tick = page.getByLabel(/^I know .* and I want to publish/);
-    if (await tick.count()) await tick.check();
-    await page.getByRole('button', { name: 'Publish' }).click();
-    await expectToast(page, /published/i);
-    await expect(page).toHaveURL(/\/timetable\/versions$/);
+    await publish(page);
     await expect(page.getByLabel(/^Version 1$/)).toContainText('Published');
   });
 
@@ -482,11 +492,7 @@ test.describe('timetable setup', () => {
     for (const day of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']) await page.getByRole('button', { name: day, exact: true }).click();
     await page.getByRole('button', { name: 'Save School Days' }).click();
     await expectToast(page, /school days saved/i);
-    await page.getByRole('button', { name: 'Create New Daily Setup' }).click();
-    await chooseOption(page.getByRole('combobox', { name: /^class category/i }), 'Regular');
-    await expect(page.getByTestId('preview-summary')).toContainText(/\d+ lesson periods a day/);
-    await page.getByRole('button', { name: 'Create Daily Setup' }).click();
-    await expectToast(page, /daily setup “regular” created/i);
+    await createRegularDay(page);
     await page.getByLabel('Setup steps').getByRole('link', { name: /Set Subject Needs/ }).click();
     await chooseOption(page.getByRole('combobox', { name: 'Class' }), /^Class 8/);
     const maths = page.getByRole('listitem').filter({ hasText: /^Mathematics/ }).getByLabel(/periods a week/i);
@@ -542,11 +548,7 @@ test.describe('timetable setup', () => {
     await page.getByRole('link', { name: /Review And Publish/ }).click();
     await expect(page.getByTestId('validation-summary')).toContainText('0 clashes');
     await expect(page.getByTestId('starts-note')).toContainText(/It replaces/);
-    const tick = page.getByLabel(/^I know .* and I want to publish/);
-    if (await tick.count()) await tick.check();
-    await page.getByRole('button', { name: 'Publish' }).click();
-    await expectToast(page, /published/i);
-    await expect(page).toHaveURL(/\/timetable\/versions$/);
+    await publish(page);
     await expect(page.getByLabel('Five-day week', { exact: true })).toContainText('Upcoming');
     await expect(page.getByRole('region', { name: 'Drafts' })).toContainText('Second idea');
   });

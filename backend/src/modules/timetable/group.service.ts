@@ -1,4 +1,5 @@
 import {
+  plural,
   type CreateTeachingGroupData,
   type GroupHealthDTO,
   type GroupHealthStudentDTO,
@@ -131,8 +132,8 @@ async function healthOf(ctx: ServiceContext, state: GroupState, states: Map<stri
 
 function badgeOf(health: Health, teacher: GroupTeacherDTO): string | null {
   const n = health.notInAnyGroup.length;
-  if (n > 0) return `${n} student${n === 1 ? '' : 's'} not in any group`;
-  if (health.leftSection.length > 0) return `${health.leftSection.length} member${health.leftSection.length === 1 ? '' : 's'} left the section`;
+  if (n > 0) return `${plural(n, 'student')} not in any group`;
+  if (health.leftSection.length > 0) return `${plural(health.leftSection.length, 'member')} left the section`;
   if (health.inTwoGroups.length > 0) return `${health.inTwoGroups.length} student${health.inTwoGroups.length === 1 ? ' is' : 's are'} in two groups`;
   if (teacher.status === 'MISSING') return 'No teacher yet';
   if (teacher.status === 'PICK_ONE') return 'Pick a teacher';

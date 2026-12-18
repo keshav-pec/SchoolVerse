@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { plural } from '@shared';
 import type { BulkAssignmentResultDTO, HomeClassroomDTO, RecommendationDTO, RecommendationSetDTO, UnresolvedSectionDTO } from '@shared';
 import { Building2, ChevronDown, ChevronRight, CircleCheck, DoorOpen, GraduationCap, History, Repeat, Sparkles, TriangleAlert } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
@@ -26,7 +27,6 @@ import { PickRoomDialog, useAssignFlow, type PickTarget } from './room-picker';
 import { RolloverBanner } from './rollover-banner';
 
 const MANAGE = 'space:section_assignment:manage' as const;
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const niceDate = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 const todayIso = () => new Date().toLocaleDateString('en-CA');
 

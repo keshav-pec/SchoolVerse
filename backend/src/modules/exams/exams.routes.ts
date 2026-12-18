@@ -10,6 +10,7 @@ import {
   examAccessSchema,
   examRevisionSchema,
   examScopeQuerySchema,
+  type ExamScopeQuery,
   examSectionQuerySchema,
   examSlotQuerySchema,
   fillSeatsSchema,
@@ -73,7 +74,6 @@ const PLAN = requirePermission('exam:plan');
 /** Approving rules or a layout: the exam setup lead or an Exam Approver, never the person who edited it (checked in the service). */
 const APPROVE = requireAny('exam:setup', 'exam:result:approve');
 
-type Scope = z.output<typeof examScopeQuerySchema>;
 const id = (req: { params: Record<string, unknown> }, key = 'id') => req.params[key] as string;
 
 // ───────────────────────────────────────────────────────────── access bundles
@@ -101,14 +101,14 @@ registerResultRoutes(examRouter);
 // ───────────────────────────────────────────────────────────── readiness
 
 examRouter.get('/exams/readiness', VIEW, validate({ query: examScopeQuerySchema }), async (req, res) => {
-  const q = res.locals.query as Scope;
+  const q = res.locals.query as ExamScopeQuery;
   ok(res, await readiness.campusReadiness(contextOf(req), q.locationId, q.academicSessionId));
 });
 
 // ───────────────────────────────────────────────────────────── exam rules
 
 examRouter.get('/exams/rules', VIEW, validate({ query: examScopeQuerySchema }), async (req, res) => {
-  const q = res.locals.query as Scope;
+  const q = res.locals.query as ExamScopeQuery;
   ok(res, await rules.rulesOverview(contextOf(req), q.locationId, q.academicSessionId));
 });
 
@@ -156,7 +156,7 @@ examRouter.post('/exams/rules/:id/simulate', VIEW, validate({ params: idParams, 
 // ───────────────────────────────────────────────────────────── report card layouts
 
 examRouter.get('/exams/layouts', VIEW, validate({ query: examScopeQuerySchema }), async (req, res) => {
-  const q = res.locals.query as Scope;
+  const q = res.locals.query as ExamScopeQuery;
   ok(res, await layouts.listLayouts(contextOf(req), q.locationId, q.academicSessionId));
 });
 
