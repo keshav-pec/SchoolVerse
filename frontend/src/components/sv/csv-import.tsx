@@ -239,8 +239,8 @@ function nextStep({ ready, needsAttention, imported }: ImportCounts): string {
 }
 
 /**
- * The top of an import's review: one bar for where every row stands, a tile per part, the main button, and a quiet row of tools
- * (check again, column matching, report). Parts with no rows are left out, except Ready and Need fixing.
+ * The top of an import's review: one bar for where every row stands, a tile per part, and one row of buttons: the quiet tools
+ * (check again, column matching, report) on the left and the main button on the right. Parts with no rows are left out, except Ready and Need fixing.
  * The server's sentence (“12 rows: 0 ready, 6 need attention”) stays in the page for screen readers and tests.
  */
 export function ImportStatusCard({ counts, message, action, tools }: { counts: ImportCounts; message: string; action: ReactNode; tools?: ReactNode }) {
@@ -252,14 +252,11 @@ export function ImportStatusCard({ counts, message, action, tools }: { counts: I
       <p className="sr-only" data-testid="import-summary">
         {message}
       </p>
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="min-w-56 flex-1">
-          <h2 className="text-base font-bold">
-            {n(counts.total)} row{counts.total === 1 ? '' : 's'} in your file
-          </h2>
-          <p className="text-[13px] text-muted">{nextStep(counts)}</p>
-        </div>
-        {action}
+      <div>
+        <h2 className="text-base font-bold">
+          {n(counts.total)} row{counts.total === 1 ? '' : 's'} in your file
+        </h2>
+        <p className="text-[13px] text-muted">{nextStep(counts)}</p>
       </div>
       <div aria-hidden="true" className="flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-canvas">
         {parts
@@ -273,7 +270,10 @@ export function ImportStatusCard({ counts, message, action, tools }: { counts: I
           <StatTile key={p.key} label={p.label} value={n(p.count)} marker={p.bar} tone={p.key === 'needsAttention' && p.count > 0 ? 'warning' : p.key === 'imported' ? 'success' : undefined} highlight={p.key === 'needsAttention' && p.count > 0} className="py-2.5" />
         ))}
       </div>
-      {tools && <div className="-mx-1 -mb-1 flex flex-wrap items-center gap-1 border-t border-line pt-3">{tools}</div>}
+      <div className="-mx-1 -mb-1 flex flex-wrap items-center gap-1 border-t border-line pt-3">
+        {tools}
+        <div className="ml-auto pl-2">{action}</div>
+      </div>
     </Card>
   );
 }
