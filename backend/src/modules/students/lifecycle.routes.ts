@@ -10,6 +10,7 @@ import {
   createStudentExportSchema,
   duplicateTransferCertificateSchema,
   fixImportRowSchema,
+  importChoicesQuerySchema,
   importRowIdsSchema,
   importRowsQuerySchema,
   issueTransferCertificateSchema,
@@ -110,6 +111,10 @@ lifecycleRouter.get('/students/imports', requirePermission('student:import'), as
 
 lifecycleRouter.post('/students/imports', requirePermission('student:import'), limiter(10), csvUpload, async (req, res) => {
   created(res, await imports.createImport(contextOf(req), req.file, parseOrThrow(createImportFieldsSchema, req.body)));
+});
+
+lifecycleRouter.get('/students/imports/choices', requirePermission('student:import'), validate({ query: importChoicesQuerySchema }), async (req, res) => {
+  ok(res, await imports.getChoicesFor(contextOf(req), res.locals.query));
 });
 
 lifecycleRouter.get('/students/imports/:id', requirePermission('student:import'), validate({ params: importParams }), async (req, res) => {

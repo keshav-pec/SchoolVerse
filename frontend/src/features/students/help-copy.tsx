@@ -215,7 +215,17 @@ export const PROMOTION_INTRO: ReactNode = (
 export const IMPORTS_INTRO: ReactNode = (
   <>
     <p>Add many students at once from a CSV file, for example a list from your old software.</p>
-    <p>We check every row first. Only rows that are ready are imported; the others wait here so you can fix them. Importing again never adds anyone twice.</p>
+    <ol className="list-decimal space-y-0.5 pl-5">
+      <li>
+        <b>Download Sample Template</b> and fill in one row for each student. Your own sheet works too.
+      </li>
+      <li>
+        <b>See Allowed Values</b> shows your classes, sections and other lists, ready to copy.
+      </li>
+      <li>
+        Upload the file. We check every row first. Only ready rows are imported; the others wait here so you can fix them. Importing again never adds anyone twice.
+      </li>
+    </ol>
   </>
 );
 

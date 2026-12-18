@@ -10,6 +10,7 @@ import { TabIntro } from '@/components/sv/help';
 import { PageHeader } from '@/components/sv/page-header';
 import { api } from '@/lib/api';
 import { messageFor } from '@/lib/errors';
+import { StudentAllowedValuesButton } from './allowed-values';
 import { useStudentMutation } from './api';
 import { useStudentContext } from './context';
 import { IMPORTS_INTRO } from './help-copy';
@@ -51,18 +52,21 @@ export function ImportsPage() {
   return (
     <>
       <PageHeader title="Imports" />
-      <TabIntro title="About imports" className="mb-4">
+      <TabIntro title="How this works" className="mb-4">
         {IMPORTS_INTRO}
       </TabIntro>
 
       <Card className="mb-4">
         <CardHeader>
           <CardTitle>Upload a file</CardTitle>
-          <Button asChild variant="outline" size="sm">
-            <a href={IMPORT_TEMPLATE_URL} download>
-              <Download /> Download Sample Template
-            </a>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline" size="sm">
+              <a href={IMPORT_TEMPLATE_URL} download>
+                <Download /> Download Sample Template
+              </a>
+            </Button>
+            <StudentAllowedValuesButton sessionId={ctx.sessionId} locationId={ctx.locationId} where={[ctx.location?.displayName, ctx.session?.code].filter(Boolean).join(' · ')} />
+          </div>
         </CardHeader>
         <form
           className="space-y-4"

@@ -5,12 +5,11 @@ import { Download, EyeOff, FileDown, Link2, Pencil, RefreshCw, Rocket, Undo2 } f
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { ComboboxField, TextField } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { ConfirmDialog } from '@/components/sv/confirm-dialog';
-import { ImportRowsCard, IssueGroupsCard, useImportRowFilter, type ImportRowStatus } from '@/components/sv/csv-import';
+import { ImportRowsCard, ImportStatusCard, IssueGroupsCard, useImportRowFilter, type ImportRowStatus } from '@/components/sv/csv-import';
 import { TabIntro } from '@/components/sv/help';
 import { api } from '@/lib/api';
 import { FormProblem, messageFor } from '@/lib/errors';
@@ -144,34 +143,49 @@ function FixRowDialog<F extends string, R extends ReviewRow<F>, P extends Review
   );
 }
 
-/** “‘Class Eight’ · 120 rows → [Class 8] Change All”: one choice for every row that has the same wrong value. */
+const VALUES_SHOWN = 5;
+
+/** “‘Class Eight’ · 120 rows → [Class 8] Change All”: one choice for every row that has the same wrong value. Long lists show 5 first. */
 function ValueFixers<F extends string, R extends ReviewRow<F>, P extends ReviewPreview>({ kind, path, values, change }: { kind: ImportKind<F, R, P>; path: string; values: IssueValue<F>[]; change: (fn: (() => Promise<unknown>) | null) => Promise<unknown> }) {
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [asking, setAsking] = useState<{ field: F; from: string; to: string; count: number } | null>(null);
+  const [showAll, setShowAll] = useState(false);
   const fixable = values.filter((v) => kind.optionsFor(v.field) !== null);
   if (fixable.length === 0) return null;
+  const shownValues = showAll ? fixable : fixable.slice(0, VALUES_SHOWN);
   return (
-    <ul className="mt-2 space-y-2" aria-label="Change a value for every row">
-      {fixable.map((v) => {
-        const key = `${v.field}|${v.value}`;
-        const shown = v.value ? `“${v.value}”` : 'blank';
-        const to = picked[key] ?? v.suggestion ?? '';
-        return (
-          <li key={key} className="flex flex-wrap items-center gap-2 text-[13px]">
-            <span className="font-semibold">
-              {kind.labels[v.field]} {shown}
-            </span>
-            <span className="text-muted">
-              · {v.count} row{s(v.count)} · change to
-            </span>
-            <Combobox aria-label={`New ${kind.labels[v.field].toLowerCase()} for ${shown}`} className="h-8 w-44" value={to} onChange={(next) => setPicked((p) => ({ ...p, [key]: next }))} options={kind.optionsFor(v.field) ?? []} placeholder="Choose…" searchPlaceholder="Search…" />
-            <Button size="sm" variant="outline" disabled={!to} title={to ? undefined : 'Choose the new value first'} onClick={() => setAsking({ field: v.field, from: v.value, to, count: v.count })}>
-              Change All
-            </Button>
-            {kind.valueAction?.(v, () => change(null))}
-          </li>
-        );
-      })}
+    <div className="mt-2.5 overflow-hidden rounded-lg border border-line">
+      <ul className="divide-y divide-line" aria-label="Change a value for every row">
+        {shownValues.map((v) => {
+          const key = `${v.field}|${v.value}`;
+          const shown = v.value ? `“${v.value}”` : 'blank';
+          const to = picked[key] ?? v.suggestion ?? '';
+          return (
+            <li key={key} className="flex flex-wrap items-center gap-2 bg-canvas/60 px-3 py-2 text-[13px]">
+              <span className="min-w-40 flex-1">
+                <span className="font-semibold">
+                  {kind.labels[v.field]} {shown}
+                </span>
+                <span className="text-muted">
+                  {' '}
+                  · {v.count.toLocaleString('en-IN')} row{s(v.count)}
+                </span>
+              </span>
+              <span className="hidden text-muted sm:inline">Change to</span>
+              <Combobox aria-label={`New ${kind.labels[v.field].toLowerCase()} for ${shown}`} className="h-8 w-44 bg-white" value={to} onChange={(next) => setPicked((p) => ({ ...p, [key]: next }))} options={kind.optionsFor(v.field) ?? []} placeholder="Choose…" searchPlaceholder="Search…" />
+              <Button size="sm" variant="outline" className="bg-white" disabled={!to} title={to ? undefined : 'Choose the new value first'} onClick={() => setAsking({ field: v.field, from: v.value, to, count: v.count })}>
+                Change All
+              </Button>
+              {kind.valueAction?.(v, () => change(null))}
+            </li>
+          );
+        })}
+      </ul>
+      {fixable.length > VALUES_SHOWN && (
+        <button type="button" className="w-full border-t border-line bg-white px-3 py-2 text-left text-[13px] font-semibold text-brand hover:underline" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
+          {showAll ? 'Show fewer' : `Show ${fixable.length - VALUES_SHOWN} more value${s(fixable.length - VALUES_SHOWN)}`}
+        </button>
+      )}
       {asking && (
         <ConfirmDialog
           open
@@ -188,7 +202,7 @@ function ValueFixers<F extends string, R extends ReviewRow<F>, P extends ReviewP
           }}
         />
       )}
-    </ul>
+    </div>
   );
 }
 
@@ -353,57 +367,63 @@ export function ImportReview<F extends string, R extends ReviewRow<F>, P extends
     <div className="space-y-4">
       <TabIntro title="Check your file, then import">{kind.intro}</TabIntro>
       {summary.imported > 0 && afterImport?.(summary)}
-      <Card className="flex flex-wrap items-center gap-4" aria-label="Import summary">
-        <div className="min-w-0 flex-1">
-          <p className="text-[15px] font-semibold" data-testid="import-summary">
-            {summary.message}
-          </p>
-          {summary.imported > 0 && <p className="text-sm text-success">{n(summary.imported)} already imported.</p>}
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => recheck.mutate(null, { onSuccess: () => toast.success('Checked again.'), onError: (err) => toast.error(messageFor(err)) })}
-          loading={recheck.isPending}
-          loadingText="Checking…"
-        >
-          <RefreshCw /> Check Again
-        </Button>
-        {imp.status !== 'COMMITTED' && (
-          <Button variant="ghost" size="sm" onClick={onRemap}>
-            <Link2 /> Change Column Matching
+      <ImportStatusCard
+        counts={summary}
+        message={summary.message}
+        action={
+          <Button onClick={() => setConfirming(true)} disabled={summary.ready === 0} title={summary.ready === 0 ? 'No row is ready yet' : undefined}>
+            <Rocket /> Import Ready Rows
           </Button>
-        )}
-        {summary.needsAttention > 0 && (
-          <Button variant="outline" size="sm" onClick={() => setLeavingOut(true)}>
-            <EyeOff /> Leave Out All Problem Rows
-          </Button>
-        )}
-        <Button asChild variant="ghost" size="sm">
-          <a href={csvUrl(`${path}/report.csv`)} download>
-            <FileDown /> Download Report
-          </a>
-        </Button>
-        <Button onClick={() => setConfirming(true)} disabled={summary.ready === 0} title={summary.ready === 0 ? 'No row is ready yet' : undefined}>
-          <Rocket /> Import Ready Rows
-        </Button>
-      </Card>
+        }
+        tools={
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => recheck.mutate(null, { onSuccess: () => toast.success('Checked again.'), onError: (err) => toast.error(messageFor(err)) })}
+              loading={recheck.isPending}
+              loadingText="Checking…"
+            >
+              <RefreshCw /> Check Again
+            </Button>
+            {imp.status !== 'COMMITTED' && (
+              <Button variant="ghost" size="sm" onClick={onRemap}>
+                <Link2 /> Change Column Matching
+              </Button>
+            )}
+            <Button asChild variant="ghost" size="sm">
+              <a href={csvUrl(`${path}/report.csv`)} download>
+                <FileDown /> Download Report
+              </a>
+            </Button>
+          </>
+        }
+      />
 
       <IssueGroupsCard
         query={issues}
         action={
-          <Button asChild variant="outline" size="sm">
-            <a href={csvUrl(`${path}/issues.csv`)} download>
-              <Download /> Download Error Report
-            </a>
-          </Button>
+          <>
+            {summary.needsAttention > 0 && (
+              <Button variant="outline" size="sm" onClick={() => setLeavingOut(true)}>
+                <EyeOff /> Leave Out All Problem Rows
+              </Button>
+            )}
+            <Button asChild variant="ghost" size="sm">
+              <a href={csvUrl(`${path}/issues.csv`)} download>
+                <Download /> Download Error Report
+              </a>
+            </Button>
+          </>
         }
         groups={(issues.data?.groups ?? []).map((g) => ({
           code: g.code,
           title: g.title,
           count: g.count,
           badge: <Badge tone={LEVEL_TONE[g.level]}>{LEVEL_TEXT[g.level]}</Badge>,
-          fix: `${g.suggestedFix} Rows ${g.rowNumbers.slice(0, 12).join(', ')}${g.rowNumbers.length > 12 ? '…' : ''}`,
+          fix: g.suggestedFix,
+          rows: g.rowNumbers,
+          minor: g.level === 'INFO',
           extra: <ValueFixers kind={kind} path={path} values={g.values} change={change} />,
         }))}
       />
@@ -415,7 +435,7 @@ export function ImportReview<F extends string, R extends ReviewRow<F>, P extends
           <Input
             aria-label="Search rows"
             placeholder="Search any column…"
-            className="h-8 w-48"
+            className="h-8 w-full sm:w-56"
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);

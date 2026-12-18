@@ -518,6 +518,9 @@ describe('Importing existing students (Module 4, Part 3 · E)', () => {
     const choices = await get<ImportChoicesDTO>(t.agent, `${base}/${id}/choices`);
     const eight = choices.classes.find((c) => c.code === '8')!;
     expect(eight.sections).toEqual(expect.arrayContaining(['A', 'B']));
+    // The same lists before any upload, for "See Allowed Values" on the Imports page; both ids are needed.
+    expect(await get<ImportChoicesDTO>(t.agent, `${base}/choices?locationId=${created.locationId}&academicSessionId=${created.academicSessionId}`)).toEqual(choices);
+    expectError(await t.agent.get(`${API}${base}/choices?locationId=${created.locationId}`), 400, 'VALIDATION_FAILED');
     expectError(await t.agent.post(`${API}${base}/${id}/bulk-fix`).send({ field: 'studentName', from: 'Dev Rao', to: 'X' }), 400, 'VALIDATION_FAILED');
     expect(await post<ImportBulkFixResultDTO>(t.agent, `${base}/${id}/bulk-fix`, { field: 'className', from: 'Class Eight', to: eight.name })).toEqual({ matched: 2, changed: 2 });
     expect((await post<ImportDTO>(t.agent, `${base}/${id}/validate`)).summary).toMatchObject({ ready: 3, needsAttention: 2 }); // rows 2, 3, 4 ready; 5 (maybe the same child) and 6 (no parent) not

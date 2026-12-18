@@ -17,6 +17,7 @@ import { SubjectsDrawer } from '../subjects-drawer';
 import type { ReactNode } from 'react';
 import { MoveCampusDrawer } from '../exit-dialogs';
 import { ImportPage } from '../import-page';
+import { ImportsPage } from '../imports-page';
 import { PromotionPage } from '../promotion-page';
 import { AccessTab } from '../tabs/access-tab';
 import { DocumentsTab } from '../tabs/documents-tab';
@@ -720,7 +721,10 @@ describe('Import review (Module 4, Part 4)', () => {
     expect(await screen.findByTestId('import-summary')).toHaveTextContent('1,000 rows: 965 ready, 35 need attention');
     const groups = await screen.findAllByTestId('issue-group');
     expect(groups[0]).toHaveTextContent(/must fix.*same admission number twice in the file.*20 rows/i);
-    expect(groups[1]).toHaveTextContent(/good to know.*parent already in the school/i);
+    // “Good to know” notes have nothing to fix, so they wait behind a fold.
+    expect(groups).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: /show notes, nothing to fix \(1\)/i }));
+    expect((await screen.findAllByTestId('issue-group'))[1]).toHaveTextContent(/good to know.*parent already in the school/i);
     expect(screen.getByRole('link', { name: /download error report/i })).toHaveAttribute('href', '/api/v1/students/imports/imp1/issues.csv');
     expect(api.callsTo('/map', 'POST')[0]!.body).toMatchObject({ mapping: { studentName: 'Student Name', guardianPhone: 'Mobile' } });
     expect(screen.getByRole('button', { name: /import ready rows/i })).toBeEnabled();
@@ -800,7 +804,7 @@ describe('Import review tools (bulk student import)', () => {
     const api = setup();
     const user = userEvent.setup();
     expect(await screen.findAllByText('All columns')).toHaveLength(2);
-    expect(screen.getByText('Left out')).toBeInTheDocument();
+    expect(within(screen.getByLabelText('Rows')).getByText('Left out')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Different Student' }));
     await waitFor(() => expect(api.callsTo('/rows/acknowledge', 'POST')[0]?.body).toEqual({ rowIds: ['r5'] }));
@@ -1032,5 +1036,35 @@ describe('Documents tab (Module 4, Part 4)', () => {
     expect(screen.getByRole('button', { name: /upload birth certificate/i })).toBeInTheDocument();
     expect(screen.getByRole('form', { name: /upload a document/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/^type/i)).toHaveTextContent('Birth certificate');
+  });
+});
+
+describe('Allowed values (bulk student import)', () => {
+  it('BI-UI-9: the Imports page shows this campus’s classes and sections and the fixed lists, ready to copy, before any upload', async () => {
+    const api = mockApi('SCHOOL_ADMIN', {
+      ...schoolHandlers(),
+      [`GET ${API}/students/imports`]: { data: [] },
+      [`GET ${API}/students/imports/choices`]: { data: { classes: [{ name: 'Class VIII', code: 'VIII', sections: ['A', 'B'] }, { name: 'Nursery', code: 'NUR', sections: [] }] } },
+    });
+    renderWithApp(
+      <Ready>
+        <StudentContextProvider>
+          <ImportsPage />
+        </StudentContextProvider>
+      </Ready>,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /see allowed values/i }));
+    const popup = await screen.findByRole('dialog', { name: /allowed values/i });
+    expect(popup).toHaveTextContent(/for Mohali Campus · 2026-27/);
+    const classes = await within(popup).findByRole('region', { name: 'Class' });
+    expect(within(classes).getByRole('button', { name: 'Copy Class VIII' })).toHaveTextContent('Class VIII');
+    expect(within(popup).getByRole('region', { name: 'Section' })).toHaveTextContent('Class VIIIA, B');
+    expect(within(popup).getByRole('region', { name: 'Relationship' })).toHaveTextContent('Legal Guardian');
+    await user.click(within(popup).getByRole('button', { name: /copy the class list/i }));
+    expect(await navigator.clipboard.readText()).toBe('Class VIII\nNursery');
+    await user.click(within(popup).getByRole('button', { name: 'Copy Female' }));
+    expect(await navigator.clipboard.readText()).toBe('Female');
+    expect(api.callsTo('/students/imports/choices')[0]!.path).toContain(`locationId=${LOCATION_ID}&academicSessionId=${SESSION_ID}`);
   });
 });

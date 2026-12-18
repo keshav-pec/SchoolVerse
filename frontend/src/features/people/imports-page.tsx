@@ -14,7 +14,7 @@ import { PageHeader } from '@/components/sv/page-header';
 import { api } from '@/lib/api';
 import { messageFor } from '@/lib/errors';
 import { useActiveLocations } from '../academic/api';
-import { AddSuggestedButton, AllowedValuesButton, useStaffLists } from './allowed-values';
+import { AddSuggestedButton, StaffAllowedValuesButton, useStaffLists } from './allowed-values';
 import { P, usePeopleMutation } from './api';
 import { STAFF_IMPORTS_INTRO } from './help-copy';
 
@@ -86,7 +86,7 @@ export function StaffImportsPage() {
                 <Download /> Download Sample File
               </a>
             </Button>
-            <AllowedValuesButton />
+            <StaffAllowedValuesButton />
           </div>
         </CardHeader>
         <form

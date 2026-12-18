@@ -7,6 +7,7 @@ import { ErrorState } from '@/components/sv/error-state';
 import { ImportReview, type ImportKind } from '@/components/sv/import-review';
 import { PageHeader } from '@/components/sv/page-header';
 import { api, ApiError } from '@/lib/api';
+import { StudentAllowedValuesButton } from './allowed-values';
 import { S, useStudentMutation } from './api';
 import { useImport, useImportChoices } from './lifecycle-api';
 import { StudentNotFound } from './not-found';
@@ -99,7 +100,7 @@ export function ImportPage() {
   return (
     <>
       <ImportsBackLink to="/students/imports" />
-      <PageHeader title={imp.fileName} description={`${imp.mode === 'EXISTING_STUDENTS' ? 'Existing students' : 'New admissions'} · ${IMPORT_STATUS_TEXT[imp.status]}`} />
+      <PageHeader title={imp.fileName} description={`${imp.mode === 'EXISTING_STUDENTS' ? 'Existing students' : 'New admissions'} · ${IMPORT_STATUS_TEXT[imp.status]}`} actions={<StudentAllowedValuesButton sessionId={imp.academicSessionId} locationId={imp.locationId} />} />
       {mapping ? <MappingStep imp={imp} onDone={() => setRemap(false)} /> : <ReviewStep imp={imp} onRemap={() => setRemap(true)} />}
     </>
   );

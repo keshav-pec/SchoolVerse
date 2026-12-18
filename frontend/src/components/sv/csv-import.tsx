@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { CircleCheck, FileCheck2, FileSpreadsheet, FileUp } from 'lucide-react';
+import { CircleAlert, CircleCheck, FileCheck2, FileSpreadsheet, FileUp, Info } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
 import { Pager } from '@/components/sv/pager';
+import { StatTile } from '@/components/sv/stat-tile';
 import { BackLink } from '@/components/sv/back-link';
 import { messageFor } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
@@ -211,48 +212,153 @@ export function ColumnMappingStep<F extends string>({
   );
 }
 
+export interface ImportCounts {
+  total: number;
+  ready: number;
+  needsAttention: number;
+  imported: number;
+  excluded?: number;
+  skipped?: number;
+}
+
+/** The parts of the status bar, in order. Each tile below it carries the same colour. */
+const STATUS_PARTS = [
+  { key: 'imported', label: 'Imported', bar: 'bg-success' },
+  { key: 'ready', label: 'Ready to import', bar: 'bg-mint' },
+  { key: 'needsAttention', label: 'Need fixing', bar: 'bg-sun' },
+  { key: 'excluded', label: 'Left out', bar: 'bg-control' },
+  { key: 'skipped', label: 'Already there', bar: 'bg-line' },
+] as const satisfies readonly { key: keyof ImportCounts; label: string; bar: string }[];
+
+function nextStep({ ready, needsAttention, imported }: ImportCounts): string {
+  if (needsAttention > 0 && ready > 0) return 'You can import the ready rows now, and fix the rest later.';
+  if (needsAttention > 0) return 'Fix the rows below, or leave them out. Then import.';
+  if (ready > 0) return 'Every row is ready. Press Import Ready Rows.';
+  if (imported > 0) return 'Everything in this file is imported.';
+  return 'No row is ready to import.';
+}
+
+/**
+ * The top of an import's review: one bar for where every row stands, a tile per part, the main button, and a quiet row of tools
+ * (check again, column matching, report). Parts with no rows are left out, except Ready and Need fixing.
+ * The server's sentence (“12 rows: 0 ready, 6 need attention”) stays in the page for screen readers and tests.
+ */
+export function ImportStatusCard({ counts, message, action, tools }: { counts: ImportCounts; message: string; action: ReactNode; tools?: ReactNode }) {
+  const n = (value: number) => value.toLocaleString('en-IN');
+  const parts = STATUS_PARTS.map((p) => ({ ...p, count: counts[p.key] ?? 0 })).filter((p) => p.count > 0 || p.key === 'ready' || p.key === 'needsAttention');
+  const total = Math.max(counts.total, 1);
+  return (
+    <Card className="space-y-4 p-4 sm:p-5" aria-label="Import summary">
+      <p className="sr-only" data-testid="import-summary">
+        {message}
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-56 flex-1">
+          <h2 className="text-base font-bold">
+            {n(counts.total)} row{counts.total === 1 ? '' : 's'} in your file
+          </h2>
+          <p className="text-[13px] text-muted">{nextStep(counts)}</p>
+        </div>
+        {action}
+      </div>
+      <div aria-hidden="true" className="flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-canvas">
+        {parts
+          .filter((p) => p.count > 0)
+          .map((p) => (
+            <span key={p.key} className={cn('h-full min-w-1.5 transition-all', p.bar)} style={{ width: `${(p.count / total) * 100}%` }} />
+          ))}
+      </div>
+      <div className={cn('grid grid-cols-2 gap-2', parts.length >= 4 ? 'sm:grid-cols-4' : 'sm:grid-cols-3', parts.length >= 5 && 'lg:grid-cols-5')}>
+        {parts.map((p) => (
+          <StatTile key={p.key} label={p.label} value={n(p.count)} marker={p.bar} tone={p.key === 'needsAttention' && p.count > 0 ? 'warning' : p.key === 'imported' ? 'success' : undefined} highlight={p.key === 'needsAttention' && p.count > 0} className="py-2.5" />
+        ))}
+      </div>
+      {tools && <div className="-mx-1 -mb-1 flex flex-wrap items-center gap-1 border-t border-line pt-3">{tools}</div>}
+    </Card>
+  );
+}
+
 export interface IssueGroup {
   code: string;
   title: string;
   count: number;
   fix: ReactNode;
   badge: ReactNode;
+  /** The rows it is in, shown as “In rows 2, 3, 4 and 9 more”. */
+  rows?: number[];
+  /** Nothing to fix (“Good to know”): kept behind a fold under the real problems. */
+  minor?: boolean;
   /** Extra controls under the problem, such as “change this value for every row”. */
   extra?: ReactNode;
 }
 
-/** “Problems by kind”: one line per kind of problem, with how to fix it. */
+const ROWS_SHOWN = 12;
+
+function IssueGroupLine({ g }: { g: IssueGroup }) {
+  return (
+    <li className="px-4 py-3" data-testid="issue-group">
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold">
+        {g.badge}
+        <span>{g.title}</span>
+        <span className="font-normal text-muted">
+          · {g.count.toLocaleString('en-IN')} row{g.count === 1 ? '' : 's'}
+        </span>
+      </p>
+      <p className="mt-1 text-[13px] text-muted">Fix: {g.fix}</p>
+      {g.rows && g.rows.length > 0 && (
+        <p className="mt-0.5 text-xs text-muted">
+          In row{g.rows.length === 1 ? '' : 's'} {g.rows.slice(0, ROWS_SHOWN).join(', ')}
+          {g.count > ROWS_SHOWN ? ` and ${(g.count - ROWS_SHOWN).toLocaleString('en-IN')} more` : ''}
+        </p>
+      )}
+      {g.extra}
+    </li>
+  );
+}
+
+/** “Problems by kind”: one line per kind of problem, with how to fix it. “Good to know” notes sit behind a fold. */
 export function IssueGroupsCard({ groups, query, action }: { groups: IssueGroup[]; query?: QueryState; action?: ReactNode }) {
+  const [showNotes, setShowNotes] = useState(false);
+  const problems = groups.filter((g) => !g.minor);
+  const notes = groups.filter((g) => g.minor);
   return (
     <Card className="p-0" aria-label="Problems by kind">
-      <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
-        <h2 className="flex-1 text-base font-bold">Problems by kind</h2>
+      <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+        <h2 className="w-full text-base font-bold sm:w-auto sm:flex-1">Problems by kind</h2>
         {action}
       </div>
       {query?.isLoading ? (
         <Skeleton className="m-4 h-16" />
       ) : query?.isError ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} retrying={query.isFetching} />
-      ) : groups.length === 0 ? (
-        <p className="flex items-center gap-2 px-4 py-4 text-sm text-muted">
-          <CircleCheck className="size-4 text-success" aria-hidden="true" /> No problems found.
-        </p>
       ) : (
-        <ul className="divide-y divide-line">
-          {groups.map((g) => (
-            <li key={g.code} className="space-y-1 px-4 py-3" data-testid="issue-group">
-              <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                {g.badge}
-                {g.title}
-                <span className="font-normal text-muted">
-                  · {g.count} row{g.count === 1 ? '' : 's'}
-                </span>
-              </p>
-              <p className="text-[13px] text-muted">Fix: {g.fix}</p>
-              {g.extra}
-            </li>
-          ))}
-        </ul>
+        <>
+          {problems.length === 0 ? (
+            <p className="flex items-center gap-2 px-4 py-4 text-sm text-muted">
+              <CircleCheck className="size-4 text-success" aria-hidden="true" /> No problems found.
+            </p>
+          ) : (
+            <ul className="divide-y divide-line">
+              {problems.map((g) => (
+                <IssueGroupLine key={g.code} g={g} />
+              ))}
+            </ul>
+          )}
+          {notes.length > 0 && (
+            <div className="border-t border-line">
+              <button type="button" className="px-4 py-2.5 text-[13px] font-semibold text-brand hover:underline" aria-expanded={showNotes} onClick={() => setShowNotes((v) => !v)}>
+                {showNotes ? 'Hide notes' : `Show notes, nothing to fix (${notes.length})`}
+              </button>
+              {showNotes && (
+                <ul className="divide-y divide-line border-t border-line">
+                  {notes.map((g) => (
+                    <IssueGroupLine key={g.code} g={g} />
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </>
       )}
     </Card>
   );
@@ -275,7 +381,7 @@ export function useImportRowFilter() {
 }
 
 export type ImportRowStatus = 'READY' | 'IMPORTED' | 'NEEDS_ATTENTION' | 'SKIPPED' | 'EXCLUDED';
-const ROW_BADGE = { READY: ['success', 'Ready'], IMPORTED: ['success', 'Imported'], NEEDS_ATTENTION: ['warning', 'Needs attention'], SKIPPED: ['neutral', 'Skipped'], EXCLUDED: ['neutral', 'Left out'] } as const;
+const ROW_BADGE = { READY: ['success', 'Ready'], IMPORTED: ['success', 'Imported'], NEEDS_ATTENTION: ['warning', 'Needs fixing'], SKIPPED: ['neutral', 'Skipped'], EXCLUDED: ['neutral', 'Left out'] } as const;
 
 export interface ImportRowLine {
   rowId: string;
@@ -310,8 +416,8 @@ export function ImportRowsCard({
   const items = data?.items ?? [];
   return (
     <Card className="p-0" aria-label="Rows">
-      <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
-        <h2 className="flex-1 text-base font-bold">{allRows ? 'All rows' : 'Rows that need attention'}</h2>
+      <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+        <h2 className="flex-1 text-base font-bold">{allRows ? 'All rows' : 'Rows that need fixing'}</h2>
         {toolbar}
         <Button variant="ghost" size="sm" onClick={toggle}>
           {allRows ? 'Show only problem rows' : 'Show all rows'}
@@ -322,39 +428,46 @@ export function ImportRowsCard({
       ) : query.isError ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} retrying={query.isFetching} />
       ) : items.length === 0 ? (
-        <p className="px-4 py-4 text-sm text-muted">{allRows ? 'No rows.' : 'No row needs attention.'}</p>
+        <p className="flex items-center gap-2 px-4 py-4 text-sm text-muted">{allRows ? 'No rows.' : <><CircleCheck className="size-4 text-success" aria-hidden="true" /> No row needs fixing.</>}</p>
       ) : (
         <>
           <ul className="divide-y divide-line">
             {items.map((r) => {
               const [tone, text] = ROW_BADGE[r.status];
               return (
-                <li key={r.rowId} className="px-4 py-2.5 text-sm">
-                  <p className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs text-muted">Row {r.rowNumber}</span>
-                    <span className="font-semibold">{r.name || 'No name'}</span>
-                    <span className="text-muted">{r.detail}</span>
-                    <Badge tone={tone}>{text}</Badge>
-                    {r.link && (
-                      <Link to={r.link.to} className="text-brand hover:underline">
-                        {r.link.label}
-                      </Link>
-                    )}
-                  </p>
-                  {r.actions && <div className="mt-1.5 flex flex-wrap gap-2">{r.actions}</div>}
+                <li key={r.rowId} className="px-4 py-3 text-sm">
+                  <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+                    <div className="min-w-48 flex-1">
+                      <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="font-mono text-xs text-muted">Row {r.rowNumber}</span>
+                        <span className="font-semibold">{r.name || 'No name'}</span>
+                        <Badge tone={tone}>{text}</Badge>
+                        {r.link && (
+                          <Link to={r.link.to} className="text-[13px] font-semibold text-brand hover:underline">
+                            {r.link.label}
+                          </Link>
+                        )}
+                      </p>
+                      {r.detail && <p className="mt-0.5 text-[13px] text-muted">{r.detail}</p>}
+                    </div>
+                    {r.actions && <div className="flex flex-wrap items-center gap-1.5">{r.actions}</div>}
+                  </div>
                   {r.issues.length > 0 && (
-                    <ul className="mt-1 space-y-0.5 text-[13px] text-muted">
+                    <ul className="mt-2 space-y-1 text-[13px]">
                       {r.issues.map((i, ix) => (
-                        <li key={ix}>
-                          <span className={i.strong ? 'font-semibold text-danger' : undefined}>{i.title}</span> {i.fix}
+                        <li key={ix} className="flex gap-2">
+                          {i.strong ? <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-danger" aria-hidden="true" /> : <Info className="mt-0.5 size-3.5 shrink-0 text-muted" aria-hidden="true" />}
+                          <span className="min-w-0">
+                            <span className={i.strong ? 'font-semibold text-danger' : 'font-semibold text-ink'}>{i.title}</span> <span className="text-muted">{i.fix}</span>
+                          </span>
                         </li>
                       ))}
                     </ul>
                   )}
                   {r.source && (
-                    <details className="mt-1.5 text-[13px]">
+                    <details className="mt-2 text-[13px]">
                       <summary className="cursor-pointer font-semibold text-brand">All columns</summary>
-                      <dl className="mt-1 grid gap-x-4 gap-y-0.5 sm:grid-cols-2">
+                      <dl className="mt-1.5 grid gap-x-4 gap-y-0.5 rounded-lg bg-canvas px-3 py-2 sm:grid-cols-2">
                         {Object.entries(r.source).map(([heading, cell]) => (
                           <div key={heading} className="flex gap-2">
                             <dt className="shrink-0 text-muted">{heading}:</dt>

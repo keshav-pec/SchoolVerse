@@ -96,5 +96,14 @@ export const useImport = (importId: string | undefined) =>
 export const useImportChoices = (importId: string | undefined, enabled: boolean) =>
   useQuery({ queryKey: [...S, 'import', importId, 'choices'], queryFn: () => api.get<ImportChoicesDTO>(`/students/imports/${importId}/choices`), enabled: !!importId && enabled, staleTime: 60_000 });
 
+/** The same lists for a campus and year before any file is uploaded (the Imports page's “See Allowed Values”). */
+export const useImportChoicesFor = (sessionId: string | undefined, locationId: string | undefined) =>
+  useQuery({
+    queryKey: [...S, 'import-choices', sessionId, locationId],
+    queryFn: () => api.get<ImportChoicesDTO>(`/students/imports/choices${qs({ locationId, academicSessionId: sessionId })}`),
+    enabled: !!sessionId && !!locationId,
+    staleTime: 60_000,
+  });
+
 /** A plain link: the browser sends the session cookie, and the server answers with a CSV attachment. */
 export const IMPORT_TEMPLATE_URL = `${import.meta.env.VITE_API_URL ?? '/api/v1'}/students/imports/template.csv`;

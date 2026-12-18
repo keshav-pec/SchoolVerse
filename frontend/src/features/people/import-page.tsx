@@ -12,7 +12,7 @@ import { ErrorState } from '@/components/sv/error-state';
 import { ImportReview, type ImportKind } from '@/components/sv/import-review';
 import { PageHeader } from '@/components/sv/page-header';
 import { api, ApiError } from '@/lib/api';
-import { AddToListButton, AllowedValuesButton, useStaffLists } from './allowed-values';
+import { AddToListButton, StaffAllowedValuesButton, useStaffLists } from './allowed-values';
 import { P, usePeopleMutation } from './api';
 
 /** Fields every person needs. Their columns may be missing from the file, because each can be set for everyone on the review screen. */
@@ -140,7 +140,7 @@ export function StaffImportPage() {
   return (
     <>
       <ImportsBackLink to="/people/imports" />
-      <PageHeader title={imp.fileName} description={`${imp.mode === 'EXISTING_STAFF' ? 'Current staff' : 'New joiners'} · ${IMPORT_STATUS_TEXT[imp.status]}`} actions={<AllowedValuesButton />} />
+      <PageHeader title={imp.fileName} description={`${imp.mode === 'EXISTING_STAFF' ? 'Current staff' : 'New joiners'} · ${IMPORT_STATUS_TEXT[imp.status]}`} actions={<StaffAllowedValuesButton />} />
       {mapping && imp.ignoredHeaders.length > 0 && (
         <Alert tone="info" title="Some private columns were left out" className="mb-4">
           We did not read or save: {imp.ignoredHeaders.join(', ')}. After the import, add birth dates, government IDs and bank details on each person’s IDs & Bank tab, where they are protected. Salaries belong in Payroll.

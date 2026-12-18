@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { codeFromName, EMPLOYEE_CATEGORIES, EMPLOYEE_CATEGORY_LABELS, EMPLOYMENT_TYPE_SUGGESTIONS, STAFF_IMPORT_FIELD_LABELS, type StaffImportField } from '@shared';
-import { Copy, ListChecks, Plus, Sparkles } from 'lucide-react';
+import { Plus, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import type { ComboboxOption } from '@/components/ui/combobox';
 import { Skeleton } from '@/components/ui/skeleton';
+import { AllowedValueList, AllowedValuesButton, OtherColumns } from '@/components/sv/allowed-values';
 import { ConfirmDialog } from '@/components/sv/confirm-dialog';
 import { ErrorState } from '@/components/sv/error-state';
 import type { IssueValue } from '@/components/sv/import-review';
-import { Modal } from '@/components/sv/modal';
 import { api } from '@/lib/api';
 import { FormProblem } from '@/lib/errors';
 import { useActiveLocations } from '../academic/api';
@@ -38,15 +38,6 @@ export function useStaffLists() {
     error: queries.find((q) => q.isError)?.error ?? null,
     retry: () => queries.forEach((q) => void q.refetch()),
   };
-}
-
-async function copy(text: string, done: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast.success(done);
-  } catch {
-    toast.error('Copying did not work. Select the text and copy it yourself.');
-  }
 }
 
 const LIST_NOTES: { field: ListField; need: string; note: string }[] = [
@@ -82,48 +73,30 @@ function AllowedValuesBody() {
   return (
     <div className="space-y-4">
       {LIST_NOTES.map(({ field, need, note }) => {
-        const label = STAFF_IMPORT_FIELD_LABELS[field];
-        const options = lists[field];
         const kind = field === 'departmentName' ? 'departments' : field === 'designationName' ? 'designations' : null;
         return (
-          <section key={field} aria-label={label} className="rounded-xl border border-line p-3">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold">
-                  {label} <span className="font-normal text-muted">· {need}</span>
-                </h3>
-                <p className="text-[13px] text-muted">{note}</p>
-              </div>
-              {options.length > 0 && (
-                <Button size="sm" variant="ghost" aria-label={`Copy the ${label.toLowerCase()} list`} onClick={() => void copy(options.map((o) => o.value).join('\n'), `${label} list copied. Paste it into your sheet.`)}>
-                  <Copy /> Copy List
-                </Button>
-              )}
-            </div>
-            {options.length > 0 ? (
-              <ul className="mt-2 flex flex-wrap gap-1.5">
-                {options.map((o) => (
-                  <li key={`${o.value}|${o.hint ?? ''}`}>
-                    <button type="button" aria-label={`Copy ${o.value}`} onClick={() => void copy(o.value, `“${o.value}” copied.`)} className="rounded-lg border border-line bg-canvas px-2.5 py-1 text-left text-[13px] font-semibold select-text hover:border-brand/50 hover:bg-brand-soft">
-                      {o.value}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : kind ? (
-              <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px]">
-                <span>You have no {kind} yet.</span>
-                <AddSuggestedButton kind={kind} />
-              </div>
-            ) : (
-              <p className="mt-2 text-[13px]">
-                You have no active location yet.{' '}
-                <Link to="/school-setup/locations" className="font-semibold text-brand hover:underline">
-                  Go To Locations
-                </Link>
-              </p>
-            )}
-          </section>
+          <AllowedValueList
+            key={field}
+            label={STAFF_IMPORT_FIELD_LABELS[field]}
+            need={need}
+            note={note}
+            values={lists[field].map((o) => ({ value: o.value }))}
+            empty={
+              kind ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>You have no {kind} yet.</span>
+                  <AddSuggestedButton kind={kind} />
+                </div>
+              ) : (
+                <p>
+                  You have no active location yet.{' '}
+                  <Link to="/school-setup/locations" className="font-semibold text-brand hover:underline">
+                    Go To Locations
+                  </Link>
+                </p>
+              )
+            }
+          />
         );
       })}
       <p className="text-[13px] text-muted">
@@ -132,33 +105,17 @@ function AllowedValuesBody() {
           Go To Departments & Designations
         </Link>
       </p>
-      <section aria-label="Other columns">
-        <h3 className="text-sm font-bold">How to write the other columns</h3>
-        <dl className="mt-1 space-y-1 text-[13px]">
-          {OTHER_COLUMNS.map((c) => (
-            <div key={c.label} className="grid gap-x-3 sm:grid-cols-[10rem_1fr]">
-              <dt className="font-semibold">{c.label}</dt>
-              <dd className="text-muted">{c.text}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
+      <OtherColumns items={OTHER_COLUMNS} />
     </div>
   );
 }
 
 /** “See Allowed Values”: what can be typed in each pick-one column of the sheet, read live from the school's own lists. */
-export function AllowedValuesButton() {
-  const [open, setOpen] = useState(false);
+export function StaffAllowedValuesButton() {
   return (
-    <>
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-        <ListChecks /> See Allowed Values
-      </Button>
-      <Modal open={open} onOpenChange={setOpen} title="Allowed values" description="What you can write in each column of the sheet. Press a value to copy it. Capital letters do not matter." className="max-w-2xl">
-        <AllowedValuesBody />
-      </Modal>
-    </>
+    <AllowedValuesButton>
+      <AllowedValuesBody />
+    </AllowedValuesButton>
   );
 }
 

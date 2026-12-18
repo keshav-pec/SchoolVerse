@@ -217,6 +217,10 @@ export const createImportFieldsSchema = z
   .strict();
 export type CreateImportFields = z.output<typeof createImportFieldsSchema>;
 
+/** `GET /students/imports/choices`: the classes and sections a file for this campus and session may use, before anything is uploaded. */
+export const importChoicesQuerySchema = z.object({ locationId: uuidSchema, academicSessionId: uuidSchema }).strict();
+export type ImportChoicesQuery = z.output<typeof importChoicesQuerySchema>;
+
 /** Which file column fills which field. A field left out (or `null`) is not imported. */
 export const mapImportSchema = z
   .object({ mapping: z.partialRecord(z.enum(IMPORT_FIELDS), z.string().trim().max(120).nullable()) })

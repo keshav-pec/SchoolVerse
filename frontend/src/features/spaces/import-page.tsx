@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ConfirmDialog } from '@/components/sv/confirm-dialog';
-import { ColumnMappingStep, ImportRowsCard, ImportsBackLink, IssueGroupsCard, useImportRowFilter } from '@/components/sv/csv-import';
+import { ColumnMappingStep, ImportRowsCard, ImportsBackLink, ImportStatusCard, IssueGroupsCard, useImportRowFilter } from '@/components/sv/csv-import';
 import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
 import { PageHeader } from '@/components/sv/page-header';
@@ -46,22 +46,22 @@ function ReviewStep({ imp, onRemap }: { imp: SpaceImportDTO; onRemap: () => void
 
   return (
     <div className="space-y-4">
-      <Card className="flex flex-wrap items-center gap-4" aria-label="Import summary">
-        <div className="min-w-0 flex-1">
-          <p className="text-[15px] font-semibold" data-testid="import-summary">
-            {imp.message}
-          </p>
-          {imp.imported > 0 && <p className="text-sm text-success">{imp.imported.toLocaleString('en-IN')} already imported.</p>}
-        </div>
-        {!done && (
-          <Button variant="ghost" size="sm" onClick={onRemap}>
-            <Link2 /> Change Column Matching
+      <ImportStatusCard
+        counts={{ total: imp.rowCount, ready: imp.ready, needsAttention: imp.needsAttention, imported: imp.imported }}
+        message={imp.message}
+        action={
+          <Button onClick={() => setConfirming(true)} disabled={imp.ready === 0 || done} title={imp.ready === 0 ? 'No row is ready yet' : undefined}>
+            <Rocket /> Import Ready Rows
           </Button>
-        )}
-        <Button onClick={() => setConfirming(true)} disabled={imp.ready === 0 || done} title={imp.ready === 0 ? 'No row is ready yet' : undefined}>
-          <Rocket /> Import Ready Rows
-        </Button>
-      </Card>
+        }
+        tools={
+          !done && (
+            <Button variant="ghost" size="sm" onClick={onRemap}>
+              <Link2 /> Change Column Matching
+            </Button>
+          )
+        }
+      />
 
       <IssueGroupsCard groups={imp.issueGroups.map((g) => ({ code: g.code, title: g.title, count: g.count, fix: g.fix, badge: <Badge tone="warning">Check</Badge> }))} />
 

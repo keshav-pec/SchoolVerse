@@ -310,6 +310,12 @@ test.describe('lifecycle and parents', () => {
   test('admin imports the sample CSV: sees ready and issue counts, imports the ready rows, and a second run adds nobody', async ({ page }) => {
     await login(page, 'admin@greenfield.demo');
     await page.goto('/students/imports');
+    // The campus's own classes and the fixed lists can be checked before uploading.
+    await page.getByRole('button', { name: /see allowed values/i }).click();
+    const popup = page.getByRole('dialog', { name: /allowed values/i });
+    await expect(popup.getByRole('region', { name: 'Class' }).getByRole('button', { name: /^copy /i }).first()).toBeVisible();
+    await expect(popup.getByRole('region', { name: 'Relationship' })).toContainText('Father');
+    await popup.getByRole('button', { name: 'Close' }).click();
     await page.getByLabel('CSV file').setInputFiles(path.resolve(process.cwd(), '../backend/seed/students-sample.csv'));
     await page.getByRole('button', { name: /upload and match columns/i }).click();
     await expect(page.getByText(/we matched \d+ of 12 columns by ourselves/i)).toBeVisible();
@@ -500,7 +506,7 @@ test.describe('visual', () => {
       const imports = (await (await page.request.get('/api/v1/students/imports')).json()).data as { importId: string }[];
       if (imports[0]) {
         await page.goto(`/students/imports/${imports[0].importId}`);
-        await expect(page.getByTestId('import-summary')).toBeVisible();
+        await expect(page.getByRole('heading', { name: /rows? in your file/i })).toBeVisible();
         await page.waitForLoadState('networkidle');
         await noOverflow('import-review');
         await shot('import-review');

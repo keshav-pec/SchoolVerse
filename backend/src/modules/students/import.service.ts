@@ -11,6 +11,7 @@ import {
   type BulkFixImportData,
   type CommitImportData,
   type CreateImportFields,
+  type ImportChoicesQuery,
   type ExcludeImportRowsData,
   type FixImportRowData,
   type ImportBulkFixResultDTO,
@@ -507,7 +508,16 @@ export async function issuesCsv(ctx: ServiceContext, importId: string): Promise<
 /** The classes (with their sections) this file can be imported into, for the pickers on the review screen. */
 export async function getChoices(ctx: ServiceContext, importId: string): Promise<ImportChoicesDTO> {
   const doc = await loadImport(ctx, importId);
-  const offerings = await ClassOffering.find({ tenantId: ctx.tenantId, sessionId: doc.academicSessionId, locationId: doc.locationId, status: 'ACTIVE' }).sort({ sequenceOrder: 1 }).lean<ClassOfferingDoc[]>();
+  return classChoices(ctx, doc.academicSessionId, doc.locationId);
+}
+
+/** The same lists for a campus and session before any file is uploaded: the import page's “See Allowed Values”. */
+export async function getChoicesFor(ctx: ServiceContext, query: ImportChoicesQuery): Promise<ImportChoicesDTO> {
+  return classChoices(ctx, query.academicSessionId, query.locationId);
+}
+
+async function classChoices(ctx: ServiceContext, sessionId: string, locationId: string): Promise<ImportChoicesDTO> {
+  const offerings = await ClassOffering.find({ tenantId: ctx.tenantId, sessionId, locationId, status: 'ACTIVE' }).sort({ sequenceOrder: 1 }).lean<ClassOfferingDoc[]>();
   const sections = await SectionOffering.find({ tenantId: ctx.tenantId, classOfferingId: { $in: offerings.map((o) => o._id) }, status: 'ACTIVE' }).sort({ sectionCode: 1 }).lean<SectionOfferingDoc[]>();
   return { classes: offerings.map((o) => ({ name: o.displayName, code: o.displayCode, sections: sections.filter((s) => s.classOfferingId === o._id).map((s) => s.sectionCode) })) };
 }
