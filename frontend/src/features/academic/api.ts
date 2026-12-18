@@ -70,6 +70,14 @@ export const useClassOfferings = (sessionId: string | undefined, locationId: str
     enabled: !!sessionId && !!locationId,
   });
 
+/** Every class of a session, at all locations (each says its `locationId`). */
+export const useSessionClassOfferings = (sessionId: string | undefined) =>
+  useQuery({
+    queryKey: [...A, 'class-offerings', sessionId, 'all'],
+    queryFn: () => api.get<ClassOfferingDTO[]>(`/academic-sessions/${sessionId}/class-offerings`),
+    enabled: !!sessionId,
+  });
+
 export const useSections = (classOfferingId: string | undefined, enabled = true) =>
   useQuery({ queryKey: [...A, 'sections', classOfferingId], queryFn: () => api.get<SectionOfferingDTO[]>(`/class-offerings/${classOfferingId}/sections`), enabled: !!classOfferingId && enabled });
 

@@ -470,7 +470,7 @@ describe('Classes & Subjects tab (FSM-04)', () => {
     const api = mockApi('SCHOOL_ADMIN', {
       [`GET ${API}/academic-sessions`]: { data: [session] },
       [`GET ${API}/employees/${EMPLOYEE_ID}/academic-assignments`]: { data: [] },
-      [`GET ${API}/academic-sessions/${SESSION}/class-offerings`]: { data: [{ classOfferingId: CLASS, displayName: 'Class 8', status: 'ACTIVE' }] },
+      [`GET ${API}/academic-sessions/${SESSION}/class-offerings`]: { data: [{ classOfferingId: CLASS, locationId: MOH, displayName: 'Class 8', status: 'ACTIVE' }] },
       [`GET ${API}/class-offerings/${CLASS}/sections`]: { data: [offering('sA', { displayName: '8-A' }), offering('sB', { displayName: '8-B' })] },
       [`GET ${API}/class-offerings/${CLASS}/subjects`]: { data: [offering('jM', { subjectName: 'Mathematics' }), offering('jS', { subjectName: 'Science' })] },
       [`POST ${API}/employees/${EMPLOYEE_ID}/academic-assignments`]: ({ body }) => ({ status: 201, data: (body as { items: unknown[] }).items }),
@@ -518,7 +518,7 @@ describe('Classes & Subjects tab (FSM-04)', () => {
     const api = mockApi('SCHOOL_ADMIN', {
       [`GET ${API}/academic-sessions`]: { data: [session] },
       [`GET ${API}/employees/${EMPLOYEE_ID}/academic-assignments`]: { data: [] },
-      [`GET ${API}/academic-sessions/${SESSION}/class-offerings`]: { data: [{ classOfferingId: CLASS, displayName: 'Class 8', status: 'ACTIVE' }] },
+      [`GET ${API}/academic-sessions/${SESSION}/class-offerings`]: { data: [{ classOfferingId: CLASS, locationId: MOH, displayName: 'Class 8', status: 'ACTIVE' }, { classOfferingId: 'c9', locationId: 'another-campus', displayName: 'Class 9', status: 'ACTIVE' }] },
       [`GET ${API}/class-offerings/${CLASS}/sections`]: { data: [offering('sA', { displayName: '8-A' })] },
       [`GET ${API}/class-offerings/${CLASS}/subjects`]: { data: [offering('jM', { subjectName: 'Mathematics' }), offering('jS', { subjectName: 'Science' })] },
       [`POST ${API}/employees/${EMPLOYEE_ID}/academic-assignments`]: ({ body }) => ({ status: 201, data: (body as { items: unknown[] }).items }),
@@ -533,6 +533,14 @@ describe('Classes & Subjects tab (FSM-04)', () => {
     const dialog = await screen.findByRole('dialog', { name: /assign classes/i });
     expect(within(dialog).getAllByRole('radio').map((r) => r.getAttribute('value'))).toEqual(['SUBJECT_FACULTY', 'CLASS_TEACHER', 'HOD', 'COORDINATOR']);
     expect(within(dialog).queryByText(/co-class teacher/i)).not.toBeInTheDocument();
+    // No location to pick: the classes come from the campus they work at, which the heading names.
+    expect(within(dialog).queryByLabelText(/^location/i)).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/Mohali Campus/)).toBeInTheDocument();
+    // Only classes at the campus they work at are offered.
+    await user.click(within(dialog).getByLabelText(/^class\W*$/i));
+    expect(await screen.findByRole('option', { name: /Class 8/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Class 9/ })).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
 
     await user.click(within(dialog).getByText('Head of department'));
     expect(within(dialog).getByText(/choose a class first\. its subjects show here/i)).toBeInTheDocument();

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import {
   ACADEMIC_ASSIGNMENT_TYPE_LABELS,
@@ -23,8 +23,8 @@ import { messageFor } from '@/lib/errors';
 import { formatDateOnly } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import {
-  useClassOfferings,
   useSections,
+  useSessionClassOfferings,
   useSessions,
   useSubjectOfferings,
 } from '../../academic/api';
@@ -147,12 +147,13 @@ function AssignDialog({
 }) {
   const sessions = useSessions();
   const session = sessions.data?.find((s) => s.academicSessionId === sessionId);
-  // The server checks that the employee is placed at the location; offer only those they are placed at.
-  const placed = new Set(employee.locations.map((l) => l.locationId));
-  const locations = (session?.locations ?? []).filter((l) => placed.has(l.locationId));
+  // The server checks that the employee is placed at the location, so only classes at their campuses are offered: the main campus
+  // first. Nobody picks a location; a class's campus shows beside it only when they work at more than one.
+  const placed = new Map(employee.locations.map((l, i) => [l.locationId, l.isPrimary ? -1 : i]));
+  const locations = (session?.locations ?? []).filter((l) => placed.has(l.locationId)).sort((a, b) => placed.get(a.locationId)! - placed.get(b.locationId)!);
+  const campusName = new Map(locations.map((l) => [l.locationId, l.locationName ?? '']));
 
   const [type, setType] = useState<AcademicAssignmentType>('SUBJECT_FACULTY');
-  const [locationId, setLocationId] = useState('');
   const [classOfferingId, setClass] = useState('');
   const [sectionIds, setSectionIds] = useState<string[]>([]);
   const [subjectIds, setSubjectIds] = useState<string[]>([]);
@@ -161,16 +162,14 @@ function AssignDialog({
   const [effectiveTo, setTo] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!locationId && locations[0]) setLocationId(locations[0].locationId);
-  }, [locations, locationId]);
-
-  const classes = useClassOfferings(sessionId, locationId);
+  const classes = useSessionClassOfferings(sessionId);
   const sections = useSections(classOfferingId || undefined);
   const subjects = useSubjectOfferings(classOfferingId || undefined);
   const needsSections = NEEDS_SECTIONS.includes(type);
   const needsSubjects = NEEDS_SUBJECTS.includes(type);
-  const activeClasses = (classes.data ?? []).filter((g) => g.status === 'ACTIVE');
+  const activeClasses = (classes.data ?? [])
+    .filter((g) => g.status === 'ACTIVE' && campusName.has(g.locationId))
+    .sort((a, b) => placed.get(a.locationId)! - placed.get(b.locationId)!);
   const activeSections = (sections.data ?? []).filter((s) => s.status === 'ACTIVE');
   const activeSubjects = (subjects.data ?? []).filter((s) => s.status === 'ACTIVE');
   const count = needsSections
@@ -202,7 +201,6 @@ function AssignDialog({
 
   const submit = async () => {
     setError(null);
-    if (!locationId) return setError('Choose a location.');
     if (!classOfferingId) return setError('Choose a class.');
     if (needsSections && sectionIds.length === 0) return setError('Choose at least one section.');
     if (needsSubjects && subjectIds.length === 0) return setError('Choose at least one subject.');
@@ -258,11 +256,11 @@ function AssignDialog({
       open
       onOpenChange={(open) => !open && !create.isPending && onClose()}
       title="Assign classes"
-      description={`${employee.fullName} · ${session?.name ?? 'Academic session'}`}
+      description={[employee.fullName, session?.name ?? 'Academic session', ...locations.map((l) => l.locationName)].filter(Boolean).join(' · ')}
       className="max-w-2xl"
       footer={
         <>
-          <p className="text-sm text-muted sm:mr-auto sm:self-center" aria-live="polite">
+          <p className="order-last text-sm text-muted sm:order-none sm:mr-auto sm:self-center" aria-live="polite">
             {summary ? (
               <>
                 You are adding <b className="text-ink">{count}</b>: {summary}.
@@ -351,20 +349,7 @@ function AssignDialog({
           <StepHeading n={2} id="assign-step-class">
             Which class?
           </StepHeading>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <ComboboxField
-              label="Location"
-              required
-              value={locationId}
-              onChange={(v) => {
-                setLocationId(v);
-                setClass('');
-                setSectionIds([]);
-                setSubjectIds([]);
-              }}
-              options={locations.map((l) => ({ value: l.locationId, label: l.locationName ?? '' }))}
-              searchPlaceholder="Search locations…"
-            />
+          <div className="sm:max-w-sm">
             <ComboboxField
               label="Class"
               required
@@ -375,13 +360,15 @@ function AssignDialog({
                 setSubjectIds([]);
               }}
               placeholder="Choose…"
-              options={activeClasses.map((g) => ({ value: g.classOfferingId, label: g.displayName }))}
+              options={activeClasses.map((g) => ({ value: g.classOfferingId, label: g.displayName, ...(locations.length > 1 ? { hint: campusName.get(g.locationId) } : {}) }))}
               searchPlaceholder="Search classes…"
             />
           </div>
-          {locationId && classes.isSuccess && activeClasses.length === 0 && (
+          {locations.length > 0 && classes.isSuccess && activeClasses.length === 0 && (
             <Alert tone="warning">
-              <p>This campus has no classes in {session?.name ?? 'this session'} yet.</p>
+              <p>
+                {locations.map((l) => l.locationName).join(' and ')} {locations.length === 1 ? 'has' : 'have'} no classes in {session?.name ?? 'this session'} yet.
+              </p>
               <p className="mt-1">{setupLink}</p>
             </Alert>
           )}
