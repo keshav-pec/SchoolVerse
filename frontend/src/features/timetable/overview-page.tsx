@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ArrowRight, CalendarCheck2, ClipboardCheck, Plus, UserRoundCog } from 'lucide-react';
-import { WEEKDAY_LABELS, type TimetableOverviewDTO, type TimetablePlanDTO, type TimetableReadinessAreaDTO, type TimetableReadinessItemDTO } from '@shared';
+import { type TimetableOverviewDTO, type TimetablePlanDTO, type TimetableReadinessAreaDTO, type TimetableReadinessItemDTO } from '@shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -12,10 +12,11 @@ import { TabIntro } from '@/components/sv/help';
 import { PageHeader } from '@/components/sv/page-header';
 import { StatTile } from '@/components/sv/stat-tile';
 import { useAuth } from '@/lib/auth';
-import { formatDateOnly } from '@/lib/format';
+import { formatDateOnly, formatWeekdays } from '@/lib/format';
 import { useReadiness } from './api';
 import { CreatePlanCard, useTimetablePlan } from './context';
 import { useOverview } from './ops/api';
+import { VersionsSection } from './ops/versions-section';
 import { OVERVIEW_INTRO } from './help-copy';
 import { isDraft, onVersion, scheduleUrl, setupUrl } from './schedule/working';
 
@@ -83,18 +84,9 @@ function StatusCard({ plan, o, setupBlocked }: { plan: TimetablePlanDTO; o: Time
             {o.statusLine}
           </h2>
           <p className="text-sm text-muted">
-            {plan.planName} · {formatDateOnly(plan.effectiveFrom)} to {formatDateOnly(plan.effectiveTo)} · {plan.operatingDays.map((d) => WEEKDAY_LABELS[d].slice(0, 3)).join(', ')}
+            {plan.planName} · {formatDateOnly(plan.effectiveFrom)} to {formatDateOnly(plan.effectiveTo)} · {formatWeekdays(plan.operatingDays)}
           </p>
-          {o.draftVersionId && (o.publishedName || o.draftCount > 1) && (
-            <p className="text-sm text-muted">
-              {o.publishedName && <>The school follows {o.publishedName}. </>}
-              {o.draftCount > 1 && (
-                <Link to="/timetable/versions" className="font-semibold text-brand hover:underline">
-                  See All {o.draftCount} Drafts
-                </Link>
-              )}
-            </p>
-          )}
+          {o.draftVersionId && o.publishedName && <p className="text-sm text-muted">The school follows {o.publishedName}.</p>}
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           {!none && canStart && (
@@ -135,8 +127,10 @@ function StatusCard({ plan, o, setupBlocked }: { plan: TimetablePlanDTO; o: Time
   );
 }
 
-/** `/timetable`. Where the timetable stands, and what is still missing in the setup. When nothing is missing, the setup part is not shown. */
+/** `/timetable`. Where the timetable stands, every version of it, and what is still missing in the setup. When nothing is missing, the setup part is not shown. */
 export function TimetableOverviewPage() {
+  const { can } = useAuth();
+  const canSetup = can('timetable:setup:manage');
   const { plan, version, loading } = useTimetablePlan();
   const readiness = useReadiness(plan?.planId);
   const overview = useOverview(plan?.locationId, plan?.academicSessionId, version && isDraft(version) ? version.versionId : undefined);
@@ -148,7 +142,8 @@ export function TimetableOverviewPage() {
       <PageHeader
         title="Timetable Overview"
         actions={
-          plan && (
+          plan &&
+          canSetup && (
             <Button asChild variant="outline">
               <Link to={version ? setupUrl(version.versionId, 'week') : '/timetable/setup'}>Open Setup</Link>
             </Button>
@@ -168,8 +163,9 @@ export function TimetableOverviewPage() {
             {overview.isLoading && <Skeleton className="h-40 rounded-card" role="status" aria-label="Loading the timetable" />}
             {overview.isError && <ErrorState error={overview.error} onRetry={() => void overview.refetch()} />}
             {overview.data && <StatusCard plan={plan} o={overview.data} setupBlocked={!r || !r.canSmartDraft} />}
+            <VersionsSection />
             {readiness.isError && <ErrorState error={readiness.error} onRetry={() => void readiness.refetch()} />}
-            {r && missing.length > 0 && (
+            {canSetup && r && missing.length > 0 && (
               <section className="space-y-3" aria-label="Setup to finish">
                 <div>
                   <h2 className="text-base font-bold" aria-live="polite">

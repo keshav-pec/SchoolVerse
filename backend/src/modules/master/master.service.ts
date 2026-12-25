@@ -30,7 +30,7 @@ const SCOPE_STATUSES: Record<MasterLocationScope, LocationStatus[]> = {
   all: ['DRAFT', 'ACTIVE', 'INACTIVE', 'ARCHIVED'],
 };
 
-export function toMasterLocationDTO(doc: LocationDoc, school: Pick<SchoolDoc, 'defaultTimezone' | 'defaultCurrency' | 'defaultLocale'>): MasterLocationDTO {
+export function toMasterLocationDTO(doc: LocationDoc, school: Pick<SchoolDoc, 'defaultTimezone' | 'defaultCurrency' | 'defaultLocale' | 'defaultSchoolDays'>): MasterLocationDTO {
   const defaults = effectiveDefaults(doc, school);
   return {
     locationId: doc._id,

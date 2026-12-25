@@ -39,7 +39,6 @@ import {
   CalendarCheck2,
   CalendarClock,
   CalendarDays,
-  GitBranch,
   CalendarRange,
   CalendarOff, ClipboardCheck, ClipboardList,
   SlidersHorizontal,
@@ -66,7 +65,7 @@ import { usePendingRequestCount } from '@/features/people/api';
 import { useFinanceAttentionCount } from '@/features/finance/attention-page';
 import { useSpaceAttentionCount } from '@/features/spaces/attention';
 import { useScheduleAttentionCount } from '@/features/timetable/schedule/attention-count';
-import { hasTimetableJob } from '@/routes/guards';
+import { TIMETABLE_OVERVIEW } from '@/routes/guards';
 import { useAttentionCount } from '@/features/students/api';
 import { usePendingStudentRequests } from '@/features/students/lifecycle-api';
 import { useAuth, useSession } from '@/lib/auth';
@@ -172,14 +171,12 @@ const NAV: NavSection[] = [
   {
     label: 'Timetable',
     items: [
-      { to: '/timetable', label: 'Overview', Icon: CalendarRange, permission: 'timetable:setup:manage', end: true },
+      { to: '/timetable', label: 'Overview', Icon: CalendarRange, permission: 'timetable:view', when: (_u, can) => TIMETABLE_OVERVIEW.some((p) => can(p)), end: true },
       { to: '/timetable/setup', label: 'Setup', Icon: Settings2, permission: 'timetable:setup:manage' },
       { to: '/timetable/schedule', label: 'Schedule', Icon: CalendarCheck2, permission: 'timetable:entry:edit' },
       { to: '/timetable/attention', label: 'Needs Attention', Icon: ListChecks, permission: 'timetable:entry:edit', badge: 'timetable-attention' },
       { to: '/timetable/daily', label: 'Daily Operations', Icon: CalendarClock, permission: 'timetable:view', when: (_u, can) => can('timetable:override:manage') || can('timetable:substitution:manage') || can('timetable:report:view') },
-      { to: '/timetable/versions', label: 'Versions', Icon: GitBranch, permission: 'timetable:view', when: (_u, can) => can('timetable:draft:create') || can('timetable:review') || can('timetable:publish') },
       { to: '/timetable/reports', label: 'Reports', Icon: FileBarChart, permission: 'timetable:report:view' },
-      { to: '/timetable/views', label: 'Views', Icon: CalendarDays, permission: 'timetable:view', when: (_u, can) => hasTimetableJob(can) },
     ],
   },
   {
@@ -293,12 +290,10 @@ const CRUMBS: [string, string[]][] = [
   ['/finance/fees', ['Finance', 'Student Fees']],
   ['/finance/settings', ['Finance', 'Settings']],
   ['/finance', ['Finance', 'Overview']],
-  ['/timetable/versions/new', ['Timetable', 'Versions', 'New Version']],
-  ['/timetable/versions/', ['Timetable', 'Versions', 'Review And Publish']],
-  ['/timetable/versions', ['Timetable', 'Versions']],
+  ['/timetable/versions/new', ['Timetable', 'New Version']],
+  ['/timetable/versions/', ['Timetable', 'Review And Publish']],
   ['/timetable/daily', ['Timetable', 'Daily Operations']],
   ['/timetable/reports', ['Timetable', 'Reports']],
-  ['/timetable/views', ['Timetable', 'Views']],
   ['/me/timetable', ['People', 'My Timetable']],
   ['/exams/rules', ['Exams', 'Exam Rules']],
   ['/exams/access', ['Exams', 'Exam Access']],

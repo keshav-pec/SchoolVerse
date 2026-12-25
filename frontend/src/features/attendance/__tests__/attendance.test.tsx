@@ -410,7 +410,7 @@ describe('Attendance Setup (Module 9, Part 2)', () => {
       [`PUT ${API}/attendance/policies/draft`]: { data: policy({ revision: 1 }) },
       [`POST ${API}/attendance/policies/p1/publish`]: { data: policy({ status: 'PUBLISHED', versionNumber: 1, effectiveFrom: '2026-04-01' }) },
     });
-    await user.click(await screen.findByRole('checkbox', { name: /same days as the timetable/i }));
+    await user.click(await screen.findByRole('checkbox', { name: /same days as in school setup/i }));
     for (const d of ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']) await user.click(screen.getByRole('checkbox', { name: d }));
     await user.click(screen.getByRole('button', { name: 'Save Draft' }));
     expect(await screen.findByText('Pick at least one day.')).toBeInTheDocument();

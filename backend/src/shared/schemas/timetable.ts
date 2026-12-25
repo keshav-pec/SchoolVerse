@@ -41,7 +41,6 @@ export const createTimetablePlanSchema = z
     planName: requiredText('Plan name', 100).optional(),
     effectiveFrom: optionalDateSchema,
     effectiveTo: optionalDateSchema,
-    operatingDays: weekdaysSchema.min(1, { message: 'Choose at least one school day.' }).optional(),
     capacityPolicy: z.enum(CAPACITY_POLICIES).optional(),
     transitionMinutes: intRange(0, 240).optional(),
   })
@@ -54,7 +53,6 @@ export const updateTimetablePlanSchema = z
     planName: requiredText('Plan name', 100).optional(),
     effectiveFrom: optionalDateSchema,
     effectiveTo: optionalDateSchema,
-    operatingDays: weekdaysSchema.min(1, { message: 'Choose at least one school day.' }).optional(),
     capacityPolicy: z.enum(CAPACITY_POLICIES).optional(),
     transitionMinutes: intRange(0, 240).optional(),
     defaultMaxPerDay: nullableInt(1, 12).optional(),

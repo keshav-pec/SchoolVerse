@@ -27,4 +27,4 @@ A student's schedule is the section's lessons plus the Teaching Groups the stude
 - Overrides are checked by the same clash checker as the weekly timetable, on the real date.
 - Hard clashes are never saved. Security is checked on the server: your tenant, the caller's campus, and published versions only for anyone who does not build the timetable.
 
-**Several setups.** A campus and year can have more than one `timetable_plans` row, because a version started from scratch has its own school days and periods. `timetableService` picks the one behind the timetable that runs on the date. Never query the plans yourself.
+**Several setups.** A campus and year can have more than one `timetable_plans` row, because a version started from scratch has its own Daily Periods and Subject Needs. The school days are the campus's (School Setup); each open setup keeps a copy that follows them. `timetableService` picks the one behind the timetable that runs on the date. Never query the plans yourself.

@@ -9,6 +9,8 @@ import {
   type BellGeneratePreviewDTO,
   type BellGenerateResultDTO,
   type BellPeriodDTO,
+  type LocationDetailDTO,
+  type SchoolDTO,
   type BellResolutionDTO,
   type BellScheduleDTO,
   type FacultyAvailabilityDTO,
@@ -28,6 +30,8 @@ import {
 import { AuditEvent } from '../src/modules/audit/audit.model';
 import { withTransaction } from '../src/db/transaction';
 import { runOfferingCleanup } from '../src/modules/academic/cleanup';
+import { School } from '../src/modules/school/school.model';
+import { backfillSchoolDays } from '../src/modules/timetable/school-days';
 import { registerPeriodUsage } from '../src/modules/timetable/usage';
 import { Availability, AvailabilityException, BellAssignment, BellPeriod, BellSchedule, ChangeSet, ConflictOverride, EntryFaculty, EntrySection, GenerationRun, GroupMembership, Override, OverrideFaculty, Requirement, RunItem, TeachingGroup, TimetableEntry, TimetableGrant, TimetablePlan, TimetableVersion, WorkloadRule } from '../src/modules/timetable/models';
 import { SecurityEvent } from '../src/platform/identity/security-event.model';
@@ -60,9 +64,11 @@ describe('timetable plan and school week (TT-01, TT-02)', () => {
     expect(await TimetablePlan.countDocuments({ tenantId: t.tenantId })).toBe(1);
   });
 
-  it('QA TT-01: school days are stored, never assumed; a campus that is not in the session, a closed session and bad dates are refused', async () => {
+  it('QA TT-01: the school days come from School Setup, never from the request; a campus that is not in the session, a closed session and bad dates are refused', async () => {
     const t = await timetableSchool();
-    const five = data(await t.tt.post('/timetable-plans', { locationId: t.chd.locationId, academicSessionId: t.sessionId, operatingDays: ['FRI', 'MON', 'WED', 'TUE', 'THU'], planName: 'Chandigarh week' }).expect(201)) as TimetablePlanDTO;
+    await t.tt.patch(`/locations/${t.chd.locationId}`, { schoolDaysOverride: ['FRI', 'MON', 'WED', 'TUE', 'THU'] }).expect(200);
+    expectError(await t.tt.post('/timetable-plans', { locationId: t.chd.locationId, academicSessionId: t.sessionId, operatingDays: ['SUN'] }), 400, 'VALIDATION_FAILED');
+    const five = data(await t.tt.post('/timetable-plans', { locationId: t.chd.locationId, academicSessionId: t.sessionId, planName: 'Chandigarh week' }).expect(201)) as TimetablePlanDTO;
     expect(five.operatingDays).toEqual(['MON', 'TUE', 'WED', 'THU', 'FRI']);
     expectError(await t.tt.post('/timetable-plans', { locationId: t.pkl.locationId, academicSessionId: t.sessionId }), 409, 'LOCATION_NOT_IN_SESSION');
     expectError(await t.tt.patch(`/timetable-plans/${t.planId}`, { version: 1, effectiveFrom: '2020-01-01' }), 422, 'PLAN_DATES_INVALID');
@@ -75,17 +81,72 @@ describe('timetable plan and school week (TT-01, TT-02)', () => {
   it('QA TT-02: a school day with lessons on it cannot be removed; an edit from an old copy is a version conflict; archiving and restoring keep everything', async () => {
     const t = await timetableSchool();
     registerPeriodUsage('test.saturday', async (q) => ({ count: q.weekday === 'SAT' ? 12 : 0, examples: q.weekday === 'SAT' ? ['8-A Maths, Saturday Period 1'] : [] }));
-    const blocked = expectError(await t.tt.patch(`/timetable-plans/${t.planId}`, { version: 1, operatingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'] }), 409, 'OPERATING_DAY_IN_USE');
-    expect(blocked.message).toBe('12 lessons are on Saturday. Clear them first.');
+    const days = (schoolDaysOverride: string[] | null) => t.tt.patch(`/locations/${t.moh.locationId}`, { schoolDaysOverride });
+    const blocked = expectError(await days(['MON', 'TUE', 'WED', 'THU', 'FRI']), 409, 'OPERATING_DAY_IN_USE');
+    expect(blocked.message).toMatch(/^Mohali Campus has 12 lessons on Saturday in its timetable\. Take them out first\./);
+    expect(blocked.details.fields).toEqual({ schoolDaysOverride: blocked.message });
+    expect((await t.getData<LocationDetailDTO>(`/locations/${t.moh.locationId}`)).schoolDaysOverride).toBeNull();
     registerPeriodUsage('test.saturday', async () => ({ count: 0, examples: [] }));
-    const five = t.unwrap<TimetablePlanDTO>(await t.tt.patch(`/timetable-plans/${t.planId}`, { version: 1, operatingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'], capacityPolicy: 'BLOCK' }));
-    expect(five).toMatchObject({ operatingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'], capacityPolicy: 'BLOCK', version: 2 });
+    t.unwrap(await days(['MON', 'TUE', 'WED', 'THU', 'FRI']));
+    expect(await t.getData<TimetablePlanDTO>(`/timetable-plans/${t.planId}`)).toMatchObject({ operatingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'], version: 2 });
     expectError(await t.tt.patch(`/timetable-plans/${t.planId}`, { version: 1, planName: 'Stale' }), 409, 'VERSION_CONFLICT');
     const archived = t.unwrap<TimetablePlanDTO>(await t.tt.post(`/timetable-plans/${t.planId}/status`, { to: 'ARCHIVED' }));
     expect(archived.status).toBe('ARCHIVED');
     expectError(await t.tt.patch(`/timetable-plans/${t.planId}`, { version: archived.version, planName: 'x' }), 409, 'PLAN_READ_ONLY');
-    expect(t.unwrap<TimetablePlanDTO>(await t.tt.post(`/timetable-plans/${t.planId}/status`, { to: 'DRAFT' })).status).toBe('DRAFT');
+    // An archived plan keeps the days it had. Bringing it back gives it the campus's days of now.
+    t.unwrap(await days(null));
+    expect((await t.getData<TimetablePlanDTO>(`/timetable-plans/${t.planId}`)).operatingDays).toHaveLength(5);
+    const restored = t.unwrap<TimetablePlanDTO>(await t.tt.post(`/timetable-plans/${t.planId}/status`, { to: 'DRAFT' }));
+    expect(restored.status).toBe('DRAFT');
+    expect(restored.operatingDays).toHaveLength(6);
     expect((await AuditEvent.find({ tenantId: t.tenantId, entityType: 'timetable_plan', entityId: t.planId }).lean()).map((e) => e.action).sort()).toEqual(['timetable_plan.archived', 'timetable_plan.created', 'timetable_plan.restored', 'timetable_plan.updated']);
+  });
+
+  it('QA TT-02: the school default reaches every campus without its own days, and a closed year keeps the days it ran on', async () => {
+    const t = await timetableSchool();
+    const chd = t.unwrap<TimetablePlanDTO>(await t.tt.post('/timetable-plans', { locationId: t.chd.locationId, academicSessionId: t.sessionId }), 201);
+    t.unwrap(await t.tt.patch(`/locations/${t.chd.locationId}`, { schoolDaysOverride: ['MON', 'TUE', 'WED'] }));
+    const daysOf = async (planId: string) => (await t.getData<TimetablePlanDTO>(`/timetable-plans/${planId}`)).operatingDays;
+    const setDefault = (defaultSchoolDays: string[]) => t.tt.patch(`/schools/${t.school.schoolId}`, { defaultSchoolDays });
+
+    expect(t.unwrap<SchoolDTO>(await setDefault(['FRI', 'THU', 'WED', 'TUE', 'MON'])).defaultSchoolDays).toEqual(['MON', 'TUE', 'WED', 'THU', 'FRI']);
+    expect(await daysOf(t.planId)).toEqual(['MON', 'TUE', 'WED', 'THU', 'FRI']);
+    expect(await daysOf(chd.planId)).toEqual(['MON', 'TUE', 'WED']);
+    // Back to the school's days.
+    t.unwrap(await t.tt.patch(`/locations/${t.chd.locationId}`, { schoolDaysOverride: null }));
+    expect(await daysOf(chd.planId)).toEqual(['MON', 'TUE', 'WED', 'THU', 'FRI']);
+
+    // One campus that cannot follow stops the whole change and is named, so nothing is half saved.
+    registerPeriodUsage('test.friday', async (q) => ({ count: q.weekday === 'FRI' && q.planId === t.planId ? 1 : 0, examples: [] }));
+    const blocked = expectError(await setDefault(['MON', 'TUE', 'WED', 'THU']), 409, 'OPERATING_DAY_IN_USE');
+    registerPeriodUsage('test.friday', async () => ({ count: 0, examples: [] }));
+    expect(blocked.details.fields.defaultSchoolDays).toMatch(/^Mohali Campus has 1 lesson on Friday in its timetable\. Take it out first\./);
+    expect(await daysOf(chd.planId)).toHaveLength(5);
+
+    await forceStatus(t.tenantId, t.sessionId, 'CLOSED');
+    t.unwrap(await setDefault(['MON', 'TUE']));
+    expect(await daysOf(t.planId)).toHaveLength(5);
+  });
+
+  it('QA TT-02: a database from before school days moved to School Setup keeps the days each campus follows, once', async () => {
+    const t = await timetableSchool();
+    const chd = t.unwrap<TimetablePlanDTO>(await t.tt.post('/timetable-plans', { locationId: t.chd.locationId, academicSessionId: t.sessionId }), 201);
+    const scope = { tenantId: t.tenantId };
+    const old = async (moh: string[], ch: string[]) => {
+      await TimetablePlan.updateOne({ ...scope, _id: t.planId }, { $set: { operatingDays: moh } });
+      await TimetablePlan.updateOne({ ...scope, _id: chd.planId }, { $set: { operatingDays: ch } });
+      await School.collection.updateOne({ tenantId: t.tenantId }, { $unset: { defaultSchoolDays: '' } });
+    };
+    const now = async () => [(await t.getData<SchoolDTO>('/schools/current')).defaultSchoolDays, ...(await Promise.all([t.moh, t.chd].map(async (l) => (await t.getData<LocationDetailDTO>(`/locations/${l.locationId}`)).schoolDaysOverride)))];
+
+    await old(['MON', 'TUE'], ['MON', 'TUE']);
+    expect(await backfillSchoolDays()).toBe(1);
+    expect(await now()).toEqual([['MON', 'TUE'], null, null]);
+    expect(await backfillSchoolDays()).toBe(0);
+
+    await old(['MON', 'TUE'], ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']);
+    await backfillSchoolDays();
+    expect(await now()).toEqual([['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'], ['MON', 'TUE'], null]);
   });
 
   it('QA TT-02: a campus or session with a live plan cannot be switched off or closed until the plan is archived', async () => {

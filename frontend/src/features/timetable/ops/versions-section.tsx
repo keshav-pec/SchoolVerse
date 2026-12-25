@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { ArrowRight, GitCompareArrows, MoreHorizontal, Plus } from 'lucide-react';
+import { ArrowRight, GitCompareArrows, MoreHorizontal } from 'lucide-react';
 import { VERSION_PHASE_LABELS, type TimetableVersionDTO, type VersionPhase } from '@shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -9,14 +9,13 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Skeleton } from '@/components/ui/skeleton';
 import { ConfirmDialog } from '@/components/sv/confirm-dialog';
 import { ErrorState } from '@/components/sv/error-state';
-import { TabIntro } from '@/components/sv/help';
-import { PageHeader } from '@/components/sv/page-header';
+import { HelpHeading } from '@/components/sv/help';
 import { useAuth } from '@/lib/auth';
 import { formatDateOnly, formatRelative } from '@/lib/format';
 import { NameDraft } from '../schedule/name-draft';
 import { draftsOf, isDraft, publishedOf, scheduleUrl } from '../schedule/working';
 import { useTimetableMutation } from '../api';
-import { CreatePlanCard, useTimetablePlan } from '../context';
+import { useTimetablePlan } from '../context';
 import { VERSIONS_INTRO } from '../help-copy';
 import { ops, useCompare } from './api';
 
@@ -80,7 +79,7 @@ function Row({ version, previous }: { version: TimetableVersionDTO; previous: Ti
             </p>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
           {previous && version.phase !== 'DISCARDED' && (
             <Button variant="ghost" size="sm" aria-expanded={compare} onClick={() => setCompare((c) => !c)}>
               <GitCompareArrows /> Compare
@@ -139,7 +138,7 @@ function Row({ version, previous }: { version: TimetableVersionDTO; previous: Ti
         open={discard}
         onOpenChange={setDiscard}
         title={`Discard ${version.versionName}?`}
-        description="It moves to the discarded drafts at the bottom of this page. You can bring it back later. The published timetable is not touched."
+        description="It moves to the discarded drafts at the end of the list. You can bring it back later. The published timetable is not touched."
         confirmLabel="Discard Draft"
         loadingLabel="Discarding…"
         tone="danger"
@@ -151,72 +150,49 @@ function Row({ version, previous }: { version: TimetableVersionDTO; previous: Ti
   );
 }
 
-/** `/timetable/versions`: the drafts being worked on, then the published versions. New ones start here. */
-export function VersionsPage() {
-  const { can } = useAuth();
-  const { plan, versions: all, loading } = useTimetablePlan();
+/** Every version of the timetable, on the Overview: the drafts being worked on, then the published ones, then the discarded drafts (folded). */
+export function VersionsSection() {
+  const { versions: all } = useTimetablePlan();
   const [showDiscarded, setShowDiscarded] = useState(false);
   const drafts = draftsOf(all);
   const published = all.filter(isPublished);
   const discarded = all.filter((v) => v.phase === 'DISCARDED');
   /** A draft is compared with what it would replace; a published version with the one before it. */
   const previousOf = (v: TimetableVersionDTO) => (isDraft(v) ? publishedOf(all) : published[published.indexOf(v) + 1]);
+  if (all.length === 0) return null;
   return (
-    <>
-      <PageHeader
-        title="Versions"
-        actions={
-          plan &&
-          can('timetable:draft:create') && (
-            <Button asChild>
-              <Link to="/timetable/versions/new">
-                <Plus /> Create New Version
-              </Link>
-            </Button>
-          )
-        }
-      />
-      <div className="space-y-4">
-        <TabIntro title="How this works">{VERSIONS_INTRO}</TabIntro>
-        {loading && <Skeleton className="h-40 rounded-card" role="status" aria-label="Loading" />}
-        {!loading && !plan && <CreatePlanCard />}
-        {!loading && plan && drafts.length + published.length === 0 && (
-          <Card className="p-6 text-center">
-            <h2 className="text-base font-bold">No timetable yet</h2>
-            <p className="text-sm text-muted">Press Create New Version to make the first one.</p>
-          </Card>
-        )}
-        {drafts.length > 0 && (
-          <section aria-label="Drafts" className="space-y-3">
-            <h2 className="text-base font-bold">Drafts ({drafts.length})</h2>
-            {drafts.map((v) => (
-              <Row key={v.versionId} version={v} previous={previousOf(v)} />
-            ))}
-          </section>
-        )}
-        {published.length > 0 && (
-          <section aria-label="Published versions" className="space-y-3">
-            <h2 className="text-base font-bold">Published</h2>
-            {published.map((v) => (
-              <Row key={v.versionId} version={v} previous={previousOf(v)} />
-            ))}
-          </section>
-        )}
-        {discarded.length > 0 && (
-          <div>
-            <Button size="sm" variant="ghost" className="-ml-2" aria-expanded={showDiscarded} onClick={() => setShowDiscarded((o) => !o)}>
-              {showDiscarded ? 'Hide discarded drafts' : `Show discarded drafts (${discarded.length})`}
-            </Button>
-            {showDiscarded && (
-              <div className="mt-2 space-y-3">
-                {discarded.map((v) => (
-                  <Row key={v.versionId} version={v} previous={undefined} />
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    </>
+    <section aria-label="Versions" className="space-y-3">
+      <HelpHeading title="Versions" help={VERSIONS_INTRO} />
+      {drafts.length > 0 && (
+        <section aria-label="Drafts" className="space-y-3">
+          <h3 className="text-sm font-semibold text-muted">Drafts ({drafts.length})</h3>
+          {drafts.map((v) => (
+            <Row key={v.versionId} version={v} previous={previousOf(v)} />
+          ))}
+        </section>
+      )}
+      {published.length > 0 && (
+        <section aria-label="Published versions" className="space-y-3">
+          <h3 className="text-sm font-semibold text-muted">Published</h3>
+          {published.map((v) => (
+            <Row key={v.versionId} version={v} previous={previousOf(v)} />
+          ))}
+        </section>
+      )}
+      {discarded.length > 0 && (
+        <div>
+          <Button size="sm" variant="ghost" className="-ml-2" aria-expanded={showDiscarded} onClick={() => setShowDiscarded((o) => !o)}>
+            {showDiscarded ? 'Hide discarded drafts' : `Show discarded drafts (${discarded.length})`}
+          </Button>
+          {showDiscarded && (
+            <div className="mt-2 space-y-3">
+              {discarded.map((v) => (
+                <Row key={v.versionId} version={v} previous={undefined} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </section>
   );
 }

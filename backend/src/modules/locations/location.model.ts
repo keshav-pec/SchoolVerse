@@ -1,5 +1,5 @@
 import { Schema, model } from 'mongoose';
-import { LOCATION_STATUSES, LOCATION_TYPES, type LocationStatus, type LocationType } from '@shared';
+import { LOCATION_STATUSES, LOCATION_TYPES, WEEKDAYS, type LocationStatus, type LocationType, type Weekday } from '@shared';
 import { auditFields, baseSchemaOptions, uuidPrimaryKey, type AuditFields, type BaseDoc } from '../../db/plugins/base';
 import { tenantScopePlugin } from '../../db/plugins/tenant-scope';
 
@@ -36,6 +36,7 @@ export interface LocationDoc extends BaseDoc, AuditFields {
   timezoneOverride: string | null;
   currencyOverride: string | null;
   localeOverride: string | null;
+  schoolDaysOverride: Weekday[] | null;
   email: string | null;
   phone: string | null;
   alternatePhone: string | null;
@@ -77,6 +78,7 @@ const locationSchema = new Schema<LocationDoc>(
     timezoneOverride: { type: String, default: null },
     currencyOverride: { type: String, default: null },
     localeOverride: { type: String, default: null },
+    schoolDaysOverride: { type: [{ type: String, enum: WEEKDAYS }], default: null },
     email: { type: String, default: null },
     phone: { type: String, default: null },
     alternatePhone: { type: String, default: null },

@@ -5,7 +5,6 @@ import {
   createExamLayoutSchema,
   createExamRulesSchema,
   createExamSchema,
-  DEFAULT_SCHOOL_DAYS,
   examBundlePermissions,
   fillSeatsSchema,
   permissionsFor,
@@ -81,7 +80,7 @@ export async function seedExamsDemo(ctx: ServiceContext, input: { mohaliId: stri
   await approveLayout(approver, layout.layoutId, { revision: layout.revision });
 
   const today = await todayAtSchool(ctx);
-  const schoolDays = (await timetableService.getSchoolDays(ctx, input.mohaliId, session._id)) ?? DEFAULT_SCHOOL_DAYS;
+  const schoolDays = await timetableService.getSchoolDays(ctx, input.mohaliId, session._id);
   const maths = (await Subject.findOne({ tenantId: ctx.tenantId, subjectCode: 'MATH' }).lean<{ _id: string }>())?._id;
   if (!maths) throw fail('Mathematics is missing.');
   const sections = await sectionsOf(ctx, [class8]);

@@ -1,4 +1,4 @@
-import { DEFAULT_SCHOOL_DAYS, type ExpectedState, type RegisterKind, type RegisterTargetDTO, type Weekday } from '@shared';
+import { type ExpectedState, type RegisterKind, type RegisterTargetDTO, type Weekday } from '@shared';
 import { addDays } from '../../core/dates';
 import type { ServiceContext } from '../../platform/rbac/tenant-context';
 import { SectionOffering } from '../academic/offering.model';
@@ -52,7 +52,7 @@ export async function campusCalendar(ctx: ServiceContext, locationId: string, ac
   ]);
   const off = new Map(offDays.map((d) => [d.date, d.name]));
   const policyOn = (date: string) => policies.find((p) => (p.effectiveFrom ?? '') <= date && (!p.effectiveTo || p.effectiveTo >= date)) ?? null;
-  const daysOf = (p: AttendancePolicyDoc | null): Weekday[] => (p && p.schoolDays.length > 0 ? p.schoolDays : (timetableDays ?? DEFAULT_SCHOOL_DAYS));
+  const daysOf = (p: AttendancePolicyDoc | null): Weekday[] => (p && p.schoolDays.length > 0 ? p.schoolDays : timetableDays);
   return {
     locationId,
     academicSessionId,

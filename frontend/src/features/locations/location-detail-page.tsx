@@ -13,7 +13,7 @@ import { PrimaryBadge } from '@/components/sv/primary-badge';
 import { StatusPill } from '@/components/sv/status-pill';
 import { BackLink } from '@/components/sv/back-link';
 import { useAuth } from '@/lib/auth';
-import { countryName, formatAddress, formatDateOnly, formatDateTime, formatPhone } from '@/lib/format';
+import { countryName, formatAddress, formatDateOnly, formatDateTime, formatPhone, formatWeekdays } from '@/lib/format';
 import { localeLabel } from '@/lib/options';
 import { useCurrentSchool } from '../school-profile/api';
 import { ActivityTimeline } from './activity-timeline';
@@ -153,7 +153,7 @@ export function LocationDetailPage() {
             location={l}
             school={school.data}
             readOnly={archived}
-            fields={['timezoneOverride', 'currencyOverride', 'localeOverride']}
+            fields={['timezoneOverride', 'currencyOverride', 'localeOverride', 'schoolDaysOverride']}
             successMessage="Operational defaults updated."
             editor={(form) => <DefaultsFields form={form} school={school.data!} />}
             view={
@@ -169,6 +169,10 @@ export function LocationDetailPage() {
                 <Item label="Language & region">
                   {localeLabel(d.locale)}
                   <Inherited inherited={d.inherited.locale} />
+                </Item>
+                <Item label="School days">
+                  {formatWeekdays(d.schoolDays)}
+                  <Inherited inherited={d.inherited.schoolDays} />
                 </Item>
               </DefinitionList>
             }

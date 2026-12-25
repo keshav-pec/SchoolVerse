@@ -93,7 +93,6 @@ export const DEFAULT_ATTENDANCE_SETTINGS: AttendanceSettings = {
 };
 
 /** When no school days are set and the campus has no timetable plan. */
-export const DEFAULT_SCHOOL_DAYS: Weekday[] = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 
 // ───────────────────────────────────────────────────────────── job bundle
 

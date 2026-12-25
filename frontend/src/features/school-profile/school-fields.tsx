@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useWatch, type UseFormReturn } from 'react-hook-form';
 import { Check, LoaderCircle, Sparkles } from 'lucide-react';
-import { DEFAULT_CURRENCY, DEFAULT_LOCALE, DEFAULT_TIMEZONE, SCHOOL_CODE_TAKEN_MESSAGE, type SchoolDTO } from '@shared';
+import { DEFAULT_CURRENCY, DEFAULT_LOCALE, DEFAULT_OPERATING_DAYS, DEFAULT_TIMEZONE, SCHOOL_CODE_TAKEN_MESSAGE, type SchoolDTO, type Weekday } from '@shared';
 import { ComboboxField, FormComboboxField, TextField } from '@/components/ui/field';
 import { useDebouncedValue } from '@/hooks/use-debounce';
 import { currencyOptions, LOCALE_OPTIONS, timeZoneOptions } from '@/lib/options';
@@ -20,6 +20,7 @@ export interface SchoolFormValues {
   defaultTimezone: string;
   defaultCurrency: string;
   defaultLocale: string;
+  defaultSchoolDays: Weekday[];
 }
 
 export type SchoolForm = UseFormReturn<SchoolFormValues>;
@@ -39,12 +40,13 @@ export function schoolFormValues(school: SchoolDTO | null): SchoolFormValues {
     defaultTimezone: school?.defaultTimezone ?? DEFAULT_TIMEZONE,
     defaultCurrency: school?.defaultCurrency ?? DEFAULT_CURRENCY,
     defaultLocale: school?.defaultLocale ?? DEFAULT_LOCALE,
+    defaultSchoolDays: school?.defaultSchoolDays ?? [...DEFAULT_OPERATING_DAYS],
   };
 }
 
 export const IDENTITY_FIELDS = ['displayName', 'shortName', 'legalName', 'schoolCode'] as const;
 export const CONTACT_FIELDS = ['primaryEmail', 'primaryPhone', 'alternatePhone', 'websiteUrl'] as const;
-export const DEFAULTS_FIELDS = ['defaultTimezone', 'defaultCurrency', 'defaultLocale'] as const;
+export const DEFAULTS_FIELDS = ['defaultTimezone', 'defaultCurrency', 'defaultLocale', 'defaultSchoolDays'] as const;
 
 const errorOf = (form: SchoolForm, f: keyof SchoolFormValues) => form.formState.errors[f]?.message;
 

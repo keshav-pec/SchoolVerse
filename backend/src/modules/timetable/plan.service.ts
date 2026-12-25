@@ -1,7 +1,5 @@
 import {
-  DEFAULT_OPERATING_DAYS,
   DEFAULT_TRANSITION_MINUTES,
-  WEEKDAY_LABELS,
   type CreateTimetablePlanData,
   type ListTimetablePlansQuery,
   type PlanStatus,
@@ -18,13 +16,13 @@ import type { ServiceContext } from '../../platform/rbac/tenant-context';
 import { AcademicSession, type AcademicSessionDoc } from '../academic/session.model';
 import { diffFields } from '../audit/diff';
 import { Location } from '../locations/location.model';
+import { campusSchoolDays } from '../locations/school-days';
 import { assertLocationWritable, loadLocation } from '../spaces/guards';
 import { emitTimetableEvent, recordTimetableAudit } from './audit';
 import { assertInScope, assertSessionOpen, assertVersion, loadSession, readablePlan, requireSchool, setupsOf, timetableScope, writablePlan, inScope } from './guards';
 import { TimetablePlan, type TimetablePlanDoc } from './models';
-import { findPeriodUsage } from './usage';
 
-/** TT-01, TT-02 — the timetable setup of a campus and session: the school week, the capacity rule and the workload defaults. A version started from scratch adds another one (`createFreshSetup`). */
+/** TT-01, TT-02 — the timetable setup of a campus and session: its dates (the school days come from School Setup), the capacity rule and the workload defaults. A version started from scratch adds another one (`createFreshSetup`). */
 
 const AUDITED = ['planName', 'effectiveFrom', 'effectiveTo', 'operatingDays', 'capacityPolicy', 'transitionMinutes', 'defaultMaxPerDay', 'defaultMaxConsecutive', 'defaultMaxPerWeek', 'status'] as const;
 
@@ -89,7 +87,7 @@ export async function createPlan(ctx: ServiceContext, data: CreateTimetablePlanD
           planName: data.planName ?? `${session.name} · ${location.displayName}`,
           effectiveFrom: from,
           effectiveTo: to,
-          operatingDays: sortDays(data.operatingDays ?? DEFAULT_OPERATING_DAYS),
+          operatingDays: sortDays(await campusSchoolDays(ctx, data.locationId, db)),
           capacityPolicy: data.capacityPolicy ?? 'WARN',
           transitionMinutes: data.transitionMinutes ?? DEFAULT_TRANSITION_MINUTES,
           createdBy: ctx.userId,
@@ -112,14 +110,14 @@ export async function createPlan(ctx: ServiceContext, data: CreateTimetablePlanD
 }
 
 /**
- * A blank setup beside the others of this campus and year, for a version started from scratch: no school days, no Daily Periods, no Subject
- * Needs, no teacher times. Call it in the transaction that makes the version, after `lockYear`.
+ * A blank setup beside the others of this campus and year, for a version started from scratch: no Daily Periods, no Subject Needs, no
+ * teacher times. The school days are the campus's own. Call it in the transaction that makes the version, after `lockYear`.
  */
 export async function createFreshSetup(ctx: ServiceContext, beside: TimetablePlanDoc, db: ClientSession): Promise<TimetablePlanDoc> {
   const session = await loadSession(ctx, beside.academicSessionId, db);
   const last = Math.max(...(await setupsOf(ctx, beside, db)).map((p) => p.setupNumber ?? 1));
   const [doc] = await TimetablePlan.create(
-    [{ tenantId: ctx.tenantId, schoolId: beside.schoolId, locationId: beside.locationId, academicSessionId: beside.academicSessionId, setupNumber: last + 1, planName: beside.planName, effectiveFrom: session.startDate, effectiveTo: session.endDate, operatingDays: [], transitionMinutes: DEFAULT_TRANSITION_MINUTES, createdBy: ctx.userId, updatedBy: ctx.userId }],
+    [{ tenantId: ctx.tenantId, schoolId: beside.schoolId, locationId: beside.locationId, academicSessionId: beside.academicSessionId, setupNumber: last + 1, planName: beside.planName, effectiveFrom: session.startDate, effectiveTo: session.endDate, operatingDays: sortDays(await campusSchoolDays(ctx, beside.locationId, db)), transitionMinutes: DEFAULT_TRANSITION_MINUTES, createdBy: ctx.userId, updatedBy: ctx.userId }],
     { session: db },
   );
   await recordTimetableAudit(ctx, db, { entityType: 'timetable_plan', entityId: doc!._id, action: 'timetable_plan.created', planId: doc!._id, locationId: beside.locationId, metadata: { academicSessionId: beside.academicSessionId, fromScratch: true } });
@@ -146,16 +144,8 @@ export async function updatePlan(ctx: ServiceContext, planId: string, data: Upda
   assertVersion(before.version, data.version);
   const { version: _version, ...rest } = data;
   const patch = pickDefined(rest) as Partial<TimetablePlanDoc>;
-  if (patch.operatingDays) patch.operatingDays = sortDays(patch.operatingDays);
   const session = await loadSession(ctx, before.academicSessionId);
   assertDates(patch.effectiveFrom ?? before.effectiveFrom, patch.effectiveTo ?? before.effectiveTo, session);
-
-  // A school day cannot go while lessons are on it.
-  const removed = patch.operatingDays ? before.operatingDays.filter((d) => !patch.operatingDays!.includes(d)) : [];
-  for (const day of removed) {
-    const usage = await findPeriodUsage({ tenantId: ctx.tenantId, planId, weekday: day });
-    if (usage.count > 0) throw new AppError('OPERATING_DAY_IN_USE', `${usage.count} lesson${usage.count === 1 ? ' is' : 's are'} on ${WEEKDAY_LABELS[day]}. Clear them first.`, { weekday: day, count: usage.count, examples: usage.examples });
-  }
 
   await withTransaction(async (db) => {
     const changes = diffFields(before, { ...before, ...patch }, AUDITED);
@@ -178,7 +168,9 @@ export async function changePlanStatus(ctx: ServiceContext, planId: string, to: 
     assertSessionOpen(await loadSession(ctx, before.academicSessionId));
   }
   await withTransaction(async (db) => {
-    await TimetablePlan.updateOne({ _id: planId, tenantId: ctx.tenantId }, { $set: { status: to, updatedBy: ctx.userId }, $inc: { version: 1 } }, { session: db });
+    // The campus may have changed its school days while the plan was archived.
+    const days = to === 'DRAFT' ? { operatingDays: sortDays(await campusSchoolDays(ctx, before.locationId, db)) } : {};
+    await TimetablePlan.updateOne({ _id: planId, tenantId: ctx.tenantId }, { $set: { status: to, ...days, updatedBy: ctx.userId }, $inc: { version: 1 } }, { session: db });
     await recordTimetableAudit(ctx, db, { entityType: 'timetable_plan', entityId: planId, action: to === 'ARCHIVED' ? 'timetable_plan.archived' : 'timetable_plan.restored', changes: [{ field: 'status', from, to }], planId, locationId: before.locationId });
     await emitTimetableEvent(db, ctx.tenantId, to === 'ARCHIVED' ? 'timetable.plan.archived' : 'timetable.plan.updated', { planId });
   });

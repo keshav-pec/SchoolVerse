@@ -324,7 +324,7 @@ export async function compareVersions(ctx: ServiceContext, versionId: string, to
   if (base && base.plan._id !== plan._id) {
     // Another setup has its own periods, so "moved from Period 2 to Period 3" would mean nothing. Say how big each one is instead.
     const [mine, theirs] = await Promise.all([versionId, base.version._id].map((id) => TimetableEntry.countDocuments({ tenantId: ctx.tenantId, versionId: id })));
-    return { versionId, versionName: version.versionName, toVersionId: base.version._id, toVersionName: base.version.versionName, added: mine!, removed: theirs!, moved: 0, changed: 0, unchanged: 0, changes: [], summary: `It was set up from scratch, with its own school days and periods. It has ${plural(mine!, 'lesson')}; ${base.version.versionName} has ${theirs}.` };
+    return { versionId, versionName: version.versionName, toVersionId: base.version._id, toVersionName: base.version.versionName, added: mine!, removed: theirs!, moved: 0, changed: 0, unchanged: 0, changes: [], summary: `It was set up from scratch, with its own periods. It has ${plural(mine!, 'lesson')}; ${base.version.versionName} has ${theirs}.` };
   }
   const book = await loadLite(ctx, plan, [versionId, ...(baseId ? [baseId] : [])]);
   await book.addTeachers([...book.recs.values()].flatMap((list) => list.flatMap((e) => e.teachers.map((t) => t.employeeId))));

@@ -1,16 +1,18 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router';
 import { describe, expect, it } from 'vitest';
-import { school, SCHOOL_ID } from '@/test/fixtures';
+import { location, school, SCHOOL_ID } from '@/test/fixtures';
 import { API, mockApi, renderWithApp } from '@/test/utils';
 import { AppShell } from '@/layouts/app-shell';
 import { RequireAuth, RequireSetupAccess } from '@/routes/guards';
 import { SchoolProfilePage } from '../school-profile-page';
 
+const OTHER_ID = '33333333-3333-4333-8333-333333333333';
 const base = {
   [`GET ${API}/schools/current`]: { data: school },
   [`GET ${API}/schools/${SCHOOL_ID}/identifiers`]: { data: [] },
+  [`GET ${API}/schools/${SCHOOL_ID}/locations`]: { data: { items: [location()], page: 1, pageSize: 100, total: 1 } },
 };
 
 describe('School Profile page', () => {
@@ -33,6 +35,50 @@ describe('School Profile page', () => {
     await waitFor(() => expect(api.callsTo(`/schools/${SCHOOL_ID}`, 'PATCH')).toHaveLength(1));
     expect(api.callsTo(`/schools/${SCHOOL_ID}`, 'PATCH')[0]!.body).toEqual({ displayName: 'Greenfield Senior School' });
     await waitFor(() => expect(screen.queryByRole('region', { name: /unsaved changes/i })).not.toBeInTheDocument());
+  });
+
+  it('the school days are day buttons saved with the rest of the form, and at least one day is needed', async () => {
+    const api = mockApi('SCHOOL_ADMIN', { ...base, [`PATCH ${API}/schools/${SCHOOL_ID}`]: { data: { ...school, defaultSchoolDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'] } } });
+    const user = userEvent.setup();
+    renderWithApp(<SchoolProfilePage />, { route: '/school-setup/profile' });
+    const days = await screen.findByRole('group', { name: 'School days' });
+    const day = (name: string) => within(days).getByRole('button', { name });
+    expect(day('Sat')).toHaveAttribute('aria-pressed', 'true');
+    expect(day('Sun')).toHaveAttribute('aria-pressed', 'false');
+    for (const d of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']) await user.click(day(d));
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    expect(await screen.findByText(/at least one school day/i)).toBeInTheDocument();
+    expect(api.callsTo(`/schools/${SCHOOL_ID}`, 'PATCH')).toHaveLength(0);
+    for (const d of ['Fri', 'Mon', 'Tue', 'Wed', 'Thu']) await user.click(day(d));
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(api.callsTo(`/schools/${SCHOOL_ID}`, 'PATCH')).toHaveLength(1));
+    expect(api.callsTo(`/schools/${SCHOOL_ID}`, 'PATCH')[0]!.body).toEqual({ defaultSchoolDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'] });
+  });
+
+  it('a campus can have its own school days, and a day that still has lessons is refused with the reason', async () => {
+    const other = location({ locationId: OTHER_ID, displayName: 'Delhi Campus', locationCode: 'DEL', isPrimary: false });
+    const refused = 'Delhi Campus has 3 lessons on Saturday in its timetable. Take them out first.';
+    let ok = false;
+    const api = mockApi('SCHOOL_ADMIN', {
+      ...base,
+      [`GET ${API}/schools/${SCHOOL_ID}/locations`]: { data: { items: [location(), other], page: 1, pageSize: 100, total: 2 } },
+      [`PATCH ${API}/locations/${OTHER_ID}`]: () => (ok ? { data: { ...other, schoolDaysOverride: ['MON', 'TUE', 'WED', 'THU', 'FRI'] } } : { status: 409, error: { code: 'OPERATING_DAY_IN_USE', message: refused } }),
+    });
+    const user = userEvent.setup();
+    renderWithApp(<SchoolProfilePage />, { route: '/school-setup/profile' });
+    const list = await screen.findByRole('list', { name: 'Days for each campus' });
+    expect(within(list).getAllByText(/Same as the school/)).toHaveLength(2);
+    await user.click(within(list).getByRole('button', { name: 'Change school days for Delhi Campus' }));
+    const dialog = await screen.findByRole('dialog', { name: 'School days for Delhi Campus' });
+    expect(within(dialog).getByText('(Mon to Sat)')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('checkbox', { name: /same as the school/i }));
+    await user.click(within(dialog).getByRole('button', { name: 'Sat' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save School Days' }));
+    expect(await within(dialog).findByText(refused)).toBeInTheDocument();
+    ok = true;
+    await user.click(within(dialog).getByRole('button', { name: 'Save School Days' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.callsTo(`/locations/${OTHER_ID}`, 'PATCH').at(-1)!.body).toEqual({ schoolDaysOverride: ['MON', 'TUE', 'WED', 'THU', 'FRI'] });
   });
 
   it('puts server field errors on the matching input', async () => {

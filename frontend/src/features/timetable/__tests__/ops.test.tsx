@@ -4,14 +4,17 @@ import { describe, expect, it } from 'vitest';
 import { Route, Routes } from 'react-router';
 import { Toaster } from 'sonner';
 import {
+  WEEKDAYS,
   timetableBundlePermissions,
   type AbsenceImpactDTO,
   type AffectedLessonDTO,
   type CompareDTO,
   type DailyScheduleDTO,
+  type EffectiveDayDTO,
   type EffectiveItemDTO,
   type EffectiveScheduleDTO,
   type EffectiveState,
+  type GridPeriodDTO,
   type ParentChildDTO,
   type TimetableOverviewDTO,
   type TimetableReportDTO,
@@ -19,7 +22,7 @@ import {
   type VersionPhase,
   type VersionValidationDTO,
 } from '@shared';
-import { RequireParent, RequireTimetableAny, RequireTimetableViews } from '@/routes/guards';
+import { RequireParent, RequireTimetableAny, TIMETABLE_OVERVIEW } from '@/routes/guards';
 import { CLASS_OFFERING_ID, LOCATION_ID, TIMETABLE_PLAN_ID as PLAN_ID, academicSession, classSection, masterLocation, sessionFor, timetablePlan } from '@/test/fixtures';
 import { API, Ready, mockApi, renderWithApp, type Handlers } from '@/test/utils';
 import { MyTimetablePage } from '../../me/my-timetable-page';
@@ -30,8 +33,7 @@ import { TimetableOverviewPage } from '../overview-page';
 import { DailyPage } from '../ops/daily-page';
 import { PublishPage } from '../ops/publish-page';
 import { ReportsPage } from '../ops/reports-page';
-import { VersionsPage } from '../ops/versions-page';
-import { ViewsPage } from '../ops/views-page';
+import { WeekGrid } from '../ops/week-grid';
 
 const DRAFT_ID = 'a2a2a2a2-0000-4000-8000-000000000002';
 const LIVE_ID = 'a3a3a3a3-0000-4000-8000-000000000003';
@@ -131,7 +133,7 @@ const schedule = (items: EffectiveItemDTO[], over: Partial<EffectiveScheduleDTO[
   to: TODAY,
   target: { kind: 'section', id: SECTION, label },
   planId: PLAN_ID,
-  days: [{ date: TODAY, weekday: 'MON', isSchoolDay: true, versionId: LIVE_ID, versionName: 'Version 1', items, free: [], ...over }],
+  days: [{ date: TODAY, weekday: 'MON', isSchoolDay: true, versionId: LIVE_ID, versionName: 'Version 1', items, free: [], periods: [], ...over }],
 });
 
 const daily = (over: Partial<DailyScheduleDTO> = {}): DailyScheduleDTO => ({
@@ -191,6 +193,8 @@ function base(extra: Handlers = {}): Handlers {
     [`GET ${API}/timetable-plans/${PLAN_ID}/bell-resolution`]: { data: { planId: PLAN_ID, operatingDays: plan.operatingDays, rows: [{ sectionOfferingId: SECTION, classOfferingId: CLASS_OFFERING_ID, label: '8-A', className: 'Class VIII', byDay: {}, missingDays: [], periodsNeeded: 11 }], missing: [] } },
     [`GET ${API}/teaching-groups`]: { data: [] },
     [`GET ${API}/timetable-overrides`]: { data: [] },
+    [`GET ${API}/timetable-plans/${PLAN_ID}/readiness`]: { data: { planId: PLAN_ID, ready: true, needsActions: 0, message: 'Ready to build', areas: [], canSmartDraft: true, smartDraftBlockedBy: [], counts: { sections: 1, teachers: 1, homeClassrooms: 1, specialRooms: 0, subjects: 1 } } },
+    [`GET ${API}/timetable/overview`]: { data: overview() },
     ...extra,
   };
 }
@@ -204,16 +208,12 @@ function renderAt(route: string) {
       <Routes>
         <Route path="/restricted" element={<p>Restricted page</p>} />
         <Route element={<TimetableLayout />}>
-          <Route path="/timetable" element={<TimetableOverviewPage />} />
-          <Route element={<RequireTimetableAny any={['timetable:draft:create', 'timetable:review', 'timetable:publish']} />}>
-            <Route path="/timetable/versions" element={<VersionsPage />} />
+          <Route element={<RequireTimetableAny any={TIMETABLE_OVERVIEW} />}>
+            <Route path="/timetable" element={<TimetableOverviewPage />} />
             <Route path="/timetable/versions/:id/publish" element={<PublishPage />} />
           </Route>
           <Route path="/timetable/daily" element={<DailyPage />} />
           <Route path="/timetable/reports" element={<ReportsPage />} />
-          <Route element={<RequireTimetableViews />}>
-            <Route path="/timetable/views" element={<ViewsPage />} />
-          </Route>
         </Route>
         <Route path="/me/timetable" element={<MyTimetablePage />} />
         <Route path="/schedule-stub" element={<p>Schedule</p>} />
@@ -297,11 +297,14 @@ describe('Review And Publish (TT-34 to 37)', () => {
   });
 });
 
-describe('Versions and revisions (TT-36)', () => {
+describe('Versions on the Overview (TT-36)', () => {
   it('lists the drafts first, then the published versions with their phase and dates; new versions and revisions can be made while a draft is open', async () => {
     mockApi('SCHOOL_ADMIN', base());
-    renderAt('/timetable/versions');
+    renderAt('/timetable');
     const published = await screen.findByLabelText('Version 1');
+    // The list sits under the status card, on the same page.
+    const status = await screen.findByRole('region', { name: 'Timetable status' });
+    expect(status.compareDocumentPosition(published) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(published).getByText('Published')).toBeInTheDocument();
     expect(published).toHaveTextContent('From 1 Jul 2026 to 31 Mar 2027');
     expect(published).toHaveTextContent('published by Aarav Mehta');
@@ -317,7 +320,7 @@ describe('Versions and revisions (TT-36)', () => {
     const replaced = version('a5a5a5a5-0000-4000-8000-000000000005', { versionName: 'Version 0', phase: 'SUPERSEDED', effectiveFrom: '2026-07-01', effectiveTo: '2026-06-30' });
     const dropped = { ...draft, versionName: 'Draft 3', status: 'DISCARDED' as const, phase: 'DISCARDED' as VersionPhase };
     mockApi('SCHOOL_ADMIN', base({ [`GET ${API}/timetable-plans/${PLAN_ID}/versions`]: { data: [dropped, live, replaced] } }));
-    renderAt('/timetable/versions');
+    renderAt('/timetable');
     const old = await screen.findByLabelText('Version 0');
     expect(within(old).getByText('Replaced')).toBeInTheDocument();
     expect(old).toHaveTextContent('From 1 Jul 2026, replaced by a newer version for the same day');
@@ -337,7 +340,7 @@ describe('Versions and revisions (TT-36)', () => {
       [`POST ${API}/timetable-versions/${DRAFT_ID}/restore`]: () => ((status = 'DRAFT'), { data: draft }),
       [`POST ${API}/timetable-versions/${DRAFT_ID}/clone`]: { status: 201, data: copied },
     }));
-    renderAt('/timetable/versions');
+    renderAt('/timetable');
     const user = userEvent.setup();
     const menu = async (item: string) => {
       await user.click(await screen.findByRole('button', { name: 'More actions for Revision of Version 1' }));
@@ -361,7 +364,7 @@ describe('Versions and revisions (TT-36)', () => {
 
   it('Create Revision makes the copy and opens the Schedule', async () => {
     const mock = mockApi('SCHOOL_ADMIN', base({ [`GET ${API}/timetable-plans/${PLAN_ID}/versions`]: { data: [live] }, [`POST ${API}/timetable-versions/${LIVE_ID}/clone`]: { status: 201, data: draft } }));
-    renderAt('/timetable/versions');
+    renderAt('/timetable');
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: /Create Revision/ }));
     await waitFor(() => expect(mock.callsTo('/clone', 'POST')).toHaveLength(1));
@@ -370,22 +373,16 @@ describe('Versions and revisions (TT-36)', () => {
 });
 
 describe('who can open what (TT-49)', () => {
-  it('Faculty are sent away from Versions and Review And Publish; a substitution manager is not sent away from Daily Operations', async () => {
+  it('Faculty are sent away from the timetable Overview', async () => {
     mockApi('FACULTY', base());
-    renderAt('/timetable/versions');
+    renderAt('/timetable');
     expect(await screen.findByText('Restricted page')).toBeInTheDocument();
   });
 
-  it('a teacher opening Views (any class, teacher or room) lands on their own timetable instead', async () => {
-    mockApi('FACULTY', base({ [`GET ${API}/schedule/effective`]: { data: schedule([item(E1)]) } }));
-    renderAt('/timetable/views');
-    expect(await screen.findByRole('heading', { name: 'My Timetable' })).toBeInTheDocument();
-  });
-
-  it('a Staff login with only the Substitution Manager job reaches Daily Operations but not Versions', async () => {
+  it('a Staff login with only the Substitution Manager job reaches Daily Operations but not the Overview', async () => {
     const manager = { data: { ...sessionFor('STAFF'), permissions: timetableBundlePermissions(['SUBSTITUTION_MANAGER']) } };
     mockApi('STAFF', base({ [`GET ${API}/auth/me`]: manager, [`GET ${API}/daily-schedule`]: { data: daily() } }));
-    renderAt('/timetable/versions');
+    renderAt('/timetable');
     expect(await screen.findByText('Restricted page')).toBeInTheDocument();
   });
 });
@@ -521,62 +518,71 @@ describe('Daily Operations (TT-38 to 42)', () => {
   });
 });
 
-describe('Views, My Timetable and the parent timetable (TT-43)', () => {
-  it('Views marks a substitute, a cancelled lesson and a room change, shows what was planned, and lists a teacher\'s free periods', async () => {
-    mockApi('SCHOOL_ADMIN', base({
-      [`GET ${API}/timetable/section/${SECTION}`]: {
-        data: schedule([
-          item(E1, { state: 'SUBSTITUTED', teachers: [{ employeeId: T_MEENA, fullName: 'Meena Rao', role: 'MAIN' }], original: { teachers: [{ employeeId: T_RAKESH, fullName: 'Rakesh Sharma', role: 'MAIN' }], roomName: 'Room 101', subjectName: 'Mathematics', activityName: null, periodName: 'Period 1', start: '08:00', end: '08:45' }, note: 'Mathematics today is taken by Meena Rao' }),
-          item(E2, { state: 'CANCELLED', periodId: 'p2', periodCode: 'P2', periodName: 'Period 2', start: '08:45', end: '09:30', note: 'Mathematics is cancelled: Sports day' }),
-          item(E3, { state: 'ROOM_CHANGED', periodId: 'p3', periodCode: 'P3', periodName: 'Period 3', roomName: 'Room 102', note: 'Today in Room 102' }),
-        ]),
-      },
-      [`GET ${API}/timetable/teacher/${T_RAKESH}`]: { data: schedule([item(E1)], { free: [{ periodId: 'p2', periodName: 'Period 2', start: '08:45', end: '09:30', startMin: 525, endMin: 570 }] }, 'Rakesh Sharma') },
-    }));
-    renderAt('/timetable/views');
-    const notes = await screen.findAllByTestId('lesson-note');
-    expect(notes.map((n) => n.textContent)).toEqual(['Mathematics today is taken by Meena Rao', 'Mathematics is cancelled: Sports day', 'Today in Room 102']);
-    expect(screen.getByText('Substitute')).toBeInTheDocument();
-    expect(screen.getByText('Cancelled')).toBeInTheDocument();
-    expect(screen.getByText('Room changed')).toBeInTheDocument();
-    expect(screen.getByText(/Planned: Mathematics · Rakesh Sharma · Room 101/)).toBeInTheDocument();
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('tab', { name: 'Teacher' }));
-    expect(await screen.findByLabelText('Free periods')).toHaveTextContent('Free · Period 2 08:45–09:30');
+describe('My Timetable and the parent timetable (TT-43)', () => {
+  const period = (code: string, name: string, start: string, end: string, startMin: number, endMin: number, schedulable = true): GridPeriodDTO => ({ periodId: `${code}-${start}`, periodCode: code, periodName: name, start, end, startMin, endMin, schedulable });
+  const regular = [period('P1', 'Period 1', '08:00', '08:45', 480, 525), period('BRK1', 'Short Break', '08:45', '09:00', 525, 540, false), period('P2', 'Period 2', '09:00', '09:45', 540, 585)];
+  const short = [period('P1', 'Period 1', '08:00', '08:30', 480, 510), period('BRK1', 'Short Break', '08:30', '08:40', 510, 520, false)];
+  const p2 = { periodId: 'p2', periodCode: 'P2', periodName: 'Period 2', start: '09:00', end: '09:45', startMin: 540, endMin: 585 };
+  const DATES = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20'];
+  const day = (date: string, over: Partial<EffectiveDayDTO> = {}): EffectiveDayDTO => ({ date, weekday: WEEKDAYS[(new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7]!, isSchoolDay: true, versionId: LIVE_ID, versionName: 'Version 1', items: [], free: [], periods: regular, ...over });
+  const week = (days: EffectiveDayDTO[]): EffectiveScheduleDTO => ({ from: days[0]!.date, to: days.at(-1)!.date, target: { kind: 'section', id: SECTION, label: '8-A' }, planId: PLAN_ID, days });
+
+  it('the week is one table: periods down the side, only school days across, one row per period even when Saturday is shorter, and changes marked in the box', () => {
+    const days = DATES.map((d) => day(d));
+    days[0] = day(DATES[0]!, { items: [item(E1, { state: 'SUBSTITUTED', note: 'Mathematics today is taken by Meena Rao' }), item(E2, { ...p2, subjectName: 'Science' })] });
+    days[5] = day(DATES[5]!, { items: [item(E3, { start: '08:00', end: '08:30', endMin: 510, state: 'CANCELLED', note: 'Mathematics is cancelled: Sports day' })], periods: short });
+    days[6] = day(DATES[6]!, { isSchoolDay: false, versionId: null, periods: [] });
+    renderWithApp(<WeekGrid schedule={week(days)} perspective="student" today={DATES[0]!} />);
+    const table = screen.getByRole('table', { name: 'Weekly timetable' });
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent!.replace(/\d.*|Today/, ''))).toEqual(['Period', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']);
+    expect(within(table).getByRole('columnheader', { name: /^Monday/ })).toHaveAttribute('aria-current', 'date');
+    expect(within(table).getAllByRole('rowheader').map((h) => h.textContent)).toEqual(['Period 108:00–08:45', 'Short Break', 'Period 209:00–09:45']);
+    expect(within(table).getByRole('row', { name: /^Short Break/ })).toHaveTextContent('08:45–09:00 · Sat 08:30–08:40');
+    const first = within(within(table).getByRole('row', { name: /^Period 1/ })).getAllByRole('cell');
+    expect(first[0]).toHaveTextContent('Mathematics today is taken by Meena Rao');
+    expect(within(first[0]!).getByText('Substitute')).toBeInTheDocument();
+    // Saturday's own time is said in its box.
+    expect(first[5]).toHaveTextContent('08:00–08:30');
+    expect(within(first[5]!).getByText('Cancelled')).toBeInTheDocument();
+    expect(within(within(table).getByRole('row', { name: /^Period 2/ })).getAllByRole('cell')[0]).toHaveTextContent('Science');
   });
 
-  it('when the timetable starts in the middle of the week, Views shows next week\'s Monday under its own date instead of an empty day', async () => {
-    const day = (date: string, weekday: 'MON' | 'THU', running: boolean, items: EffectiveItemDTO[]) => ({ date, weekday, isSchoolDay: true, versionId: running ? LIVE_ID : null, versionName: running ? 'Version 1' : null, items, free: [] });
-    const week = (days: EffectiveScheduleDTO['days']): EffectiveScheduleDTO => ({ from: days[0]!.date, to: days.at(-1)!.date, target: { kind: 'section', id: SECTION, label: '8-A' }, planId: PLAN_ID, days });
-    const mock = mockApi('SCHOOL_ADMIN', base({
-      [`GET ${API}/timetable/section/${SECTION}`]: (r) => ({
-        data: r.url.searchParams.get('date') === TODAY ? week([day('2026-12-14', 'MON', false, []), day('2026-12-17', 'THU', true, [item(E1)])]) : week([day('2026-12-21', 'MON', true, [item(E2, { subjectName: 'Science' })]), day('2026-12-24', 'THU', true, [item(E3)])]),
-      }),
-    }));
-    renderAt('/timetable/views');
-    const monday = await screen.findByRole('region', { name: 'Monday, 21 Dec 2026' });
-    expect(monday).toHaveTextContent('Next week. The timetable starts on 17 Dec 2026.');
-    expect(monday).toHaveTextContent('Science');
-    expect(screen.getByRole('region', { name: 'Thursday, 17 Dec 2026' })).toHaveTextContent('Mathematics');
-    expect(screen.queryByRole('region', { name: 'Monday, 14 Dec 2026' })).not.toBeInTheDocument();
-    expect(mock.callsTo(`/timetable/section/${SECTION}`, 'GET')).toHaveLength(2);
+  it('a timetable that starts in the middle of the week shows next week for the days before it, under their own date, and says so', () => {
+    const none = { versionId: null, versionName: null, periods: [] };
+    const now = week([day('2026-12-14', none), day('2026-12-17', { items: [item(E1)] })]);
+    const next = week([day('2026-12-21', { items: [item(E2, { ...p2, subjectName: 'Science' })] }), day('2026-12-24', { items: [item(E3)] })]);
+    renderWithApp(<WeekGrid schedule={now} next={next} perspective="student" today="2026-12-17" />);
+    expect(screen.getByText('The timetable starts on 17 Dec 2026. The days before it show next week.')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /Monday\s*21 Dec 2026/ })).toBeInTheDocument();
+    expect(screen.getByRole('table')).toHaveTextContent('Science');
   });
 
-  it('My Timetable shows Today first with a free period and a substitution, then the week on request, and has no edit buttons', async () => {
+  it('with nothing published the week says so instead of drawing an empty table', () => {
+    renderWithApp(<WeekGrid schedule={week([day('2026-12-14', { versionId: null, periods: [] })])} perspective="student" today="2026-12-14" />);
+    expect(screen.getByText('No timetable yet')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('My Timetable shows Today first with a free period and a substitution, then the whole week as a table with free periods, and has no edit buttons', async () => {
     const mock = mockApi('FACULTY', base({
       [`GET ${API}/schedule/effective`]: (r) =>
         r.url.searchParams.get('from') === r.url.searchParams.get('to')
           ? { data: { ...schedule([item(E1, { state: 'SUBSTITUTED', note: 'Mathematics today is taken by Rakesh Sharma' })], { free: [{ periodId: 'p2', periodName: 'Period 2', start: '08:45', end: '09:30', startMin: 525, endMin: 570 }] }, 'Rakesh Sharma'), target: { kind: 'employee', id: T_RAKESH, label: 'Rakesh Sharma' } } }
-          : { data: { ...schedule([item(E1), item(E2, { periodName: 'Period 2' })]), from: TODAY, to: TODAY } },
+          : { data: week([day('2026-12-14', { items: [item(E1)] })]) },
     }));
     renderAt('/me/timetable');
     expect(await screen.findByTestId('lesson-note')).toHaveTextContent('Mathematics today is taken by Rakesh Sharma');
     expect(screen.getByLabelText('Free periods')).toHaveTextContent('Free · Period 2');
     expect(mock.callsTo('/schedule/effective')[0]!.path).toContain('employeeId=me');
     expect(screen.queryByRole('button', { name: /edit|cancel|substitute|save/i })).not.toBeInTheDocument();
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('tab', { name: 'This Week' }));
-    await waitFor(() => expect(mock.callsTo('/schedule/effective').length).toBeGreaterThan(1));
+    await userEvent.setup().click(screen.getByRole('tab', { name: /^(This|Next) Week$/ }));
+    const table = await screen.findByRole('table', { name: 'Weekly timetable' });
+    // A teacher sees which class it is, and which periods are free.
+    expect(within(table).getByRole('row', { name: /^Period 1/ })).toHaveTextContent('8-A');
+    expect(within(table).getByRole('row', { name: /^Period 2/ })).toHaveTextContent('Free');
+    // The whole week is asked for: Monday to Sunday.
+    const asked = new URL(mock.callsTo('/schedule/effective').at(-1)!.path, 'http://x').searchParams;
+    expect((Date.parse(asked.get('to')!) - Date.parse(asked.get('from')!)) / 86_400_000).toBe(6);
   });
 
   it('the parent timetable asks for the chosen child only and shows the short note', async () => {

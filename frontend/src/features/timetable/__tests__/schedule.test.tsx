@@ -193,7 +193,7 @@ function renderAt(route: string) {
           <Route element={<TimetableLayout />}>
             <Route path="/timetable/schedule" element={<SchedulePage />} />
             <Route path="/timetable/versions/new" element={<NewVersionPage />} />
-            <Route path="/timetable/versions" element={<p>Versions page</p>} />
+            <Route path="/timetable" element={<p>Overview page</p>} />
             <Route path="/timetable/setup" element={<TimetableSetupPage />} />
             <Route path="/timetable/attention" element={<AttentionPage />} />
           </Route>
@@ -330,7 +330,7 @@ describe('Starting a version (TT-UX-05 to 09)', () => {
     const OWN_PLAN = 'b9b9b9b9-0000-4000-8000-000000000009';
     let made = false;
     const fresh = { ...version, planId: OWN_PLAN, versionNumber: 2, versionName: 'Draft 2', entryCount: 0 };
-    const blank = { ...plan, planId: OWN_PLAN, operatingDays: [], defaultBellScheduleId: null };
+    const blank = { ...plan, planId: OWN_PLAN, defaultBellScheduleId: null };
     const mock = mockApi('SCHOOL_ADMIN', base({
       [`GET ${API}/timetable-plans`]: () => ({ data: made ? [plan, blank] : [plan] }),
       [`GET ${API}/timetable-plans/${PLAN_ID}/versions`]: () => ({ data: made ? [fresh, published] : [published] }),
@@ -349,9 +349,9 @@ describe('Starting a version (TT-UX-05 to 09)', () => {
     expect(mock.callsTo(`/timetable-plans/${PLAN_ID}/versions`, 'POST')[0]!.body).toEqual({ freshSetup: true });
     expect(await screen.findByText('This setup is only for this draft.')).toBeInTheDocument();
     const steps = await screen.findByLabelText('Setup steps');
-    expect(within(steps).getAllByRole('listitem').map((li) => li.getAttribute('data-done'))).toEqual(['false', 'false', 'false']);
-    // No day is chosen for you.
-    expect(within(screen.getByRole('group', { name: 'School days' })).getAllByRole('button').every((day) => day.getAttribute('aria-pressed') === 'false')).toBe(true);
+    expect(within(steps).getAllByRole('listitem').map((li) => li.getAttribute('data-done'))).toEqual(['false', 'false']);
+    // The school days are the campus's own, so there is nothing to choose here.
+    expect(await screen.findByText('Mon, Tue')).toBeInTheDocument();
   });
 
   it('opens several drafts from one picker, keeps the one opened last, and never offers a discarded one', async () => {
@@ -379,7 +379,7 @@ describe('Starting a version (TT-UX-05 to 09)', () => {
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Version' })).toHaveTextContent('Draft 1'));
   });
 
-  it('Save Draft gives the draft a name and goes back to Versions', async () => {
+  it('Save Draft gives the draft a name and goes back to the Overview', async () => {
     const mock = mockApi('SCHOOL_ADMIN', base({ [`PATCH ${API}/timetable-versions/${VERSION_ID}`]: { data: { ...version, versionName: 'Five-day week' } } }));
     renderAt('/timetable/schedule');
     const user = userEvent.setup();
@@ -391,9 +391,9 @@ describe('Starting a version (TT-UX-05 to 09)', () => {
     expect(within(dialog).getByRole('button', { name: 'Save And Close' })).toBeDisabled();
     await user.type(name, 'Five-day week');
     await user.click(within(dialog).getByRole('button', { name: 'Save And Close' }));
-    expect(await screen.findByText('Versions page')).toBeInTheDocument();
+    expect(await screen.findByText('Overview page')).toBeInTheDocument();
     expect(mock.callsTo(`/timetable-versions/${VERSION_ID}`, 'PATCH')[0]!.body).toEqual({ versionName: 'Five-day week' });
-    expect(await screen.findByText('“Five-day week” is saved. Open it again any time from Versions.')).toBeInTheDocument();
+    expect(await screen.findByText('“Five-day week” is saved. Open it again any time from the Overview.')).toBeInTheDocument();
   });
 });
 

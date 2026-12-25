@@ -20,7 +20,10 @@ import type {
 import { api } from '@/lib/api';
 import { TT, qs } from '../api';
 
-/** Reads and calls for publishing, one-day changes, views and reports (Module 6, Part 6). Every key starts with `timetable`, so a change refreshes them all. */
+/** Reads and calls for publishing, one-day changes, timetables and reports (Module 6, Part 6). Every key starts with `timetable`, so a change refreshes them all. */
+
+export const todayIso = () => new Date().toLocaleDateString('en-CA');
+export const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** `versionId`: the draft being worked on, so the numbers are about the same draft as the other screens. */
 export const useOverview = (locationId: string | undefined, academicSessionId?: string, versionId?: string) =>
@@ -75,11 +78,6 @@ export const useRoomRecommendations = (planId: string | undefined, items: Lesson
     enabled: !!planId && items.length > 0,
     placeholderData: keepPreviousData,
   });
-
-export type ViewKind = 'section' | 'teacher' | 'space' | 'teaching-group';
-
-export const useView = (kind: ViewKind, id: string | undefined, params: { date: string; week: boolean }) =>
-  useQuery({ queryKey: [...TT, 'view', kind, id, params], queryFn: () => api.get<EffectiveScheduleDTO>(`/timetable/${kind}/${id}${qs({ date: params.date, week: params.week })}`), enabled: !!id, placeholderData: keepPreviousData });
 
 /** For the signed-in teacher or a parent's child. `target` is `employeeId=me` or `studentId=…`. */
 export const useEffective = (target: { employeeId?: string; studentId?: string } | null, range: { from: string; to: string }) =>

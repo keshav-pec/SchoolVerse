@@ -12,12 +12,11 @@ import { useAuth } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 import { CreatePlanCard, useTimetablePlan } from '../context';
 import { DAILY_INTRO } from '../help-copy';
-import { useDaily } from './api';
+import { todayIso, useDaily } from './api';
 import { CancelTab } from './cancel-tab';
 import { ExceptionsTab } from './exceptions-tab';
 import { RoomsTab } from './rooms-tab';
 import { SubstitutionsTab } from './substitutions-tab';
-import { todayIso } from './views-page';
 
 type Tab = 'exceptions' | 'substitutions' | 'rooms' | 'cancel';
 const TABS: { id: Tab; label: string }[] = [
@@ -50,8 +49,8 @@ function DayStatus({ day }: { day: DailyScheduleDTO }) {
         </p>
         <p className="text-sm text-muted">{day.message ?? counts.join(' · ')}</p>
         {day.isSchoolDay && !day.versionId && can('timetable:entry:edit') && (
-          <Link to="/timetable/versions" className="text-sm font-semibold text-brand hover:underline">
-            Go To Versions
+          <Link to="/timetable" className="text-sm font-semibold text-brand hover:underline">
+            Go To Overview
           </Link>
         )}
       </div>

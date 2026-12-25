@@ -44,6 +44,7 @@ import type {
   TenantStatus,
   UserStatus,
 } from './enums';
+import type { Weekday } from './timetable';
 import type { Permission } from './permissions';
 
 /** All IDs are permanent UUID strings. Labels are presentation only. */
@@ -134,6 +135,8 @@ export interface SchoolDTO {
   defaultTimezone: string;
   defaultCurrency: string;
   defaultLocale: string;
+  /** The days the school is open, Monday first. A campus can have its own (`schoolDaysOverride`). */
+  defaultSchoolDays: Weekday[];
   status: SchoolStatus;
   /** Whether first-time School Setup is finished. Visible to everyone who can see the school. */
   setupCompleted: boolean;
@@ -171,12 +174,13 @@ export interface LocationAddressDTO {
   country: string;
 }
 
-/** Timezone / currency / locale after inheriting from the school. */
+/** Timezone / currency / locale / school days after inheriting from the school. */
 export interface EffectiveDefaultsDTO {
   timezone: string;
   currency: string;
   locale: string;
-  inherited: { timezone: boolean; currency: boolean; locale: boolean };
+  schoolDays: Weekday[];
+  inherited: { timezone: boolean; currency: boolean; locale: boolean; schoolDays: boolean };
 }
 
 export interface LocationDTO {
@@ -192,6 +196,7 @@ export interface LocationDTO {
   timezoneOverride: string | null;
   currencyOverride: string | null;
   localeOverride: string | null;
+  schoolDaysOverride: Weekday[] | null;
   effectiveDefaults: EffectiveDefaultsDTO;
   email: string | null;
   phone: string | null;

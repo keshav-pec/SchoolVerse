@@ -57,6 +57,11 @@ export function useCreateSchool() {
   });
 }
 
+/** The timetable, attendance and exams all read their school days from the school and its campuses. */
+export function refreshSchoolDays(qc: ReturnType<typeof useQueryClient>) {
+  for (const key of ['timetable', 'attendance', 'exams']) void qc.invalidateQueries({ queryKey: [key] });
+}
+
 export function useUpdateSchool(schoolId: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -64,6 +69,7 @@ export function useUpdateSchool(schoolId: string) {
     onSuccess: (school) => {
       qc.setQueryData(schoolKeys.current, school);
       setBranding(qc, school);
+      refreshSchoolDays(qc);
       // Inherited defaults on every location depend on the school's defaults.
       void qc.invalidateQueries({ queryKey: ['locations'] });
       void qc.invalidateQueries({ queryKey: ['location'] });

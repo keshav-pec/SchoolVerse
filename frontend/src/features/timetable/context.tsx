@@ -15,13 +15,13 @@ import { useVersions } from './schedule/api';
 import { isDraft, publishedOf, rememberDraft, workingDraft } from './schedule/working';
 
 /**
- * A campus and year usually has one setup (school days, Daily Periods, Subject Needs), which the server calls a plan. A version started
+ * A campus and year usually has one setup (Daily Periods, Subject Needs), which the server calls a plan. A version started
  * from scratch has a setup of its own. So a screen asks for the plan it needs: the one of the version being worked on, or the one in use.
  */
 interface PlanValue {
   /** The setup of `version`. Setup, Schedule, Needs Attention and the Overview work on it. */
   plan: TimetablePlanDTO | undefined;
-  /** The setup of the timetable the school follows. Daily Operations, Views and Reports read it. */
+  /** The setup of the timetable the school follows. Daily Operations and Reports read it. */
   inUse: TimetablePlanDTO | undefined;
   plans: TimetablePlanDTO[];
   versions: TimetableVersionDTO[];
@@ -83,7 +83,7 @@ export function TimetableLayout() {
   );
 }
 
-/** The first thing a campus sees: one big button. Dates and school days are filled in for you. */
+/** The first thing a campus sees: one big button. The dates come from the school year and the school days from School Profile. */
 export function CreatePlanCard() {
   const ctx = useStudentContext();
   const create = useTimetableMutation(() => api.post<TimetablePlanDTO>('/timetable-plans', { locationId: ctx.locationId, academicSessionId: ctx.sessionId }), { success: 'Timetable plan created.' });
@@ -95,7 +95,7 @@ export function CreatePlanCard() {
       </span>
       <h2 className="text-xl font-extrabold">No timetable plan yet</h2>
       <p className="max-w-lg text-sm text-muted">
-        A plan holds the school week, the daily periods and what each subject needs for {ctx.location?.displayName ?? 'this campus'} in {ctx.session?.code || ctx.session?.name || 'this year'}. We fill in the dates and Monday to Saturday for you. You can change them after.
+        A plan holds the daily periods and what each subject needs for {ctx.location?.displayName ?? 'this campus'} in {ctx.session?.code || ctx.session?.name || 'this year'}. The dates and school days are filled in for you.
       </p>
       <Button size="lg" disabled={!ctx.locationId || !ctx.sessionId} loading={create.isPending} loadingText="Creating…" onClick={() => create.mutate(undefined)}>
         Create Timetable Plan

@@ -1,4 +1,4 @@
-import { minutesToClock, WEEKDAY_LABELS, type ChangeSetDTO, type GridCellDTO, type GridDTO, type GridPeriodDTO, type GridQuery, type VersionChangesDTO, type VersionHealthDTO, type Weekday } from '@shared';
+import { WEEKDAY_LABELS, type ChangeSetDTO, type GridCellDTO, type GridDTO, type GridQuery, type VersionChangesDTO, type VersionHealthDTO, type Weekday } from '@shared';
 import { AppError } from '../../../core/errors';
 import type { ServiceContext } from '../../../platform/rbac/tenant-context';
 import { resolveBell } from '../bell.resolve';
@@ -6,22 +6,13 @@ import { coverageOf, coverageRows } from '../engine/coverage';
 import { issuesFor } from '../engine/check';
 import { namerOf } from '../engine/messages';
 import { loadSnapshot } from '../engine/snapshot';
-import type { EntryRec, PeriodRec, Snapshot } from '../engine/types';
+import type { EntryRec } from '../engine/types';
 import { teacherWorkload } from '../engine/workload';
 import { ChangeSet, type ChangeSetDoc } from '../models';
-import { entryDTO, issueDTO } from './mappers';
+import { entryDTO, issueDTO, periodsOf } from './mappers';
 import { readableVersion } from './version.service';
 
 /** The weekly grid for one section, teacher, room or Teaching Group, and the reads that keep it fresh: changes since a revision, history, health. */
-
-const periodDTO = (p: PeriodRec): GridPeriodDTO => ({ periodId: p.id, periodCode: p.code, periodName: p.name, start: minutesToClock(p.startMin), end: minutesToClock(p.endMin), startMin: p.startMin, endMin: p.endMin, schedulable: p.schedulable });
-
-function periodsOf(snap: Snapshot, templateIds: Set<string>): GridPeriodDTO[] {
-  return [...snap.periods.values()]
-    .filter((p) => templateIds.has(p.templateId))
-    .sort((a, b) => a.startMin - b.startMin || a.code.localeCompare(b.code))
-    .map(periodDTO);
-}
 
 export async function getGrid(ctx: ServiceContext, versionId: string, query: GridQuery): Promise<GridDTO> {
   const { version, plan } = await readableVersion(ctx, versionId);

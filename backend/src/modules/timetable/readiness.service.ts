@@ -31,8 +31,7 @@ import { effectiveBySection } from './requirement.service';
 const FIX: Record<ReadinessFixAction, { label: string; path: string }> = {
   CREATE_PLAN: { label: 'Create Timetable Plan', path: '/timetable' },
   OPEN_GROUPS: { label: 'Open Teaching Groups', path: '/timetable/setup?tab=groups' },
-  SET_SCHOOL_WEEK: { label: 'Set School Week', path: '/timetable/setup?tab=week' },
-  SET_DAILY_PERIODS: { label: 'Set Daily Periods', path: '/timetable/setup?tab=periods' },
+  SET_DAILY_PERIODS: { label: 'Set Daily Periods', path: '/timetable/setup?tab=week' },
   ASSIGN_DAILY_PERIODS: { label: 'Choose Daily Periods', path: '/timetable/setup?tab=periods' },
   SET_SUBJECT_NEEDS: { label: 'Set Subject Needs', path: '/timetable/setup?tab=needs' },
   ASSIGN_CLASSES: { label: 'Go To Assign Classes', path: '/people' },
@@ -131,7 +130,6 @@ export async function planReadiness(ctx: ServiceContext, planId: string): Promis
   const specialRooms = rooms.filter((r) => r.tags.some((t) => t !== 'GENERAL_TEACHING')).length;
 
   // ── Time
-  if (plan.operatingDays.length === 0) items.TIME.push(item('NO_OPERATING_DAYS', plan._id, 'BLOCKER', 'Choose the days the school runs.', 0, [], 'SET_SCHOOL_WEEK'));
   const templates = await BellSchedule.countDocuments({ tenantId: ctx.tenantId, planId, status: 'ACTIVE' });
   if (templates === 0) items.TIME.push(item('NO_DAILY_PERIODS', plan._id, 'BLOCKER', 'Daily Periods are not set up yet.', 0, [], 'SET_DAILY_PERIODS'));
   else {

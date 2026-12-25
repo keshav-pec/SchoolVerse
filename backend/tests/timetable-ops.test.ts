@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AbsenceDTO, AbsenceImpactDTO, CompareDTO, DailyScheduleDTO, EffectiveScheduleDTO, GenerationRunDTO, OneDayRoomRecommendationDTO, OverrideBulkResultDTO, OverrideResultDTO, PublishResultDTO, RoomImpactDTO, SubstituteRecommendationDTO, TimetableOverviewDTO, TimetablePlanDTO, TimetableReadinessDTO, TimetableReportDTO, TimetableVersionDTO, VersionValidationDTO } from '@shared';
+import type { AbsenceDTO, AbsenceImpactDTO, BellGenerateResultDTO, CompareDTO, DailyScheduleDTO, EffectiveScheduleDTO, GenerationRunDTO, GridDTO, OneDayRoomRecommendationDTO, OverrideBulkResultDTO, OverrideResultDTO, PublishResultDTO, RoomImpactDTO, SubstituteRecommendationDTO, TimetableOverviewDTO, TimetablePlanDTO, TimetableReadinessDTO, TimetableReportDTO, TimetableVersionDTO, VersionValidationDTO } from '@shared';
 import { AuditEvent } from '../src/modules/audit/audit.model';
 import { OutboxEvent } from '../src/modules/spaces/space.models';
 import { AcademicAssignment } from '../src/modules/staff/assignment.models';
@@ -17,7 +17,7 @@ const nice = (date: string) => `${Number(date.slice(8))} ${['Jan', 'Feb', 'Mar',
 const publish = (t: ScheduleSchool, id = t.versionId, body: Record<string, unknown> = { acknowledgeWarnings: true }, agent = t.agent) => t.send('post', `/timetable-versions/${id}/publish`, body, agent);
 const override = (t: PublishedSchool, body: Record<string, unknown>, agent = t.agent) => t.send('post', '/timetable-overrides', body, agent);
 const sub = (t: PublishedSchool, entryId: string, date: string, substituteEmployeeId: string, extra: Record<string, unknown> = {}, agent = t.agent) => override(t, { type: 'SUBSTITUTE_FACULTY', entryId, date, substituteEmployeeId, ...extra }, agent);
-const effective = async (t: PublishedSchool, query: string) => ok<EffectiveScheduleDTO>(await t.send('get', `/schedule/effective?${query}`));
+const effective = async (t: ScheduleSchool, query: string) => ok<EffectiveScheduleDTO>(await t.send('get', `/schedule/effective?${query}`));
 const dayItems = async (t: PublishedSchool, sectionId: string, date: string) => (await effective(t, `sectionId=${sectionId}&date=${date}`)).days[0]!.items;
 const staffWith = async (t: ScheduleSchool, bundles: string[]) => {
   const employee = await addActiveEmployee(t);
@@ -212,10 +212,10 @@ describe('publishing a timetable (TT-34 to 37)', () => {
     expect(made.planId).not.toBe(t.planId);
     const setup = made.planId;
 
-    // Nothing is filled in: no school days, no Daily Periods, no Subject Needs. The setup check says so, and Smart Draft waits.
-    expect(ok<TimetablePlanDTO>(await t.send('get', `/timetable-plans/${setup}`))).toMatchObject({ operatingDays: [], defaultBellScheduleId: null });
+    // Only the school days are there, from School Setup: no Daily Periods, no Subject Needs. The setup check says so, and Smart Draft waits.
+    expect(ok<TimetablePlanDTO>(await t.send('get', `/timetable-plans/${setup}`))).toMatchObject({ operatingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'], defaultBellScheduleId: null });
     const codes = async () => ok<TimetableReadinessDTO>(await t.send('get', `/timetable-plans/${setup}/readiness`)).areas.flatMap((a) => a.items.map((i) => i.code));
-    expect(await codes()).toEqual(expect.arrayContaining(['NO_OPERATING_DAYS', 'NO_DAILY_PERIODS', 'NO_SUBJECT_NEEDS']));
+    expect(await codes()).toEqual(expect.arrayContaining(['NO_DAILY_PERIODS', 'NO_SUBJECT_NEEDS']));
     expectError(await t.send('post', `/timetable-versions/${made.versionId}/smart-draft`, {}), 409, 'NOT_READY');
     expect(ok<{ rows: { periodsNeeded: number }[] }>(await t.send('get', `/timetable-plans/${setup}/bell-resolution`)).rows.every((r) => r.periodsNeeded === 0)).toBe(true);
     // Both versions are in one list, whichever setup you ask with, and a half-made setup is never taken for the school's own.
@@ -224,15 +224,13 @@ describe('publishing a timetable (TT-34 to 37)', () => {
     const ctx = { tenantId: t.tenantId, userId: 'x', role: 'SCHOOL_ADMIN' as const, permissions: permissionsFor('SCHOOL_ADMIN'), requestId: null };
     expect(await timetableService.getSchoolDays(ctx, t.moh.locationId, t.sessionId)).toEqual(['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']);
 
-    // Set it up: Monday to Friday, four long periods, and Maths 4 and Science 3 a week.
-    ok(await t.send('patch', `/timetable-plans/${setup}`, { version: 1, operatingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'] }));
+    // Set it up: four long periods, and Maths 4 and Science 3 a week.
     ok(await t.send('post', `/timetable-plans/${setup}/bell-schedules/generate`, { name: 'Long', kind: 'REGULAR', start: '08:00', end: '12:00', periodMinutes: 60, breaks: [] }), 201);
     ok(await t.send('post', '/subject-schedule-requirements/apply-grade', { planId: setup, classOfferingId: t.classOfferingId, items: [{ subjectOfferingId: t.offerings.MATH, periodsPerWeek: 4 }, { subjectOfferingId: t.offerings.SCI, periodsPerWeek: 3 }] }));
     expect((await codes()).filter((c) => c.startsWith('NO_') && c !== 'NO_SUBJECT_NEEDS')).toEqual([]);
     expect(ok<GenerationRunDTO>(await t.send('post', `/timetable-versions/${made.versionId}/smart-draft`, {}))).toMatchObject({ totalPeriods: 21, unresolvedCount: 0 });
     expect((await weekly(t)).filter((row) => before.includes(row))).toEqual(before);
-    expect(ok<TimetablePlanDTO>(await t.send('get', `/timetable-plans/${t.planId}`)).operatingDays).toHaveLength(6);
-    expect(ok<CompareDTO>(await t.send('get', `/timetable-versions/${made.versionId}/compare?to=${t.versionId}`)).summary).toBe('It was set up from scratch, with its own school days and periods. It has 21 lessons; Version 1 has 7.');
+    expect(ok<CompareDTO>(await t.send('get', `/timetable-versions/${made.versionId}/compare?to=${t.versionId}`)).summary).toBe('It was set up from scratch, with its own periods. It has 21 lessons; Version 1 has 7.');
 
     // It takes over two weeks from now. Each day is read from the version, and the setup, that runs on it.
     const start = plusDays(t.monday, 14);
@@ -241,12 +239,46 @@ describe('publishing a timetable (TT-34 to 37)', () => {
     expect(ok<TimetableVersionDTO[]>(await t.send('get', `/timetable-plans/${t.planId}/versions`)).map((v) => [v.versionName, v.phase])).toEqual([['New shape', 'UPCOMING'], ['Version 1', 'ACTIVE']]);
     const saturdays = [plusDays(t.monday, 5), plusDays(start, 5)];
     const week = await Promise.all([t.monday, saturdays[0]!, start, saturdays[1]!].map(async (d) => (await effective(t, `sectionId=${t.sections.A}&date=${d}`)).days[0]!));
-    expect(week.map((d) => [d.versionName, d.isSchoolDay])).toEqual([['Version 1', true], ['Version 1', true], ['New shape', true], ['New shape', false]]);
+    expect(week.map((d) => [d.versionName, d.isSchoolDay])).toEqual([['Version 1', true], ['Version 1', true], ['New shape', true], ['New shape', true]]);
     expect(ok<DailyScheduleDTO>(await t.send('get', `/daily-schedule?planId=${t.planId}&date=${start}`))).toMatchObject({ planId: setup, versionName: 'New shape' });
     const held = await timetableService.getDayLessons(ctx, { locationId: t.moh.locationId, academicSessionId: t.sessionId, date: start });
-    expect(held).toMatchObject({ planId: setup, published: true, isSchoolDay: true, operatingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'] });
+    expect(held).toMatchObject({ planId: setup, published: true, isSchoolDay: true, operatingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'] });
     // A revision of it keeps the new setup.
     expect(ok<TimetableVersionDTO>(await t.send('post', `/timetable-versions/${made.versionId}/clone`, {}), 201)).toMatchObject({ planId: setup, versionNumber: 3, entryCount: 21 });
+  });
+
+  it('QA TT-36f: a published timetable with Saturday lessons is replaced by a revision without them, and then the campus can close on Saturday', async () => {
+    const t = await scheduleSchool();
+    ok(await t.put(t.lesson('A', 'MATH', 'MON', 1)), 201);
+    const sat = ok<{ entries: { entryId: string }[] }>(await t.put(t.lesson('A', 'SCI', 'SAT', 1)), 201).entries[0]!.entryId;
+    ok(await publish(t, t.versionId));
+    const close = () => t.send('patch', `/locations/${t.moh.locationId}`, { schoolDaysOverride: ['MON', 'TUE', 'WED', 'THU', 'FRI'] });
+    expect(expectError(await close(), 409, 'OPERATING_DAY_IN_USE').message).toMatch(/create a revision without it and publish it/);
+
+    const rev = ok<TimetableVersionDTO>(await t.send('post', `/timetable-versions/${t.versionId}/clone`, {}), 201);
+    const grid = ok<GridDTO>(await t.send('get', `/timetable-versions/${rev.versionId}/grid?view=section&id=${t.sections.A}`));
+    const copy = grid.cells.find((c) => c.weekday === 'SAT')!;
+    expect(copy.entryId).not.toBe(sat);
+    ok(await t.send('delete', `/timetable-entries/${copy.entryId}`, { expectedVersion: copy.version }));
+    ok(await publish(t, rev.versionId));
+    ok(await close());
+    const week = await effective(t, `sectionId=${t.sections.A}&from=${nextDate('MON')}&to=${plusDays(nextDate('MON'), 6)}`);
+    expect(week.days.map((d) => d.isSchoolDay)).toEqual([true, true, true, true, true, false, false]);
+  });
+
+  it('QA TT-51: every day of a week carries its periods, breaks included: a section its own Daily Setup, a teacher the ones they teach in', async () => {
+    const t = await publishedSchool();
+    const short = ok<BellGenerateResultDTO>(await t.send('post', `/timetable-plans/${t.planId}/bell-schedules/generate`, { name: 'Short Saturday', kind: 'REGULAR', start: '08:00', end: '10:00', periodMinutes: 40, breaks: [] }), 201).schedule;
+    ok(await t.send('post', `/timetable-plans/${t.planId}/bell-assignments/bulk`, { bellScheduleId: short.bellScheduleId, scope: 'CLASS', classOfferingIds: [t.classOfferingId], weekdays: ['SAT'] }));
+    const range = `from=${t.monday}&to=${plusDays(t.monday, 6)}`;
+    const shape = (s: EffectiveScheduleDTO) => s.days.map((d) => d.periods.length);
+    // The class has its own Saturday. Monday to Friday follow the school default, though nobody applied it.
+    const section = await effective(t, `sectionId=${t.sections.A}&${range}`);
+    expect(shape(section)).toEqual([9, 9, 9, 9, 9, 3, 0]);
+    expect(section.days[0]!.periods.map((p) => p.periodName)).toEqual(['Period 1', 'Period 2', 'Period 3', 'Short Break', 'Period 4', 'Period 5', 'Lunch', 'Period 6', 'Period 7']);
+    expect(section.days[0]!.periods.filter((p) => !p.schedulable)).toHaveLength(2);
+    expect(section.days[0]!.items.every((i) => section.days[0]!.periods.some((p) => p.periodId === i.periodId))).toBe(true);
+    expect(shape(await effective(t, `employeeId=${t.maths.employeeId}&${range}`))).toEqual([9, 9, 9, 9, 9, 9, 0]);
   });
 
   it('QA TT-36e: a database from before this change loses its two old unique indexes at start, once, and nothing else', async () => {

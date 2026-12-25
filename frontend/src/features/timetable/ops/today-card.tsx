@@ -2,8 +2,7 @@ import { Link } from 'react-router';
 import { CalendarClock } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useEffective } from './api';
-import { todayIso } from './views-page';
+import { todayIso, useEffective } from './api';
 import { LessonCard } from './effective-view';
 
 /** "Today" on a teacher's home page: their periods, free periods and anything covered for them. Nothing at all for someone with no lessons. */

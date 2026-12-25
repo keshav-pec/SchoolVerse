@@ -1,6 +1,6 @@
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
-import { plural } from '@shared';
-import type { LocationAddressDTO } from '@shared';
+import { plural, WEEKDAYS, WEEKDAY_LABELS } from '@shared';
+import type { LocationAddressDTO, Weekday } from '@shared';
 
 /** `+919876543210` → `+91 98765 43210`. Falls back to the raw value. */
 export function formatPhone(value: string | null | undefined): string {
@@ -70,6 +70,7 @@ export const FIELD_LABELS: Record<string, string> = {
   defaultTimezone: 'Default time zone',
   defaultCurrency: 'Default currency',
   defaultLocale: 'Default locale',
+  defaultSchoolDays: 'School days',
   locationCode: 'Code',
   locationType: 'Type',
   officialName: 'Official name',
@@ -77,6 +78,7 @@ export const FIELD_LABELS: Record<string, string> = {
   timezoneOverride: 'Time zone',
   currencyOverride: 'Currency',
   localeOverride: 'Locale',
+  schoolDaysOverride: 'School days',
   email: 'Email',
   phone: 'Phone',
   latitude: 'Latitude',
@@ -135,6 +137,15 @@ export function fieldLabel(field: string): string {
   return FIELD_LABELS[field] ?? field.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
 }
 
+/** School days in a few words: "Mon to Sat", or "Mon, Wed, Fri" when there are gaps. */
+export function formatWeekdays(days: readonly Weekday[]): string {
+  const at = WEEKDAYS.flatMap((d, i) => (days.includes(d) ? [i] : []));
+  const short = at.map((i) => WEEKDAY_LABELS[WEEKDAYS[i]!].slice(0, 3));
+  const inARow = at.length > 2 && at.at(-1)! - at[0]! === at.length - 1;
+  return inARow ? `${short[0]} to ${short.at(-1)}` : short.join(', ');
+}
+
+const SCHOOL_DAY_FIELDS = new Set(['defaultSchoolDays', 'schoolDaysOverride']);
 const PHONE_FIELDS = new Set(['phone', 'alternatePhone', 'primaryPhone']);
 
 /** Renders one side of an audit diff ("+91 98… → +91 99…"). */
@@ -151,6 +162,7 @@ export function formatAuditValue(field: string, value: unknown): string {
     if (field === 'address.country') return countryName(value);
     return value;
   }
+  if (Array.isArray(value) && SCHOOL_DAY_FIELDS.has(field)) return formatWeekdays(value as Weekday[]);
   if (Array.isArray(value)) return value.length === 0 ? 'empty' : plural(value.length, 'item');
   if (typeof value === 'object') return JSON.stringify(value);
   return String(value);

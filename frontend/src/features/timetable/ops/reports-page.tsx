@@ -15,8 +15,7 @@ import { messageFor } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 import { CreatePlanCard, useTimetablePlan } from '../context';
 import { REPORTS_INTRO } from '../help-copy';
-import { reportPath, useReport } from './api';
-import { todayIso } from './views-page';
+import { reportPath, todayIso, useReport } from './api';
 
 const monthStart = () => `${todayIso().slice(0, 8)}01`;
 

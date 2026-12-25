@@ -1,5 +1,6 @@
 import { isSupportedCountry, parsePhoneNumberFromString } from 'libphonenumber-js';
 import { z } from 'zod';
+import { WEEKDAYS } from '../timetable';
 
 /**
  * Field-level building blocks shared by the API and the web forms (PRD §18 "Validation rules").
@@ -279,3 +280,13 @@ export const schoolCodeSchema = z
       .min(1, { message: 'School code is required.' })
       .regex(SCHOOL_CODE_PATTERN, { message: SCHOOL_CODE_FORMAT_MESSAGE }),
   );
+
+// ───────────────────────────────────────────────────────────── school days
+
+/** The days a school or campus is open: at least one, each once, always kept in Monday to Sunday order. */
+export const schoolDaysSchema = z
+  .array(z.enum(WEEKDAYS, { message: 'Choose a day of the week.' }))
+  .min(1, { message: 'Choose at least one school day.' })
+  .max(7)
+  .refine((days) => new Set(days).size === days.length, { message: 'Each day can only be listed once.' })
+  .transform((days) => WEEKDAYS.filter((d) => days.includes(d)));

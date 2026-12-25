@@ -16,6 +16,7 @@ import {
   optionalUrlSchema,
   postalCodeError,
   requiredText,
+  schoolDaysSchema,
   timezoneSchema,
 } from './fields';
 
@@ -63,6 +64,7 @@ const locationShape = {
   timezoneOverride: nullable(timezoneSchema),
   currencyOverride: nullable(currencySchema),
   localeOverride: nullable(localeSchema),
+  schoolDaysOverride: nullable(schoolDaysSchema),
   email: optionalEmailSchema,
   phone: optionalPhoneSchema,
   alternatePhone: optionalPhoneSchema,
@@ -83,6 +85,7 @@ export const LOCATION_EDITABLE_FIELDS = [
   'timezoneOverride',
   'currencyOverride',
   'localeOverride',
+  'schoolDaysOverride',
   'email',
   'phone',
   'alternatePhone',

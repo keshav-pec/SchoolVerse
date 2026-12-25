@@ -1,6 +1,16 @@
-import { minutesToClock, type TimetableEntryDTO, type TimetableIssueDTO } from '@shared';
+import { minutesToClock, type GridPeriodDTO, type TimetableEntryDTO, type TimetableIssueDTO } from '@shared';
 import { namerOf } from '../engine/messages';
-import type { EntryRec, Issue, Snapshot } from '../engine/types';
+import type { EntryRec, Issue, PeriodRec, Snapshot } from '../engine/types';
+
+const periodDTO = (p: PeriodRec): GridPeriodDTO => ({ periodId: p.id, periodCode: p.code, periodName: p.name, start: minutesToClock(p.startMin), end: minutesToClock(p.endMin), startMin: p.startMin, endMin: p.endMin, schedulable: p.schedulable });
+
+/** The periods of these Daily Setups in the order of the day, breaks included. */
+export function periodsOf(book: { periods: Map<string, PeriodRec> }, templateIds: ReadonlySet<string>): GridPeriodDTO[] {
+  return [...book.periods.values()]
+    .filter((p) => templateIds.has(p.templateId))
+    .sort((a, b) => a.startMin - b.startMin || a.code.localeCompare(b.code))
+    .map(periodDTO);
+}
 
 export function issueDTO(i: Issue): TimetableIssueDTO {
   return { rule: i.rule, severity: i.severity, message: i.message, who: i.who, when: i.when, overridable: i.overridable, overriddenReason: i.overriddenReason, entryId: i.entryId, blockedBy: i.blockedBy, fix: i.fix };

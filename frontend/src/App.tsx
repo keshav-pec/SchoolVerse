@@ -70,8 +70,6 @@ import { ParentTimetablePage } from '@/features/parent/parent-timetable-page';
 import { DailyPage } from '@/features/timetable/ops/daily-page';
 import { PublishPage } from '@/features/timetable/ops/publish-page';
 import { ReportsPage } from '@/features/timetable/ops/reports-page';
-import { VersionsPage } from '@/features/timetable/ops/versions-page';
-import { ViewsPage } from '@/features/timetable/ops/views-page';
 import { AttentionPage } from '@/features/students/attention-page';
 import { ExitsPage } from '@/features/students/exits-page';
 import { ImportPage } from '@/features/students/import-page';
@@ -123,9 +121,9 @@ import {
   RequireSpaceAccess,
   RequireSpacePermission,
   RequireTimetableAny,
+  TIMETABLE_OVERVIEW,
   RequireTimetableSchedule,
   RequireTimetableSetup,
-  RequireTimetableViews,
 } from '@/routes/guards';
 
 /** Admins get the Academic Setup dashboard; Faculty and Staff get the read-only Academic Structure page. */
@@ -342,10 +340,7 @@ const router = createBrowserRouter([
                     children: [
                       {
                         element: <RequireTimetableSetup />,
-                        children: [
-                          { index: true, element: <TimetableOverviewPage /> },
-                          { path: 'setup', element: <TimetableSetupPage /> },
-                        ],
+                        children: [{ path: 'setup', element: <TimetableSetupPage /> }],
                       },
                       {
                         element: <RequireTimetableSchedule />,
@@ -355,9 +350,17 @@ const router = createBrowserRouter([
                         ],
                       },
                       {
+                        element: <RequireTimetableAny any={TIMETABLE_OVERVIEW} />,
+                        children: [
+                          { index: true, element: <TimetableOverviewPage /> },
+                          // The Versions and Views pages are gone: versions are on the Overview now. Old links land there.
+                          { path: 'versions', element: <Navigate to="/timetable" replace /> },
+                          { path: 'views', element: <Navigate to="/timetable" replace /> },
+                        ],
+                      },
+                      {
                         element: <RequireTimetableAny any={['timetable:draft:create', 'timetable:review', 'timetable:publish']} />,
                         children: [
-                          { path: 'versions', element: <VersionsPage /> },
                           { path: 'versions/new', element: <NewVersionPage /> },
                           { path: 'start', element: <Navigate to="/timetable/versions/new" replace /> },
                           { path: 'versions/:id/publish', element: <PublishPage /> },
@@ -370,10 +373,6 @@ const router = createBrowserRouter([
                       {
                         element: <RequireTimetableAny any={['timetable:report:view']} />,
                         children: [{ path: 'reports', element: <ReportsPage /> }],
-                      },
-                      {
-                        element: <RequireTimetableViews />,
-                        children: [{ path: 'views', element: <ViewsPage /> }],
                       },
                     ],
                   },

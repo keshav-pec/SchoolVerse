@@ -27,7 +27,7 @@ test.describe('attendance', () => {
 
     await page.getByRole('radio', { name: /once a day/i }).first().check();
     // Every day of the week, so the teacher has a roll call whatever day this runs.
-    await page.getByRole('checkbox', { name: /same days as the timetable/i }).uncheck();
+    await page.getByRole('checkbox', { name: /same days as in school setup/i }).uncheck();
     const sunday = page.getByRole('checkbox', { name: 'Sunday' });
     if (!(await sunday.isChecked())) await sunday.check();
     await expect(page.getByTestId('sample-day')).toContainText('8-B was never submitted');

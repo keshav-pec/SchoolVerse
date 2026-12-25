@@ -24,8 +24,7 @@ import { EditorProvider } from '../schedule/editor';
 import { FIXABLE_RULES, FixThisForMe } from '../schedule/dialogs';
 import { useVersion, useVersions } from '../schedule/api';
 import { scheduleUrl, setupUrl } from '../schedule/working';
-import { ops, useCompare, useValidation } from './api';
-import { todayIso } from './views-page';
+import { ops, todayIso, useCompare, useValidation } from './api';
 
 const addDay = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
@@ -98,7 +97,7 @@ export function PublishPage() {
   const { id } = useParams();
   const { plans, versions } = useTimetablePlan();
   const plan = plans.find((p) => p.planId === versions.find((v) => v.versionId === id)?.planId) ?? plans[0];
-  if (!id) return <Navigate to="/timetable/versions" replace />;
+  if (!id) return <Navigate to="/timetable" replace />;
   return (
     <EditorProvider versionId={id}>
       <Review versionId={id} plan={plan} />
@@ -164,15 +163,15 @@ function Review({ versionId, plan }: { versionId: string; plan: TimetablePlanDTO
 
   return (
     <>
-      <BackLink to="/timetable/versions">Versions</BackLink>
+      <BackLink to="/timetable">Overview</BackLink>
       <PageHeader title="Review And Publish" description={version.versionName} />
       <div className="space-y-4">
         <TabIntro title="How this works">{PUBLISH_INTRO}</TabIntro>
         {!open && (
           <Alert tone="info" title="This timetable is not a draft any more">
             It was {version.phase === 'DISCARDED' ? 'discarded' : 'published'}, so there is nothing to publish.{' '}
-            <Link to="/timetable/versions" className="font-semibold text-brand underline">
-              Go To Versions
+            <Link to="/timetable" className="font-semibold text-brand underline">
+              Go To Overview
             </Link>
           </Alert>
         )}
@@ -211,7 +210,7 @@ function Review({ versionId, plan }: { versionId: string; plan: TimetablePlanDTO
                   </Button>
                 )}
                 {can('timetable:publish') && (
-                  <Button disabled={!v.canPublish || blockedByTick || !!badDate} loading={publish.isPending} loadingText="Publishing…" onClick={() => publish.mutate(undefined, { onSuccess: () => navigate('/timetable/versions') })}>
+                  <Button disabled={!v.canPublish || blockedByTick || !!badDate} loading={publish.isPending} loadingText="Publishing…" onClick={() => publish.mutate(undefined, { onSuccess: () => navigate('/timetable') })}>
                     Publish
                   </Button>
                 )}

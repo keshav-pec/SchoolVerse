@@ -4,7 +4,7 @@
  */
 import type { SuitabilityTagCode } from './spaces';
 import type { Weekday } from './timetable';
-import type { RuleCode, TimetableIssueDTO, TimetableVersionDTO } from './timetable-schedule';
+import type { GridPeriodDTO, RuleCode, TimetableIssueDTO, TimetableVersionDTO } from './timetable-schedule';
 
 // ───────────────────────────────────────────────────────────── versions
 
@@ -371,6 +371,8 @@ export interface EffectiveDayDTO {
   items: EffectiveItemDTO[];
   /** Free periods, for a teacher or a room. */
   free: FreeSlotDTO[];
+  /** The whole day in order, breaks included, so a week can be drawn as a table. Empty when no timetable runs or the school is closed. */
+  periods: GridPeriodDTO[];
 }
 
 export const SCHEDULE_TARGETS = ['section', 'employee', 'space', 'student', 'group'] as const;

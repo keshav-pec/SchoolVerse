@@ -15,6 +15,7 @@ import { applyServerErrors } from '@/lib/errors';
 import { FullScreenLoader } from '@/routes/guards';
 import { useLocations } from '../../locations/api';
 import { fetchSchoolCodeAvailability, useCreateSchool, useCurrentSchool, useUpdateSchool } from '../../school-profile/api';
+import { SchoolDaysField } from '../../school-profile/school-days-card';
 import { ContactFields, DefaultsFields, IDENTITY_FIELDS, IdentityFields, schoolFormValues, type SchoolFormValues } from '../../school-profile/school-fields';
 import { useSaveSetupProgress } from '../api';
 import { clearDraft, readDraft, writeDraft } from './draft';
@@ -160,6 +161,16 @@ function Wizard({ school, onFinishing }: { school: SchoolDTO | null; onFinishing
               <div>
                 <h2 className="mb-3 text-base font-bold">Operational defaults</h2>
                 <DefaultsFields form={form} />
+              </div>
+              <div>
+                <h2 className="mb-1 text-base font-bold">
+                  School days
+                  <span aria-hidden="true" className="ml-0.5 text-danger">
+                    *
+                  </span>
+                </h2>
+                <p className="mb-3 text-sm text-muted">The days your school is open. A campus can have its own days later.</p>
+                <SchoolDaysField form={form} />
               </div>
             </div>
             <StepActions>

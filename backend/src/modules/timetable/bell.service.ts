@@ -98,10 +98,18 @@ export async function getBellSchedule(ctx: ServiceContext, id: string): Promise<
   return (await toBellDTOs(ctx, plan, [template]))[0]!;
 }
 
+/**
+ * The first Daily Setup becomes the school default. Every class, section and day with no choice of its own follows the default, so a school
+ * with one Daily Setup never has to apply it anywhere.
+ */
+const defaultIfNone = (ctx: ServiceContext, planId: string, templateId: string, db: import('mongoose').ClientSession) =>
+  TimetablePlan.updateOne({ _id: planId, tenantId: ctx.tenantId, defaultBellScheduleId: null }, { $set: { defaultBellScheduleId: templateId } }, { session: db });
+
 export async function createBellSchedule(ctx: ServiceContext, planId: string, data: { name: string; kind: BellScheduleDoc['kind'] }): Promise<BellScheduleDTO> {
   const plan = await writablePlan(ctx, planId);
   const id = await withTransaction(async (db) => {
     const [doc] = await BellSchedule.create([{ tenantId: ctx.tenantId, schoolId: plan.schoolId, planId, name: data.name, kind: data.kind, createdBy: ctx.userId, updatedBy: ctx.userId }], { session: db });
+    await defaultIfNone(ctx, planId, doc!._id, db);
     await recordTimetableAudit(ctx, db, { entityType: 'bell_schedule', entityId: doc!._id, action: 'bell_schedule.created', planId, locationId: plan.locationId, metadata: { name: data.name } });
     return doc!._id;
   }).catch((err: unknown) => {
@@ -162,6 +170,7 @@ export async function setBellScheduleStatus(ctx: ServiceContext, id: string, sta
   }
   await withTransaction(async (db) => {
     await BellSchedule.updateOne({ _id: id, tenantId: ctx.tenantId }, { $set: { status, updatedBy: ctx.userId } }, { session: db });
+    if (status === 'ACTIVE') await defaultIfNone(ctx, plan._id, id, db);
     await recordTimetableAudit(ctx, db, { entityType: 'bell_schedule', entityId: id, action: status === 'ARCHIVED' ? 'bell_schedule.deactivated' : 'bell_schedule.activated', changes: [{ field: 'status', from: template.status, to: status }], planId: plan._id, locationId: plan.locationId });
   });
   return getBellSchedule(ctx, id);
@@ -362,8 +371,7 @@ export async function generateBell(ctx: ServiceContext, planId: string, data: Ge
       built.periods.map((p, i) => ({ tenantId: ctx.tenantId, schoolId: plan.schoolId, planId, templateId: doc!._id, periodCode: p.periodCode, periodName: p.periodName, startMin: p.startMin, endMin: p.endMin, periodType: p.periodType, schedulable: p.schedulable, displayOrder: i + 1, createdBy: ctx.userId, updatedBy: ctx.userId })),
       { session: db, ordered: true },
     );
-    // The first set of Daily Periods becomes the school default, so a small school has nothing else to set.
-    if (!plan.defaultBellScheduleId) await TimetablePlan.updateOne({ _id: planId, tenantId: ctx.tenantId, defaultBellScheduleId: null }, { $set: { defaultBellScheduleId: doc!._id } }, { session: db });
+    await defaultIfNone(ctx, planId, doc!._id, db);
     await recordTimetableAudit(ctx, db, { entityType: 'bell_schedule', entityId: doc!._id, action: 'bell_schedule.generated', planId, locationId: plan.locationId, metadata: { name: data.name, periods: built.periods.length, leftoverMinutes: built.leftoverMinutes } });
     return doc!._id;
   }).catch(async (err: unknown) => {

@@ -283,7 +283,8 @@ describe('creating locations (SCH-LOC-02/03)', () => {
       timezone: 'Asia/Kolkata',
       currency: 'INR',
       locale: 'en-IN',
-      inherited: { timezone: true, currency: true, locale: true },
+      schoolDays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
+      inherited: { timezone: true, currency: true, locale: true, schoolDays: true },
     });
     expect(moh.staffCount).toBeNull();
     expect(moh.studentCount).toBeNull();
@@ -332,14 +333,18 @@ describe('creating locations (SCH-LOC-02/03)', () => {
     const loc = await createLocation(
       agent,
       school.schoolId,
-      draftLocationBody({ timezoneOverride: 'Asia/Dubai', currencyOverride: 'aed', localeOverride: '' }),
+      draftLocationBody({ timezoneOverride: 'Asia/Dubai', currencyOverride: 'aed', localeOverride: '', schoolDaysOverride: ['SUN', 'MON'] }),
     );
     expect(loc.effectiveDefaults).toEqual({
       timezone: 'Asia/Dubai',
       currency: 'AED',
       locale: 'en-IN',
-      inherited: { timezone: false, currency: false, locale: true },
+      schoolDays: ['MON', 'SUN'],
+      inherited: { timezone: false, currency: false, locale: true, schoolDays: false },
     });
+    const back = await agent.patch(`${API}/locations/${loc.locationId}`).send({ schoolDaysOverride: null }).expect(200);
+    expect(back.body.data).toMatchObject({ schoolDaysOverride: null, effectiveDefaults: { schoolDays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'], inherited: { schoolDays: true } } });
+    for (const schoolDaysOverride of [[], ['MON', 'MON'], ['FUN']]) await agent.patch(`${API}/locations/${loc.locationId}`).send({ schoolDaysOverride }).expect(400);
   });
 });
 

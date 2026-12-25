@@ -10,6 +10,7 @@ import { readablePlan } from '../guards';
 import { setupOn } from '../setup';
 import { TimetablePlan, type TimetablePlanDoc } from '../models';
 import { itemOf, readEffective, readRange } from './effective.service';
+import { periodsOf } from './mappers';
 import { canReadDrafts, readableVersion } from './version.service';
 
 /** TT-UX-20 — the day as Daily Operations needs it: every lesson with its state, the periods nobody covers, and the exceptions (absences, closed rooms, cancellations). */
@@ -95,7 +96,7 @@ export async function viewSchedule(ctx: ServiceContext, kind: Exclude<ScheduleTa
   const days = daysBetween(from, to).map((date) => {
     const weekday = weekdayOf(date);
     const eff = applyOverrides(recs.filter((e) => e.weekday === weekday && matches(e)), [], book.periods);
-    return { date, weekday, isSchoolDay: plan.operatingDays.includes(weekday), versionId: version._id, versionName: version.versionName, items: eff.map((e) => itemOf(book, date, version, e, [])).sort((a, b) => a.startMin - b.startMin), free: [] };
+    return { date, weekday, isSchoolDay: plan.operatingDays.includes(weekday), versionId: version._id, versionName: version.versionName, items: eff.map((e) => itemOf(book, date, version, e, [])).sort((a, b) => a.startMin - b.startMin), free: [], periods: periodsOf(book, new Set(eff.map((e) => book.periods.get(e.periodId)?.templateId ?? ''))) };
   });
   const label = kind === 'section' ? n.section(id) : kind === 'employee' ? n.teacher(id) : kind === 'space' ? n.room(id) : n.group(id);
   return { from, to, target: { kind, id, label }, planId: plan._id, days };

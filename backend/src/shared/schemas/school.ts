@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { IDENTIFIER_STATUSES } from '../enums';
+import { DEFAULT_OPERATING_DAYS } from '../timetable';
 import { emailSchema } from './common';
 import {
   currencySchema,
@@ -14,6 +15,7 @@ import {
   phoneSchema,
   requiredText,
   schoolCodeSchema,
+  schoolDaysSchema,
   timezoneSchema,
 } from './fields';
 
@@ -32,6 +34,8 @@ const schoolProfileShape = {
   defaultTimezone: timezoneSchema,
   defaultCurrency: currencySchema,
   defaultLocale: localeSchema,
+  /** The days the school is open. Every campus follows them unless it has its own. */
+  defaultSchoolDays: schoolDaysSchema,
 };
 
 export const SCHOOL_PROFILE_FIELDS = Object.keys(schoolProfileShape) as (keyof typeof schoolProfileShape)[];
@@ -41,6 +45,7 @@ export const createSchoolSchema = z.object({
   defaultTimezone: timezoneSchema.default(DEFAULT_TIMEZONE),
   defaultCurrency: currencySchema.default(DEFAULT_CURRENCY),
   defaultLocale: localeSchema.default(DEFAULT_LOCALE),
+  defaultSchoolDays: schoolDaysSchema.default(DEFAULT_OPERATING_DAYS),
 });
 export type CreateSchoolInput = z.input<typeof createSchoolSchema>;
 export type CreateSchoolData = z.output<typeof createSchoolSchema>;

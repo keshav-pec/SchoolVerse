@@ -325,21 +325,13 @@ describe('School Day Setup, School Week and Daily Periods (TT-03 to 05)', () => 
     expect(within(row).getByRole('button', { name: 'Make Junior active' })).toBeInTheDocument();
   });
 
-  it('(TT-03) the seven day buttons toggle, and Save School Days sends the days in week order with the plan’s version', async () => {
-    const mock = mockApi('SCHOOL_ADMIN', base({
-      [`GET ${API}/timetable-plans/${PLAN_ID}/bell-schedules`]: { data: [] },
-      [`POST ${API}/timetable-plans/${PLAN_ID}/bell-schedules/generate/preview`]: { data: preview },
-      [`PATCH ${API}/timetable-plans/${PLAN_ID}`]: { data: { ...plan, operatingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'], version: 2 } },
-    }));
+  it('(TT-03) the school days are only shown here, with a link to School Profile where they are set', async () => {
+    mockApi('SCHOOL_ADMIN', base());
     renderAt('/timetable/setup');
-    const user = userEvent.setup();
-    const sat = await screen.findByRole('button', { name: 'Sat' });
-    expect(sat).toHaveAttribute('aria-pressed', 'true');
-    await user.click(sat);
-    expect(sat).toHaveAttribute('aria-pressed', 'false');
-    await user.click(screen.getByRole('button', { name: 'Save School Days' }));
-    await waitFor(() => expect(mock.callsTo(`/timetable-plans/${PLAN_ID}`, 'PATCH')).toHaveLength(1));
-    expect(mock.callsTo(`/timetable-plans/${PLAN_ID}`, 'PATCH')[0]!.body).toEqual({ version: 1, operatingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'] });
+    expect(await screen.findByText('Mon to Sat')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Change In School Profile' })).toHaveAttribute('href', '/school-setup/profile#school-days');
+    expect(screen.queryByRole('button', { name: 'Sat' })).not.toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'About School Day Setup' })).toHaveTextContent('You do not need to apply it');
   });
 
   it('(TT-04) a period that runs into the next one turns red with the reason, and nothing is sent', async () => {
@@ -395,6 +387,23 @@ describe('School Day Setup, School Week and Daily Periods (TT-03 to 05)', () => 
     expect(screen.getByRole('heading', { name: /^Different for one section/ })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: /^Section/ })).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Daily Period' })).not.toBeInTheDocument();
+  });
+
+  it('(TT-05) the page is optional: every class shows the school default, a class with one different day says what the other days follow, and Use School Default puts it back', async () => {
+    const mock = mockApi('SCHOOL_ADMIN', base({
+      [`GET ${API}/timetable-plans/${PLAN_ID}/bell-assignments`]: { data: { defaultBellScheduleId: BELL_ID, items: [{ assignmentId: 'as-9', planId: PLAN_ID, scope: 'CLASS', classOfferingId: CLASS_OFFERING_ID, sectionOfferingId: null, bellScheduleId: JUNIOR_ID, weekdays: ['SAT'] }] } satisfies BellAssignmentsDTO },
+      [`POST ${API}/timetable-plans/${PLAN_ID}/bell-assignments/clear`]: { data: { removed: 1 } },
+    }));
+    renderAt('/timetable/setup?tab=periods');
+    expect(within(await screen.findByRole('complementary', { name: 'About School Week' })).getByText('Optional')).toBeInTheDocument();
+    const other = await screen.findByRole('row', { name: /Class IX/ });
+    expect(other).toHaveTextContent('School default (Regular)');
+    expect(within(other).queryByRole('button')).not.toBeInTheDocument();
+    const own = screen.getByRole('row', { name: /Class VIII/ });
+    expect(own).toHaveTextContent('Junior on Sat. Other days: School default (Regular)');
+    await userEvent.setup().click(within(own).getByRole('button', { name: /^Use the school default for/ }));
+    await waitFor(() => expect(mock.callsTo('/bell-assignments/clear', 'POST')).toHaveLength(1));
+    expect(mock.callsTo('/bell-assignments/clear', 'POST')[0]!.body).toEqual({ assignmentIds: ['as-9'] });
   });
 
   it('(TT-05) one section can follow other Daily Periods only on some days', async () => {

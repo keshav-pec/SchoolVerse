@@ -157,7 +157,7 @@ function VersionHeader({ version, versions, onOpen }: { version: TimetableVersio
           </Link>
         )}
       </div>
-      {draft && <NameDraft version={version} open={naming} onClose={() => setNaming(false)} onLeave={() => void navigate('/timetable/versions')} />}
+      {draft && <NameDraft version={version} open={naming} onClose={() => setNaming(false)} onLeave={() => void navigate('/timetable')} />}
     </>
   );
 }
@@ -168,7 +168,7 @@ export function NewVersionPage() {
   const navigate = useNavigate();
   return (
     <>
-      <BackLink to="/timetable/versions">Versions</BackLink>
+      <BackLink to="/timetable">Overview</BackLink>
       <PageHeader title="New Version" />
       {loading && <Skeleton className="h-64 rounded-card" role="status" aria-label="Loading" />}
       {!loading && !plan && <CreatePlanCard />}

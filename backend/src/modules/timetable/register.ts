@@ -26,6 +26,7 @@ import {
   TimetableVersion,
   WorkloadRule,
 } from './models';
+import { registerTimetableSchoolDays } from './school-days';
 import './usage';
 import './schedule/usage';
 
@@ -49,11 +50,14 @@ async function removeLessons(tenantId: string, entryIds: string[], db: import('m
  * Module 6 on the registries Modules 1 to 5 built:
  *   - timetable bundles add permissions to a Staff or Faculty login (read from the database on every request)
  *   - a campus with a timetable plan cannot be archived until the plan is archived, and a session cannot be closed
+ *   - a change of the school days in School Setup reaches every timetable setup of the campus
  *   - a deleted DRAFT session, class, section or subject takes its timetable setup with it
  */
 export function registerTimetableDependencies() {
   if (registered) return;
   registered = true;
+
+  registerTimetableSchoolDays();
 
   registerPermissionProvider('timetable', async (user) => {
     if (user.role !== 'STAFF' && user.role !== 'FACULTY') return [];

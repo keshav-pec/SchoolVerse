@@ -26,7 +26,7 @@ import { draftsOf, onVersion, publishedOf, versionHint } from './working';
 type Way = 'fresh' | 'empty' | 'smart' | 'copy' | 'last-year';
 
 /** Without these there are no boxes to put a lesson in, so even an empty timetable cannot be started. */
-const NO_WEEK = new Set(['NO_DAILY_PERIODS', 'NO_OPERATING_DAYS', 'NO_SECTIONS']);
+const NO_WEEK = new Set(['NO_DAILY_PERIODS', 'NO_SECTIONS']);
 export const noWeekItems = (r: TimetableReadinessDTO) => r.areas.flatMap((a) => a.items.filter((i) => NO_WEEK.has(i.code)));
 
 export function FixList({ items, fallback, versionId }: { items: TimetableReadinessItemDTO[]; fallback: string[]; versionId?: string }) {
@@ -99,7 +99,7 @@ export function NewVersionForm({ plan, versions, onCreated }: { plan: TimetableP
   const r = readiness.data;
   const blockers = r ? r.areas.flatMap((a) => a.items.filter((i) => i.severity === 'BLOCKER')) : [];
   const noWeek = r ? noWeekItems(r) : [];
-  // With a version already there, "from scratch" means everything: its own school days, periods and Subject Needs. The first version of a
+  // With a version already there, "from scratch" means everything: its own periods and Subject Needs. The first version of a
   // year has the setup to itself anyway.
   const others = copies.length > 0;
   const smartOff = !canSmart || !r?.canSmartDraft;
@@ -127,7 +127,7 @@ export function NewVersionForm({ plan, versions, onCreated }: { plan: TimetableP
     },
     onSuccess: async (made) => {
       onCreated(made);
-      if (!made.result && way !== 'smart') toast.success(way === 'copy' ? 'Copy made. Change it, then publish it.' : way === 'fresh' ? 'New version made. Choose its school days first.' : 'New version made. Add the first lesson.');
+      if (!made.result && way !== 'smart') toast.success(way === 'copy' ? 'Copy made. Change it, then publish it.' : way === 'fresh' ? 'New version made. Set its daily periods first.' : 'New version made. Add the first lesson.');
       await qc.invalidateQueries({ queryKey: TT });
     },
     onError: (e) => {

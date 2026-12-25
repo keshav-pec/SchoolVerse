@@ -39,6 +39,10 @@ Moved here from the README. The plans themselves are [Module1.md](Module1.md) (S
 | Rules | `/class-offerings/:id/choice-groups` · `/choice-groups/:id` · `/class-offerings/:id/constraints` · `/constraints/:id` · `/academic-programmes` |
 | Academic context | `GET /academic-context?academicSessionId=&locationId=&classId=` |
 
+## School days
+
+School Profile → **School days** (`/school-setup/profile#school-days`) sets the days the school is open (`PATCH /schools/:schoolId { defaultSchoolDays }`). With two or more campuses, **Days for each campus** gives one campus its own days (`PATCH /locations/:locationId { schoolDaysOverride }`, `null` = same as the school); it is also under Operational defaults on the campus page. The timetable, attendance and exams read the days from here. A day that still has lessons cannot be closed (`409 OPERATING_DAY_IN_USE`).
+
 ## Setup flow
 
 1. **Sign up** creates a workspace and its School Admin. The admin is sent to `/setup`.

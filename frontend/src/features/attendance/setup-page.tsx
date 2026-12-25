@@ -350,7 +350,7 @@ function RulesForm({ rules }: { rules: AttendanceRulesDTO }) {
             }}
           />
           <span>
-            Same days as the timetable <span className="text-muted">({daysText(rules.defaultSchoolDays)})</span>
+            Same days as in School Setup <span className="text-muted">({daysText(rules.defaultSchoolDays)})</span>
           </span>
         </label>
         {ownDays && (

@@ -16,7 +16,7 @@ import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { celebrate } from '@/lib/confetti';
 import { applyServerErrors } from '@/lib/errors';
-import { formatAddress, formatPhone } from '@/lib/format';
+import { formatAddress, formatPhone, formatWeekdays } from '@/lib/format';
 import { localeLabel } from '@/lib/options';
 import { AddLocationDrawer } from '@/features/locations/add-location-drawer';
 import { useCreateLocation, useDeleteLocation, useLocation, useLocationAction, useUpdateLocation } from '@/features/locations/api';
@@ -354,6 +354,7 @@ export function ReviewStep({
           <Row label="Website">{school.websiteUrl}</Row>
           <Row label="Time zone">{school.defaultTimezone.replace(/_/g, ' ')}</Row>
           <Row label="Currency · Language">{`${school.defaultCurrency} · ${localeLabel(school.defaultLocale)}`}</Row>
+          <Row label="School days">{formatWeekdays(school.defaultSchoolDays)}</Row>
         </ReviewCard>
         <ReviewCard title="Primary Location" step={3} onEdit={onEdit}>
           {candidate ? (

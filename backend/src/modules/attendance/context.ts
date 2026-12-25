@@ -1,5 +1,5 @@
 import type { ClientSession } from 'mongoose';
-import { DEFAULT_SCHOOL_DAYS, DEFAULT_TIMEZONE, type AttendanceEventType, type AuditChangeDTO, type AuditEntityType, type Weekday } from '@shared';
+import { DEFAULT_TIMEZONE, type AttendanceEventType, type AuditChangeDTO, type AuditEntityType, type Weekday } from '@shared';
 import { addDays } from '../../core/dates';
 import { AppError } from '../../core/errors';
 import { recordSecurityEvent } from '../../platform/identity/security-events';
@@ -104,10 +104,10 @@ export async function requirePolicyOn(ctx: ServiceContext, locationId: string, a
   return policy;
 }
 
-/** The days attendance is taken: the rules' own list, else the timetable's school days, else Monday to Saturday. */
+/** The days attendance is taken: the rules' own list, else the campus's school days. */
 export async function schoolDaysOf(ctx: ServiceContext, policy: Pick<AttendancePolicyDoc, 'schoolDays' | 'locationId' | 'academicSessionId'>): Promise<Weekday[]> {
   if (policy.schoolDays.length > 0) return policy.schoolDays;
-  return (await timetableService.getSchoolDays(ctx, policy.locationId, policy.academicSessionId)) ?? DEFAULT_SCHOOL_DAYS;
+  return timetableService.getSchoolDays(ctx, policy.locationId, policy.academicSessionId);
 }
 
 export interface DayCheck {

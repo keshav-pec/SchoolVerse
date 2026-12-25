@@ -8,12 +8,15 @@ import {
   type LocationDTO,
   type LocationType,
   type SchoolDTO,
+  type Weekday,
 } from '@shared';
 import { Check, Lock, LoaderCircle, Sparkles, TriangleAlert } from 'lucide-react';
 import { Combobox } from '@/components/ui/combobox';
 import { FieldShell, FormComboboxField, TextareaField, TextField } from '@/components/ui/field';
+import { DayPicker } from '@/components/sv/day-picker';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useDebouncedValue } from '@/hooks/use-debounce';
+import { formatWeekdays } from '@/lib/format';
 import { countryOptions, currencyOptions, LOCALE_OPTIONS, localeLabel, timeZoneOptions } from '@/lib/options';
 import { cn } from '@/lib/utils';
 import { useCodeAvailability } from './api';
@@ -28,6 +31,7 @@ export interface LocationFormValues {
   timezoneOverride: string | null;
   currencyOverride: string | null;
   localeOverride: string | null;
+  schoolDaysOverride: Weekday[] | null;
   email: string;
   phone: string;
   alternatePhone: string;
@@ -58,6 +62,7 @@ export const EMPTY_LOCATION_FORM: LocationFormValues = {
   timezoneOverride: null,
   currencyOverride: null,
   localeOverride: null,
+  schoolDaysOverride: null,
   email: '',
   phone: '',
   alternatePhone: '',
@@ -82,6 +87,7 @@ export function toFormValues(l: LocationDTO): LocationFormValues {
     timezoneOverride: l.timezoneOverride,
     currencyOverride: l.currencyOverride,
     localeOverride: l.localeOverride,
+    schoolDaysOverride: l.schoolDaysOverride,
     email: s(l.email),
     phone: s(l.phone),
     alternatePhone: s(l.alternatePhone),
@@ -110,7 +116,7 @@ export type LocationForm = UseFormReturn<LocationFormValues>;
 export const BASICS_FIELDS: Path[] = ['displayName', 'locationCode', 'locationType', 'officialName', 'openingDate', 'isPrimary'];
 export const ADDRESS_FIELDS: Path[] = ['address.line1', 'address.line2', 'address.locality', 'address.city', 'address.district', 'address.state', 'address.postalCode', 'address.country', 'latitude', 'longitude'];
 export const CONTACT_FIELDS: Path[] = ['email', 'phone', 'alternatePhone', 'websiteUrl', 'notes'];
-export const DEFAULTS_FIELDS: Path[] = ['timezoneOverride', 'currencyOverride', 'localeOverride'];
+export const DEFAULTS_FIELDS: Path[] = ['timezoneOverride', 'currencyOverride', 'localeOverride', 'schoolDaysOverride'];
 /** Keys a location PATCH may carry (the dotted audit paths collapse to `address`). */
 export const LOCATION_PATCH_FIELDS = [
   'displayName',
@@ -121,6 +127,7 @@ export const LOCATION_PATCH_FIELDS = [
   'timezoneOverride',
   'currencyOverride',
   'localeOverride',
+  'schoolDaysOverride',
   'email',
   'phone',
   'alternatePhone',
@@ -356,6 +363,25 @@ export function ContactFields({ form, showNotes }: SectionProps & { showNotes: b
 
 type DefaultKey = 'timezoneOverride' | 'currencyOverride' | 'localeOverride';
 
+/** "Override for this location", the same row for every default. `children` is the editor, shown once the box is ticked. */
+function OverrideFrame({ label, schoolText, overriding, onToggle, children }: { label: string; schoolText: string; overriding: boolean; onToggle: (on: boolean) => void; children: ReactNode }) {
+  return (
+    <div className="rounded-xl border border-line p-4" role="group" aria-label={label}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-sm font-semibold text-ink">{label}</p>
+          <p className="text-[13px] text-muted">{overriding ? `School default: ${schoolText}` : `Inherited from the school: ${schoolText}`}</p>
+        </div>
+        <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
+          <input type="checkbox" className="size-4 accent-[#244fd4]" checked={overriding} onChange={(e) => onToggle(e.target.checked)} />
+          Override for this location
+        </label>
+      </div>
+      {overriding && children}
+    </div>
+  );
+}
+
 function OverrideRow({
   form,
   name,
@@ -375,32 +401,35 @@ function OverrideRow({
   const overriding = value !== null && value !== undefined;
   const id = `override-${name}`;
   return (
-    <div className="rounded-xl border border-line p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <p className="text-sm font-semibold text-ink">{label}</p>
-          <p className="text-[13px] text-muted">{overriding ? `School default: ${display(schoolValue)}` : `Inherited from the school: ${display(schoolValue)}`}</p>
-        </div>
-        <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
-          <input
-            type="checkbox"
-            className="size-4 accent-[#244fd4]"
-            checked={overriding}
-            onChange={(e) => form.setValue(name, e.target.checked ? schoolValue : null, { shouldDirty: true, shouldValidate: true })}
-          />
-          Override for this location
-        </label>
-      </div>
-      {overriding && (
-        <FieldShell id={id} label={label} error={error} className="mt-3">
-          {renderEditor(value ?? '', (v) => form.setValue(name, v, { shouldDirty: true, shouldValidate: true }), id)}
-        </FieldShell>
-      )}
-    </div>
+    <OverrideFrame label={label} schoolText={display(schoolValue)} overriding={overriding} onToggle={(on) => form.setValue(name, on ? schoolValue : null, { shouldDirty: true, shouldValidate: true })}>
+      <FieldShell id={id} label={label} error={error} className="mt-3">
+        {renderEditor(value ?? '', (v) => form.setValue(name, v, { shouldDirty: true, shouldValidate: true }), id)}
+      </FieldShell>
+    </OverrideFrame>
   );
 }
 
-export function DefaultsFields({ form, school }: SectionProps & { school: Pick<SchoolDTO, 'defaultTimezone' | 'defaultCurrency' | 'defaultLocale'> }) {
+function SchoolDaysRow({ form, schoolDays }: SectionProps & { schoolDays: Weekday[] }) {
+  const value = useWatch({ control: form.control, name: 'schoolDaysOverride' });
+  const error = useFieldError(form)('schoolDaysOverride');
+  const set = (days: Weekday[] | null) => form.setValue('schoolDaysOverride', days, { shouldDirty: true, shouldValidate: true });
+  return (
+    <OverrideFrame label="School days" schoolText={formatWeekdays(schoolDays)} overriding={!!value} onToggle={(on) => set(on ? schoolDays : null)}>
+      <div className="mt-3 space-y-1.5">
+        <DayPicker label="School days for this location" value={value ?? []} onChange={set} invalid={!!error} />
+        {error && (
+          <p role="alert" className="text-[13px] font-medium text-danger">
+            {error}
+          </p>
+        )}
+      </div>
+    </OverrideFrame>
+  );
+}
+
+type SchoolDefaults = Pick<SchoolDTO, 'defaultTimezone' | 'defaultCurrency' | 'defaultLocale' | 'defaultSchoolDays'>;
+
+export function DefaultsFields({ form, school }: SectionProps & { school: SchoolDefaults }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted">Locations inherit the school’s operational defaults. Override one only if this location really differs.</p>
@@ -434,6 +463,7 @@ export function DefaultsFields({ form, school }: SectionProps & { school: Pick<S
           <Combobox id={id} value={value} onChange={onChange} options={LOCALE_OPTIONS} searchPlaceholder="Search languages…" />
         )}
       />
+      <SchoolDaysRow form={form} schoolDays={school.defaultSchoolDays} />
     </div>
   );
 }
@@ -465,7 +495,7 @@ export function LocationEditorFields({
   showNotes,
 }: {
   form: LocationForm;
-  school: Pick<SchoolDTO, 'schoolId' | 'defaultTimezone' | 'defaultCurrency' | 'defaultLocale'>;
+  school: SchoolDefaults & Pick<SchoolDTO, 'schoolId'>;
   location?: Pick<LocationDetailDTO, 'locationId' | 'codeLocked' | 'locationCode'>;
   canCheckCode: boolean;
   showPrimary?: boolean;

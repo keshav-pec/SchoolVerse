@@ -12,7 +12,7 @@ import { DrawerStepper, ReviewCard, ReviewRow, stepOfField } from '@/components/
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { applyServerErrors } from '@/lib/errors';
-import { countryName, formatAddress, formatDateOnly, formatPhone } from '@/lib/format';
+import { countryName, formatAddress, formatDateOnly, formatPhone, formatWeekdays } from '@/lib/format';
 import { useCreateLocation } from './api';
 import {
   ADDRESS_FIELDS,
@@ -189,6 +189,7 @@ export function AddLocationDrawer({ open, onOpenChange, school, isFirst, onCreat
                     <ReviewRow label="Time zone" value={values.timezoneOverride ?? `${school.defaultTimezone} (school default)`} />
                     <ReviewRow label="Currency" value={values.currencyOverride ?? `${school.defaultCurrency} (school default)`} />
                     <ReviewRow label="Locale" value={values.localeOverride ?? `${school.defaultLocale} (school default)`} />
+                    <ReviewRow label="School days" value={values.schoolDaysOverride ? formatWeekdays(values.schoolDaysOverride) : `${formatWeekdays(school.defaultSchoolDays)} (school default)`} />
                   </ReviewCard>
                   {missingCount > 0 && (
                     <Alert tone="warning" title="A few details are needed before this location can go live">

@@ -1,11 +1,11 @@
 import { Schema, model } from 'mongoose';
-import { SCHOOL_STATUSES, SETUP_STATUSES, type SchoolStatus, type SetupStatus } from '@shared';
+import { SCHOOL_STATUSES, SETUP_STATUSES, WEEKDAYS, DEFAULT_OPERATING_DAYS, type SchoolStatus, type SetupStatus, type Weekday } from '@shared';
 import { auditFields, baseSchemaOptions, uuidPrimaryKey, type AuditFields, type BaseDoc } from '../../db/plugins/base';
 import { tenantScopePlugin } from '../../db/plugins/tenant-scope';
 
 /**
  * SCH-LOC-01 — the School Master (PRD §8): one canonical institution record per tenant in the MVP.
- * Locations inherit its operational defaults (timezone, currency, locale).
+ * Locations inherit its operational defaults (timezone, currency, locale, school days).
  */
 export interface SchoolDoc extends BaseDoc, AuditFields {
   tenantId: string;
@@ -21,6 +21,7 @@ export interface SchoolDoc extends BaseDoc, AuditFields {
   defaultTimezone: string;
   defaultCurrency: string;
   defaultLocale: string;
+  defaultSchoolDays: Weekday[];
   status: SchoolStatus;
   setup: { status: SetupStatus; currentStep: number; completedAt: Date | null };
   /**
@@ -47,6 +48,7 @@ const schoolSchema = new Schema<SchoolDoc>(
     defaultTimezone: { type: String, required: true },
     defaultCurrency: { type: String, required: true },
     defaultLocale: { type: String, required: true },
+    defaultSchoolDays: { type: [{ type: String, enum: WEEKDAYS }], default: () => [...DEFAULT_OPERATING_DAYS] },
     status: { type: String, enum: SCHOOL_STATUSES, default: 'ACTIVE', required: true },
     setup: {
       status: { type: String, enum: SETUP_STATUSES, default: 'IN_PROGRESS' },

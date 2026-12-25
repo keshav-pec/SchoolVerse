@@ -817,7 +817,8 @@ export const timetableSchool = cached(async function timetableSchool(options: { 
     expect(res.status, JSON.stringify(res.body)).toBe(status);
     return res.body.data;
   };
-  const planRes = await tt.post('/timetable-plans', { locationId: t.moh.locationId, academicSessionId: t.sessionId, ...(options.operatingDays ? { operatingDays: options.operatingDays } : {}) });
+  if (options.operatingDays) unwrap(await tt.patch(`/locations/${t.moh.locationId}`, { schoolDaysOverride: options.operatingDays }));
+  const planRes = await tt.post('/timetable-plans', { locationId: t.moh.locationId, academicSessionId: t.sessionId });
   const plan = unwrap<import('@shared').TimetablePlanDTO>(planRes, 201);
   const planId = plan.planId;
   /** 08:00-14:05 with 45-minute periods, a break and lunch: seven lessons a day and 5 minutes over. */

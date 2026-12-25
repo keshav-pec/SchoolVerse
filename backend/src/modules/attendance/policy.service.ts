@@ -1,5 +1,4 @@
 import {
-  DEFAULT_SCHOOL_DAYS,
   type AddNoSchoolDaysData,
   type AddNoSchoolDaysResultDTO,
   type AttendancePolicyDTO,
@@ -76,7 +75,7 @@ export async function getRules(ctx: ServiceContext, locationId: string, academic
     current: current ? policyDTO(current) : null,
     draft: draft ? policyDTO(draft) : null,
     versions: versions.map(policyDTO),
-    defaultSchoolDays: (await timetableService.getSchoolDays(ctx, locationId, academicSessionId)) ?? DEFAULT_SCHOOL_DAYS,
+    defaultSchoolDays: await timetableService.getSchoolDays(ctx, locationId, academicSessionId),
     sessionStart: session.startDate,
     sessionEnd: session.endDate,
   };
@@ -176,7 +175,7 @@ export async function readiness(ctx: ServiceContext, locationId: string, academi
     severity: 'BLOCKER',
     title: 'Timetable',
     message: !needsTimetable ? 'Not needed when attendance is taken once a day.' : hasTimetable ? 'A published timetable gives each teacher their lessons.' : 'Attendance for every lesson needs a published timetable for this campus.',
-    fix: hasTimetable ? null : { label: 'Go To Timetable', href: '/timetable/versions' },
+    fix: hasTimetable ? null : { label: 'Go To Timetable', href: '/timetable' },
   });
 
   const sections = await SectionOffering.find({ tenantId: ctx.tenantId, sessionId: academicSessionId, locationId, status: 'ACTIVE' }).select('_id').lean<{ _id: string }[]>();

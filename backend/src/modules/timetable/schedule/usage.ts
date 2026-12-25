@@ -1,15 +1,18 @@
 import { WEEKDAY_LABELS } from '@shared';
 import type { ServiceContext } from '../../../platform/rbac/tenant-context';
+import { todayForTenant } from '../../staff/status';
 import { loadPlanFacts, sectionLabelOf, subjectNameOf } from '../facts';
 import { BellPeriod, EntrySection, TimetableEntry, TimetablePlan, TimetableVersion, type BellPeriodDoc, type TimetablePlanDoc } from '../models';
 import { registerPeriodUsage } from '../usage';
 
 /**
  * Replaces the Part 1 answer "no lessons yet" with the real one. Changing a period, removing a Daily Periods set or removing a school day
- * asks this first. Lessons in a discarded draft do not count.
+ * asks this first. Lessons in a discarded draft do not count. A school day can also
+ * go when only a published version that has already ended used it.
  */
 registerPeriodUsage('timetable.period_in_use', async ({ tenantId, planId, periodIds, weekday }) => {
-  const live = (await TimetableVersion.find({ tenantId, planId, status: { $ne: 'DISCARDED' } }).select('_id').lean<{ _id: string }[]>()).map((v) => v._id);
+  const ended = weekday ? { $nor: [{ status: 'PUBLISHED' as const, effectiveTo: { $ne: null, $lt: await todayForTenant(tenantId) } }] } : {};
+  const live = (await TimetableVersion.find({ tenantId, planId, status: { $ne: 'DISCARDED' }, ...ended }).select('_id').lean<{ _id: string }[]>()).map((v) => v._id);
   if (live.length === 0) return { count: 0, examples: [] };
   const where = { tenantId, versionId: { $in: live }, ...(periodIds ? { periodId: { $in: periodIds } } : {}), ...(weekday ? { weekday } : {}) };
   const count = await TimetableEntry.countDocuments(where);

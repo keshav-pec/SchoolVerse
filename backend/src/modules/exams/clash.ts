@@ -1,4 +1,4 @@
-import { DEFAULT_SCHOOL_DAYS, EXAM_TYPES_WITHOUT_ROOMS, type ExamClashDTO } from '@shared';
+import { EXAM_TYPES_WITHOUT_ROOMS, type ExamClashDTO } from '@shared';
 import type { ServiceContext } from '../../platform/rbac/tenant-context';
 import { spaceService } from '../spaces/spaceService';
 import { weekdayOf } from '../timetable/engine/effective';
@@ -226,7 +226,7 @@ export async function checkDateSheet(ctx: ServiceContext, exam: ExamDoc, known?:
   const perClassDay = new Map<string, SittingView[]>();
   for (const v of dated) (perClassDay.get(`${v.sitting.classOfferingId}|${v.sitting.date}`) ?? perClassDay.set(`${v.sitting.classOfferingId}|${v.sitting.date}`, []).get(`${v.sitting.classOfferingId}|${v.sitting.date}`)!).push(v);
   for (const group of perClassDay.values()) if (group.length > 2) warn('MORE_THAN_TWO_A_DAY', `${group[0]!.className} has ${group.length} papers on ${shortDate(group[0]!.sitting.date!)}. Two a day is a lot for students.`, group.map((v) => v.sitting._id));
-  const schoolDays = (await timetableService.getSchoolDays(ctx, exam.locationId, exam.academicSessionId)) ?? DEFAULT_SCHOOL_DAYS;
+  const schoolDays = await timetableService.getSchoolDays(ctx, exam.locationId, exam.academicSessionId);
   for (const date of dates) {
     if (schoolDays.includes(weekdayOf(date))) continue;
     const day = new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });

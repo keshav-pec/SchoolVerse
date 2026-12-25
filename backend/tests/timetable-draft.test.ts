@@ -351,8 +351,8 @@ describe('isolation and permissions (TT-49)', () => {
     // A lesson uses its period: it cannot be deleted, and removing Saturday with lessons on it names them.
     expect(expectError(await t.tt.del(`/bell-schedule-periods/${t.p[1]}`), 409, 'BELL_IN_USE').message).toMatch(/1 lesson uses this period/);
     saved(await t.put(t.lesson('A', 'SCI', 'SAT', 2), t.agent, made.versionId));
-    const blocked = expectError(await t.tt.patch(`/timetable-plans/${t.planId}`, { version: 1, operatingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'] }), 409, 'OPERATING_DAY_IN_USE');
-    expect(blocked.message).toBe('1 lesson is on Saturday. Clear them first.');
+    const blocked = expectError(await t.tt.patch(`/locations/${t.moh.locationId}`, { schoolDaysOverride: ['MON', 'TUE', 'WED', 'THU', 'FRI'] }), 409, 'OPERATING_DAY_IN_USE');
+    expect(blocked.message).toMatch(/^Mohali Campus has 1 lesson on Saturday in its timetable\. Take it out first\./);
     await forceStatus(t.tenantId, t.sessionId, 'CLOSED');
     expectError(await t.put(t.lesson('B', 'MATH', 'TUE', 1), t.agent, made.versionId), 409, 'SESSION_READ_ONLY');
     ok(await t.send('get', `/timetable-versions/${made.versionId}/grid?view=section&id=${t.sections.A}`));

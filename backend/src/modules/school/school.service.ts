@@ -26,6 +26,7 @@ import { withTransaction } from '../../db/transaction';
 import { actorFrom, can, type ServiceContext } from '../../platform/rbac/tenant-context';
 import { recordAudit } from '../audit/audit.service';
 import { diffFields } from '../audit/diff';
+import { applySchoolDefaultDays, schoolDaysOf } from '../locations/school-days';
 import { SchoolIdentifier, type SchoolIdentifierDoc } from './school-identifier.model';
 import { School, type SchoolDoc } from './school.model';
 
@@ -49,6 +50,7 @@ export function toSchoolDTO(doc: SchoolDoc, options: { includeConfig: boolean })
     defaultTimezone: doc.defaultTimezone,
     defaultCurrency: doc.defaultCurrency,
     defaultLocale: doc.defaultLocale,
+    defaultSchoolDays: schoolDaysOf(null, doc),
     status: doc.status,
     setupCompleted: doc.setup?.status === 'COMPLETED',
     ...(options.includeConfig
@@ -208,6 +210,7 @@ export async function updateSchool(ctx: ServiceContext, schoolId: string, patch:
 
       const after = await School.findOneAndUpdate({ _id: schoolId, tenantId: ctx.tenantId }, { $set }, { session, returnDocument: 'after' })
         .lean<SchoolDoc>();
+      if (changes.some((c) => c.field === 'defaultSchoolDays')) await applySchoolDefaultDays(ctx, schoolDaysOf(null, after), session);
       await recordAudit(
         {
           tenantId: ctx.tenantId,

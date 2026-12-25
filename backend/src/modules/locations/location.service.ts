@@ -28,6 +28,7 @@ import { getSchoolOrThrow } from '../school/school.service';
 import { assertTransition } from './lifecycle';
 import { assertCodeAvailable, assertCodeChangeAllowed, codeTakenError } from './location-code';
 import { Location, type LocationAddress, type LocationDoc } from './location.model';
+import { applySchoolDays, schoolDaysOf } from './school-days';
 import { assignPrimaryIfNone, lockSchoolLocations, switchPrimary } from './primary';
 
 /** SCH-LOC-03/04/05/06/07/11 — school location master. */
@@ -45,17 +46,19 @@ const EMPTY_ADDRESS: LocationAddress = {
 
 // ───────────────────────────────────────────────────────────── mapping
 
-type DefaultsSource = Pick<SchoolDoc, 'defaultTimezone' | 'defaultCurrency' | 'defaultLocale'>;
+type DefaultsSource = Pick<SchoolDoc, 'defaultTimezone' | 'defaultCurrency' | 'defaultLocale' | 'defaultSchoolDays'>;
 
-export function effectiveDefaults(location: Pick<LocationDoc, 'timezoneOverride' | 'currencyOverride' | 'localeOverride'>, school: DefaultsSource) {
+export function effectiveDefaults(location: Pick<LocationDoc, 'timezoneOverride' | 'currencyOverride' | 'localeOverride' | 'schoolDaysOverride'>, school: DefaultsSource) {
   return {
     timezone: location.timezoneOverride ?? school.defaultTimezone,
     currency: location.currencyOverride ?? school.defaultCurrency,
     locale: location.localeOverride ?? school.defaultLocale,
+    schoolDays: schoolDaysOf(location, school),
     inherited: {
       timezone: !location.timezoneOverride,
       currency: !location.currencyOverride,
       locale: !location.localeOverride,
+      schoolDays: !location.schoolDaysOverride?.length,
     },
   };
 }
@@ -75,6 +78,7 @@ export function toLocationDTO(doc: LocationDoc, school: DefaultsSource, options:
     timezoneOverride: doc.timezoneOverride ?? null,
     currencyOverride: doc.currencyOverride ?? null,
     localeOverride: doc.localeOverride ?? null,
+    schoolDaysOverride: doc.schoolDaysOverride?.length ? doc.schoolDaysOverride : null,
     effectiveDefaults: effectiveDefaults(doc, school),
     email: doc.email ?? null,
     phone: doc.phone ?? null,
@@ -318,6 +322,10 @@ export async function updateLocation(ctx: ServiceContext, locationId: string, pa
           : (merged as unknown as Record<string, unknown>)[change.field];
       }
       await Location.updateOne({ _id: locationId, tenantId: ctx.tenantId }, { $set }, { session });
+      if (changes.some((c) => c.field === 'schoolDaysOverride')) {
+        const school = await getSchoolOrThrow(ctx, before.schoolId, session);
+        await applySchoolDays(ctx, { locationId, locationName: merged.displayName, days: schoolDaysOf(merged, school), field: 'schoolDaysOverride' }, session);
+      }
       await recordAudit(
         {
           tenantId: ctx.tenantId,

@@ -15,6 +15,7 @@ import { applyServerErrors } from '@/lib/errors';
 import { useCreateSchool, useCurrentSchool, useUpdateSchool } from './api';
 import { IdentifiersCard } from './identifiers-card';
 import { LogoUploader } from './logo-uploader';
+import { SchoolDaysCard } from './school-days-card';
 import { ContactFields, DefaultsFields, IdentityFields, schoolFormValues, type SchoolFormValues } from './school-fields';
 
 function ProfileSkeleton() {
@@ -109,6 +110,8 @@ function ProfileForm({ school }: { school: SchoolDTO | null }) {
         </CardHeader>
         <DefaultsFields form={form} />
       </Card>
+
+      <SchoolDaysCard form={form} school={school} />
 
       {school ? (
         <SaveBar visible={isDirty} saving={isSubmitting} onDiscard={() => { form.reset(schoolFormValues(school)); setFormError(null); }} />

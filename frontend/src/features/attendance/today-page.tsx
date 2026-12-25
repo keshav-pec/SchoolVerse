@@ -152,7 +152,7 @@ function NoticeBox({ notice }: { notice: TodayNoticeDTO }) {
     return <EmptyState illustration={<CalendarCheck2 className="size-12 text-brand" aria-hidden="true" />} title="Nothing to mark today" description="You have no classes to take attendance for today. If that’s wrong, ask your admin to check your classes." />;
   if (notice.code === 'NOT_A_SCHOOL_DAY') return <EmptyState illustration={<CalendarOff className="size-12 text-brand" aria-hidden="true" />} title="No school today" description={notice.message} />;
   const fix =
-    notice.code === 'NO_TIMETABLE' && can('timetable:publish') ? { to: '/timetable/versions', label: 'Go To Timetable' } : notice.code === 'NO_RULES' && can('attendance:setup') ? { to: '/attendance/setup', label: 'Go To Attendance Setup' } : null;
+    notice.code === 'NO_TIMETABLE' && can('timetable:publish') ? { to: '/timetable', label: 'Go To Timetable' } : notice.code === 'NO_RULES' && can('attendance:setup') ? { to: '/attendance/setup', label: 'Go To Attendance Setup' } : null;
   return (
     <Alert tone="warning" title={notice.code === 'NO_TIMETABLE' ? 'No timetable yet' : notice.code === 'NO_RULES' ? 'Attendance is not set up yet' : 'Not linked to a teacher'}>
       <p>{notice.message}</p>

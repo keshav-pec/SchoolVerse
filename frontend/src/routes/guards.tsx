@@ -4,7 +4,7 @@ import { NotFoundPage } from '@/features/errors/not-found-page';
 import { GettingSetUpPage } from '@/features/setup/getting-set-up-page';
 import { useCurrentSchool } from '@/features/school-profile/api';
 import { ErrorState } from '@/components/sv/error-state';
-import { PERMISSIONS, type Permission } from '@shared';
+import { type Permission } from '@shared';
 import { useAuth, useSession } from '@/lib/auth';
 
 export function FullScreenLoader({ label = 'Loading your workspace…' }: { label?: string }) {
@@ -202,19 +202,8 @@ export function RequireTimetableAny({ any }: { any: Permission[] }) {
   return <Outlet />;
 }
 
-/** Every timetable permission except plain `timetable:view`. Holding one is a timetable job (scheduling, cover, front office, reports). */
-const TIMETABLE_JOBS = PERMISSIONS.filter((p) => p.startsWith('timetable:') && p !== 'timetable:view');
-
-/** A teacher with no timetable job sees only their own timetable (My Timetable), never a class, room or colleague's. The server agrees. */
-export const hasTimetableJob = (can: (p: Permission) => boolean) => TIMETABLE_JOBS.some((p) => can(p));
-
-/** Views (any class, teacher or room): timetable job holders only. A teacher is sent to their own timetable. */
-export function RequireTimetableViews() {
-  const { can } = useAuth();
-  if (!can('timetable:view')) return <Navigate to="/restricted" replace />;
-  if (!hasTimetableJob(can)) return <Navigate to="/me/timetable" replace />;
-  return <Outlet />;
-}
+/** The timetable Overview (status, versions, setup to finish): whoever sets it up, builds it, checks it or publishes it. */
+export const TIMETABLE_OVERVIEW: Permission[] = ['timetable:setup:manage', 'timetable:draft:create', 'timetable:review', 'timetable:publish'];
 
 /** Attendance screens. The server checks again; this only keeps people away from a page they can never use. */
 export function RequireAttendanceAny({ any }: { any: Permission[] }) {

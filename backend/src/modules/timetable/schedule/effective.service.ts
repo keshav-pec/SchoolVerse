@@ -13,7 +13,10 @@ import { loadGroupFacts } from '../group.service';
 import { readablePlan } from '../guards';
 import { plansInUse, setupOn } from '../setup';
 import { AvailabilityException, TeachingGroup, TimetablePlan, TimetableVersion, type AvailabilityExceptionDoc, type TimetablePlanDoc, type TimetableVersionDoc } from '../models';
+import { resolveBell } from '../bell.resolve';
+import { campusSchoolDays } from '../../locations/school-days';
 import { loadOverrides } from './day';
+import { periodsOf } from './mappers';
 
 /**
  * The one way to read what is on today. The weekly timetable of the published version that runs on a date, with that date's one-day
@@ -144,6 +147,8 @@ interface Resolved {
   plans: TimetablePlanDoc[];
   /** Does this lesson belong to the target on this date? */
   matches: (e: EffectiveRec, date: string, book: LiteBook) => boolean;
+  /** The section whose Daily Setup draws the day. A teacher or a room has none. */
+  sectionOn: (date: string) => string | undefined;
 }
 
 const plansOverlapping = async (ctx: ServiceContext, from: string, to: string, where: Record<string, unknown>) =>
@@ -155,24 +160,24 @@ async function resolveTarget(ctx: ServiceContext, q: EffectiveQuery, from: strin
     if (!section) throw AppError.notFound('Section not found.');
     const plans = await plansOverlapping(ctx, from, to, { locationId: section.locationId, academicSessionId: section.sessionId });
     const id = q.sectionId;
-    return { kind: 'section', id, label: '', plans, matches: (e, _d, book) => e.sectionIds.includes(id) || Boolean(e.groupId && book.groups.get(e.groupId)?.sectionPool.includes(id)) };
+    return { kind: 'section', id, label: '', plans, sectionOn: () => id, matches: (e, _d, book) => e.sectionIds.includes(id) || Boolean(e.groupId && book.groups.get(e.groupId)?.sectionPool.includes(id)) };
   }
   if (q.employeeId) {
     const id = options.employeeId!;
-    return { kind: 'employee', id, label: '', plans: await plansOverlapping(ctx, from, to, {}), matches: (e) => e.teachers.some((t) => t.employeeId === id) || e.origin.teachers.some((t) => t.employeeId === id) };
+    return { kind: 'employee', id, label: '', sectionOn: () => undefined, plans: await plansOverlapping(ctx, from, to, {}), matches: (e) => e.teachers.some((t) => t.employeeId === id) || e.origin.teachers.some((t) => t.employeeId === id) };
   }
   if (q.physicalSpaceId) {
     const space = await PhysicalSpace.findOne({ _id: q.physicalSpaceId, tenantId: ctx.tenantId }).select('locationId spaceName').lean<{ locationId: string; spaceName: string }>();
     if (!space) throw AppError.notFound('Room not found.');
     const id = q.physicalSpaceId;
-    return { kind: 'space', id, label: space.spaceName, plans: await plansOverlapping(ctx, from, to, { locationId: space.locationId }), matches: (e) => e.spaceId === id || e.origin.spaceId === id };
+    return { kind: 'space', id, label: space.spaceName, sectionOn: () => undefined, plans: await plansOverlapping(ctx, from, to, { locationId: space.locationId }), matches: (e) => e.spaceId === id || e.origin.spaceId === id };
   }
   if (q.groupId) {
-    const group = await TeachingGroup.findOne({ _id: q.groupId, tenantId: ctx.tenantId }).select('planId name').lean<{ planId: string; name: string }>();
+    const group = await TeachingGroup.findOne({ _id: q.groupId, tenantId: ctx.tenantId }).select('planId name sectionPool').lean<{ planId: string; name: string; sectionPool: string[] }>();
     if (!group) throw AppError.notFound('Teaching Group not found.');
     const plan = await TimetablePlan.findOne({ _id: group.planId, tenantId: ctx.tenantId }).lean<TimetablePlanDoc>();
     const id = q.groupId;
-    return { kind: 'group', id, label: group.name, plans: plan ? [plan] : [], matches: (e) => e.groupId === id };
+    return { kind: 'group', id, label: group.name, sectionOn: () => group.sectionPool[0], plans: plan ? [plan] : [], matches: (e) => e.groupId === id };
   }
   // A student: their section on the date, plus the Teaching Groups they are in.
   const studentId = q.studentId!;
@@ -183,7 +188,21 @@ async function resolveTarget(ctx: ServiceContext, q: EffectiveQuery, from: strin
   const sectionOn = (date: string) => rows.find((r) => r.effectiveFrom <= date && (!r.effectiveTo || r.effectiveTo >= date))?.sectionId;
   const memberOf = new Map<string, Set<string>>();
   for (const p of plans) for (const [gid, g] of await loadGroupFacts(ctx, p)) if (g.members.has(studentId)) memberOf.set(gid, g.members);
-  return { kind: 'student', id: studentId, label: '', plans, matches: (e, date) => (e.groupId ? memberOf.has(e.groupId) : e.sectionIds.includes(sectionOn(date) ?? '')) };
+  return { kind: 'student', id: studentId, label: '', plans, sectionOn, matches: (e, date) => (e.groupId ? memberOf.has(e.groupId) : e.sectionIds.includes(sectionOn(date) ?? '')) };
+}
+
+/**
+ * The Daily Setups that draw one day of the week table: the ones its lessons sit in, plus the section's own for that day. A teacher or a
+ * room has no section, so a day without lessons follows the rest of the week, else the school default.
+ */
+function templatesOf(range: RangeRead, target: Resolved, day: DayRec, mine: EffectiveRec[], usual: ReadonlySet<string>): Set<string> {
+  const { book, plan } = range;
+  const own = mine.map((e) => book.periods.get(e.periodId)?.templateId).filter((id): id is string => Boolean(id));
+  const section = book.facts.sectionOf.get(target.sectionOn(day.date) ?? '');
+  const bell = section && resolveBell(book.bell, section.classOfferingId, section._id, day.weekday)?.templateId;
+  if (bell) own.push(bell);
+  if (own.length > 0) return new Set(own);
+  return usual.size > 0 ? new Set(usual) : new Set([plan.defaultBellScheduleId ?? ''].filter(Boolean));
 }
 
 const freeSlots = (book: LiteBook, plan: TimetablePlanDoc, items: EffectiveItemDTO[]): FreeSlotDTO[] => {
@@ -245,12 +264,14 @@ export async function readEffective(ctx: ServiceContext, q: EffectiveQuery, opti
   }
 
   const dates = daysBetween(from, to);
-  const merged = new Map<string, EffectiveDayDTO>(dates.map((date) => [date, { date, weekday: weekdayOf(date), isSchoolDay: false, versionId: null, versionName: null, items: [], free: [] }]));
+  const merged = new Map<string, EffectiveDayDTO>(dates.map((date) => [date, { date, weekday: weekdayOf(date), isSchoolDay: false, versionId: null, versionName: null, items: [], free: [], periods: [] }]));
   let label = target.label;
   for (const plan of plans) {
     const range = await readRange(ctx, plan, from, to);
     const n = namerOf(range.book);
     if (!label) label = target.kind === 'section' ? n.section(target.id) : target.kind === 'employee' ? (range.book.teacherNames.get(target.id) ?? n.teacher(target.id)) : target.kind === 'group' ? n.group(target.id) : label;
+    const lessonsOn = (day: DayRec) => day.eff.filter((e) => target.matches(e, day.date, range.book));
+    const usual = new Set(range.days.flatMap(lessonsOn).map((e) => range.book.periods.get(e.periodId)?.templateId ?? '').filter(Boolean));
     for (const day of range.days) {
       const out = merged.get(day.date)!;
       // The timetable that runs on the day says whether it is a school day. Only when none runs do the setups themselves decide.
@@ -261,13 +282,18 @@ export async function readEffective(ctx: ServiceContext, q: EffectiveQuery, opti
       out.isSchoolDay = out.versionId ? out.isSchoolDay || day.isSchoolDay : day.isSchoolDay;
       out.versionId = out.versionId ?? day.version._id;
       out.versionName = out.versionName ?? day.version.versionName;
-      const items = day.eff.filter((e) => target.matches(e, day.date, range.book)).map((e) => itemOf(range.book, day.date, day.version!, e, range.absences, options.hideRooms));
+      const mine = lessonsOn(day);
+      const items = mine.map((e) => itemOf(range.book, day.date, day.version!, e, range.absences, options.hideRooms));
       out.items.push(...items);
+      if (day.isSchoolDay) out.periods.push(...periodsOf(range.book, templatesOf(range, target, day, mine, usual)));
       if ((target.kind === 'employee' || target.kind === 'space') && day.isSchoolDay) out.free = freeSlots(range.book, plan, items);
     }
   }
   if (!label && target.kind === 'student') label = 'Student';
-  for (const day of merged.values()) day.items.sort((a, b) => a.startMin - b.startMin || a.entryId.localeCompare(b.entryId));
+  for (const day of merged.values()) {
+    day.items.sort((a, b) => a.startMin - b.startMin || a.entryId.localeCompare(b.entryId));
+    day.periods.sort((a, b) => a.startMin - b.startMin || a.periodCode.localeCompare(b.periodCode));
+  }
   return { from, to, target: { kind: target.kind, id: target.id, label }, planId: plans.length === 1 ? plans[0]!._id : null, days: [...merged.values()] };
 }
 
@@ -356,10 +382,10 @@ export const timetableService = {
     return plan ? { locationId: plan.locationId, academicSessionId: plan.academicSessionId } : null;
   },
 
-  /** The school days of the campus's timetable plan for a session, or null when there is no plan. */
-  async getSchoolDays(ctx: ServiceContext, locationId: string, academicSessionId: string): Promise<TimetablePlanDoc['operatingDays'] | null> {
+  /** The school days of a campus in a session: the ones its timetable ran on, or the days in School Setup when there is no timetable. */
+  async getSchoolDays(ctx: ServiceContext, locationId: string, academicSessionId: string): Promise<TimetablePlanDoc['operatingDays']> {
     const plan = await setupOn(ctx, { locationId, academicSessionId }, await todayFor(ctx));
-    return plan?.operatingDays.length ? plan.operatingDays : null;
+    return plan?.operatingDays.length ? plan.operatingDays : campusSchoolDays(ctx, locationId);
   },
 
   /** Whether a published timetable exists for the campus and session. */

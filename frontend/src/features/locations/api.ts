@@ -11,6 +11,7 @@ import type {
   UpdateLocationInput,
 } from '@shared';
 import { api } from '@/lib/api';
+import { refreshSchoolDays } from '../school-profile/api';
 
 export interface LocationListParams {
   q?: string;
@@ -122,7 +123,10 @@ export function useUpdateLocation(locationId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (patch: UpdateLocationInput) => api.patch<LocationDetailDTO>(`/locations/${locationId}`, patch),
-    onSuccess: (location) => refreshAfterChange(qc, location),
+    onSuccess: (location, patch) => {
+      refreshAfterChange(qc, location);
+      if (patch.schoolDaysOverride !== undefined) refreshSchoolDays(qc);
+    },
   });
 }
 
