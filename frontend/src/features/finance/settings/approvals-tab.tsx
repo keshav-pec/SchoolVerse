@@ -18,8 +18,11 @@ import { FinanceStatusPill } from '@/components/finance/status-pill';
 import { useAuth } from '@/lib/auth';
 import { formatDateTime } from '@/lib/format';
 import { formatMoney } from '@/lib/money';
+import { SaveButton } from '@/components/sv/save-button';
 import { financeApi, useApprovalPolicies, useApprovals, useFinanceMutation } from '../api';
 import { APPROVAL_ACTION_LABELS, APPROVALS_INTRO } from '../help-copy';
+import { ErrorBanner } from '../error-banner';
+import { Link } from 'react-router';
 
 /** Approvals: the rules (when a second person must say yes) and the requests waiting for a decision. */
 export function ApprovalsTab() {
@@ -32,7 +35,7 @@ export function ApprovalsTab() {
 
   return (
     <div className="space-y-4">
-      <TabIntro title="Approvals" need="required">
+      <TabIntro title="How this works" need="required">
         {APPROVALS_INTRO}
       </TabIntro>
 
@@ -109,7 +112,10 @@ export function ApprovalsTab() {
         </CardHeader>
         {policies.isLoading && <Skeleton className="h-24" />}
         {policies.isError && <ErrorState error={policies.error} onRetry={() => void policies.refetch()} retrying={policies.isFetching} />}
-        {policies.data?.length === 0 && <Alert tone="info">No rules yet. Press “Use The Standard Chart” in Chart of Accounts, or use the standard setup from the Setup Checklist, to add the default rules.</Alert>}
+        {policies.data?.length === 0 && <Alert tone="info">No rules yet. The standard setup adds them.{' '}
+            <Link to="/finance/settings?tab=checklist" className="font-semibold text-brand underline-offset-4 hover:underline">
+              Open Setup Checklist
+            </Link></Alert>}
         <ul className="divide-y divide-line" aria-label="Rules">
           {policies.data?.map((p) => (
             <PolicyRow key={`${p.policyId}-${p.thresholdPaise}-${p.needsDifferentApprover}-${p.enabled}`} policy={p} />
@@ -129,6 +135,13 @@ function PolicyRow({ policy }: { policy: ApprovalPolicyDTO }) {
   const [enabled, setEnabled] = useState(policy.enabled);
   const [confirm, setConfirm] = useState(false);
   const save = useFinanceMutation((v: { reason?: string }) => financeApi.updatePolicy(policy.policyId, { thresholdPaise: threshold, needsDifferentApprover: different, enabled, ...(v.reason ? { reason: v.reason } : {}) }), { success: 'Rule saved.', quiet: true });
+  const cancel = () => {
+    setThreshold(policy.thresholdPaise);
+    setDifferent(policy.needsDifferentApprover);
+    setEnabled(policy.enabled);
+    save.reset();
+    setOpen(false);
+  };
   const [reason, setReason] = useState('');
   const dirty = threshold !== policy.thresholdPaise || different !== policy.needsDifferentApprover || enabled !== policy.enabled;
   const weaker = (!different && policy.needsDifferentApprover) || (!enabled && policy.enabled);
@@ -168,20 +181,21 @@ function PolicyRow({ policy }: { policy: ApprovalPolicyDTO }) {
           <input type="checkbox" className="size-5 accent-[var(--color-brand)]" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} disabled={!editable} /> Rule is on
         </label>
         {editable && (
-          <Button size="sm" className="mb-1.5" disabled={!dirty} loading={save.isPending} loadingText="Saving…" onClick={() => (weaker ? setConfirm(true) : save.mutate({}))} aria-label={`Save rule for ${APPROVAL_ACTION_LABELS[policy.action] ?? policy.action}`}>
+          <SaveButton size="sm" className="mb-1.5" noteClassName="mb-3 sm:mr-0" problem={!dirty && 'Nothing has changed yet.'} loading={save.isPending} loadingText="Saving…" onClick={() => (weaker ? setConfirm(true) : save.mutate({}))} aria-label={`Save rule for ${APPROVAL_ACTION_LABELS[policy.action] ?? policy.action}`}>
             Save Rule
-          </Button>
+          </SaveButton>
         )}
-        <Button size="sm" variant="ghost" className="mb-1.5" onClick={() => setOpen(false)}>
-          Done
+        <Button size="sm" variant="ghost" className="mb-1.5" onClick={cancel}>
+          Cancel
         </Button>
       </div>
+      {save.error && !confirm && <ErrorBanner error={save.error} />}
       </>
       )}
       <ConfirmDialog
         open={confirm}
         onOpenChange={setConfirm}
-        title="Make this rule weaker?"
+        title="Ask for fewer approvals?"
         description="Fewer checks means a mistake or misuse is easier. This change is written in the school’s record with your name."
         confirmLabel="Save Anyway"
         loadingLabel="Saving…"

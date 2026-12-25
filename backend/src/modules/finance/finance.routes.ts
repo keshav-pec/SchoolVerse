@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import {
-  awardConcessionSchema, awardManySchema, bulkAssignSchema, commitBillingRunSchema, createAccountSchema, createAdjustmentSchema, createApprovalSchema, createBankAccountSchema, createBillingRunSchema,
+  awardConcessionSchema, awardManySchema, bulkAssignSchema, checkFeePlanSchema, commitBillingRunSchema, createAccountSchema, createAdjustmentSchema, createApprovalSchema, createBankAccountSchema, createBillingRunSchema,
   createCashAccountSchema, createConcessionPolicySchema, createFeeHeadSchema, createFeePlanSchema, createFinancialYearSchema, createLateFeePolicySchema, createPlanVersionSchema, createTaxCodeSchema, decideApprovalSchema, decideAwardSchema,
   generalLedgerQuerySchema, guardianParamsSchema, idParamsSchema, lateFeeRunSchema, listApprovalsQuerySchema, listAuditQuerySchema, listAwardsQuerySchema, listDocumentsQuerySchema, listJournalsQuerySchema, listPlansQuerySchema,
   listAccountsQuerySchema, pulseQuerySchema, listRunRowsQuerySchema, listRunsQuerySchema, outstandingQuerySchema, patchRunRowSchema, planVersionActionSchema, recommendAssignmentsSchema, recommendConcessionsSchema, reverseJournalSchema, revealBankSchema, runParamsSchema,
@@ -99,6 +99,7 @@ financeRouter.patch('/fee-heads/:id', requirePermission('finance:fee_plan:manage
 
 financeRouter.get('/fee-plans', VIEW, validate({ query: listPlansQuerySchema }), async (req, res) => ok(res, await plans.listPlans(contextOf(req), res.locals.query)));
 financeRouter.post('/fee-plans', requirePermission('finance:fee_plan:manage'), validate({ body: createFeePlanSchema }), async (req, res) => created(res, await plans.createPlan(contextOf(req), req.body)));
+financeRouter.post('/fee-plans/check', requirePermission('finance:fee_plan:manage'), validate({ body: checkFeePlanSchema }), async (req, res) => ok(res, await plans.checkPlan(contextOf(req), req.body)));
 financeRouter.get('/fee-plans/:id', VIEW, idParams, async (req, res) => ok(res, await plans.getPlan(contextOf(req), req.params.id as string)));
 financeRouter.patch('/fee-plans/:id', requirePermission('finance:fee_plan:manage'), idParams, validate({ body: updateFeePlanSchema }), async (req, res) => ok(res, await plans.updatePlan(contextOf(req), req.params.id as string, req.body)));
 financeRouter.post('/fee-plans/:id/versions', requirePermission('finance:fee_plan:manage'), idParams, validate({ body: createPlanVersionSchema }), async (req, res) => created(res, await plans.createVersion(contextOf(req), req.params.id as string, req.body)));

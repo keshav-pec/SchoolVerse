@@ -12,13 +12,14 @@ import { TabIntro } from '@/components/sv/help';
 import { Money, MoneyField } from '@/components/finance/money';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
 import { useAuth } from '@/lib/auth';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, todayLocal } from '@/lib/format';
 import { formatMoney } from '@/lib/money';
+import { SaveButton } from '@/components/sv/save-button';
 import { useBankAccounts, useFinanceMutation } from '../api';
 import { ErrorBanner } from '../error-banner';
 import { SHIFT_INTRO } from '../help-copy';
 import { collectApi, useMyShift, useShifts } from '../ops-api';
-import { Fact, todayLocal } from './shared';
+import { Fact } from './shared';
 import { OpenShiftStep } from './take-payment';
 
 /** The result of closing a shift. Kept by the tab, because the shift itself disappears from "your shift" once it is closed. */
@@ -48,14 +49,14 @@ function CloseShift({ shift, onClosed }: { shift: ShiftDTO; onClosed: (s: ShiftD
       )}
       {variance !== null && variance !== 0 && <TextareaField label="Why is it different?" required value={note} onChange={(e) => setNote(e.target.value)} hint="Example: Gave ₹100 change twice by mistake." maxLength={300} />}
       {close.error && <ErrorBanner error={close.error} />}
-      <Button
-        disabled={counted === null || (variance !== 0 && !note.trim())}
+      <SaveButton
+        needs={[counted === null && 'Cash you counted in the drawer', !!variance && !note.trim() && 'Why is it different?']}
         loading={close.isPending}
         loadingText="Closing…"
         onClick={() => close.mutate({ countedPaise: counted!, ...(note.trim() ? { note: note.trim() } : {}) }, { onSuccess: onClosed })}
       >
         Close Shift
-      </Button>
+      </SaveButton>
     </section>
   );
 }
@@ -124,14 +125,14 @@ function SupervisorPanel() {
               <ComboboxField label="Deposited into" required value={bankId} onChange={setBankId} placeholder="Choose…" searchPlaceholder="Search accounts…" options={(banks.data ?? []).filter((b) => b.status === 'ACTIVE').map((b) => ({ value: b.bankAccountId, label: b.label, hint: b.accountNumberMasked }))} />
               <TextField label="Deposit slip number" value={reference} onChange={(e) => setReference(e.target.value)} hint="Optional." maxLength={60} />
             </div>
-            <Button
-              disabled={total <= 0 || !bankId}
+            <SaveButton
+              needs={[total <= 0 && 'The cash to deposit (tick at least one)', !bankId && 'Deposited into']}
               loading={deposit.isPending}
               loadingText="Saving…"
               onClick={() => deposit.mutate({ shiftIds: picked, bankAccountId: bankId, amountPaise: total, depositedOn: todayLocal(), ...(reference.trim() ? { reference: reference.trim() } : {}) }, { onSuccess: () => setPicked([]) })}
             >
               Record Deposit of {formatMoney(total)}
-            </Button>
+            </SaveButton>
           </div>
         )}
       </Card>
@@ -148,7 +149,7 @@ export function ShiftTab() {
   const [closed, setClosed] = useState<ShiftDTO | null>(null);
   return (
     <div className="space-y-4">
-      <TabIntro title="My Shift">{SHIFT_INTRO}</TabIntro>
+      <TabIntro title="How this works">{SHIFT_INTRO}</TabIntro>
       <Can permission="finance:cashier:shift">
         <Card>
           <CardHeader>

@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useQueries } from '@tanstack/react-query';
 import { Banknote, Building2, FileCheck2, Search, Smartphone, UsersRound, X } from 'lucide-react';
+import { toast } from 'sonner';
 import type { CollectionResultDTO, FeeDocumentListDTO, StudentAccountRowDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -16,15 +17,18 @@ import { Money, MoneyField } from '@/components/finance/money';
 import { useDebouncedValue } from '@/hooks/use-debounce';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { formatDateOnly } from '@/lib/format';
+import { formatDateOnly, todayLocal } from '@/lib/format';
 import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/utils';
+import { SaveButton } from '@/components/sv/save-button';
+import { ErrorState } from '@/components/sv/error-state';
+import { messageFor } from '@/lib/errors';
 import { useStudentContext } from '../../students/context';
 import { FIN, qs, useAccounts, useBankAccounts, useCashAccounts, useFamily, useFinanceMutation, useStudentAccount } from '../api';
 import { ErrorBanner } from '../error-banner';
 import { TAKE_PAYMENT_INTRO, TIP_ADVANCE, TIP_ALLOCATE } from '../help-copy';
 import { collectApi, useMyShift } from '../ops-api';
-import { ChoiceCards, PaymentResultCard, todayLocal } from './shared';
+import { ChoiceCards, PaymentResultCard } from './shared';
 
 type Method = 'CASH' | 'UPI' | 'NEFT' | 'CHEQUE';
 interface Child {
@@ -100,18 +104,34 @@ export function OpenShiftStep() {
         <b>Open your shift first.</b> Count the cash already in the drawer (the float) and enter it. At the end of the day you count again.
       </p>
       {accounts.length === 0 && !cash.isLoading ? (
-        <Alert tone="warning">There is no cash account yet. Ask the accountant to add one in Finance Settings → Bank & Cash.</Alert>
+        <Alert tone="warning">
+          There is no cash box yet, so cash cannot be taken.{' '}
+          <Link to="/finance/settings?tab=bank" className="font-semibold text-brand underline-offset-4 hover:underline">
+            Open Bank & Cash
+          </Link>
+        </Alert>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
           <MoneyField label="Cash in the drawer now" required value={float} onChange={setFloat} hint="Enter 0 if the drawer is empty." />
           {accounts.length > 1 && (
-            <ComboboxField label="Cash box" value={cashId} onChange={setCashId} placeholder="Choose…" searchPlaceholder="Search cash boxes…" options={accounts.map((a) => ({ value: a.cashAccountId, label: a.label }))} />
+            <ComboboxField label="Cash box" required value={cashId} onChange={setCashId} placeholder="Choose…" searchPlaceholder="Search cash boxes…" options={accounts.map((a) => ({ value: a.cashAccountId, label: a.label }))} />
           )}
         </div>
       )}
-      <Button size="sm" disabled={float === null || accounts.length === 0} loading={open.isPending} loadingText="Opening…" onClick={() => open.mutate({ openingFloatPaise: float ?? 0, ...(cashId ? { cashAccountId: cashId } : {}) })}>
-        Open Shift
-      </Button>
+      {accounts.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <SaveButton
+            size="sm"
+            noteClassName="sm:mr-0"
+            needs={[float === null && 'Cash in the drawer now', accounts.length > 1 && !cashId && 'Cash box']}
+            loading={open.isPending}
+            loadingText="Opening…"
+            onClick={() => open.mutate({ openingFloatPaise: float ?? 0, ...(cashId ? { cashAccountId: cashId } : {}) })}
+          >
+            Open Shift
+          </SaveButton>
+        </div>
+      )}
     </section>
   );
 }
@@ -134,11 +154,16 @@ export function TakePayment() {
   const preset = params.get('student');
   const [presetDone, setPresetDone] = useState(false);
   // Opened from a student's account ("Collect"): start with that student. The family strip needs the parent, passed as `guardian`.
-  const presetAccount = useStudentAccount(preset && !presetDone ? preset : undefined);
+  const presetAccount = useStudentAccount(preset ?? undefined);
   if (preset && !presetDone && children.length === 0 && presetAccount.data) {
     setPresetDone(true);
     setChildren([{ studentId: presetAccount.data.studentId, studentName: presetAccount.data.studentName, className: presetAccount.data.className }]);
   }
+
+  // The account does not say who the parent is; the student's line in the list does. It is what shows brothers and sisters.
+  const presetNumber = presetDone && !guardianId ? presetAccount.data?.admissionNumber : undefined;
+  const presetRow = useAccounts({ locationId: presetNumber ? ctx.locationId : undefined, academicSessionId: ctx.sessionId, q: presetNumber ?? undefined });
+  const familyOf = guardianId ?? (presetNumber ? (presetRow.data?.items.find((r) => r.studentId === preset)?.guardianPersonId ?? null) : null);
 
   const bills = useQueries({
     queries: children.map((c) => ({
@@ -155,6 +180,7 @@ export function TakePayment() {
         .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.number.localeCompare(b.number)),
     [bills],
   );
+  const billsFailed = bills.some((b) => b.isError);
   const [unticked, setUnticked] = useState<Set<string>>(new Set());
   const ticked = useMemo(() => new Set(open.filter((b) => !unticked.has(b.documentId)).map((b) => b.documentId)), [open, unticked]);
   const dueTicked = open.filter((b) => ticked.has(b.documentId)).reduce((s, b) => s + b.balancePaise, 0);
@@ -182,8 +208,16 @@ export function TakePayment() {
   const plan = breakdown(open, ticked, amount ?? 0);
   const isBank = method === 'UPI' || method === 'NEFT';
   const needsShift = method === 'CASH' && !shift.isLoading && !shift.data;
-  const chequeReady = method !== 'CHEQUE' || (cheque.number.trim() && cheque.bankName.trim() && cheque.chequeDate);
-  const ready = children.length > 0 && (amount ?? 0) > 0 && (!isBank || (reference.trim() && paidOn)) && chequeReady && !needsShift;
+  const isCheque = method === 'CHEQUE';
+  const needs = [
+    !amount && 'Amount received',
+    isBank && !paidOn && 'Date paid',
+    isBank && !reference.trim() && 'Reference (UTR)',
+    isCheque && !cheque.number.trim() && 'Cheque number',
+    isCheque && !cheque.bankName.trim() && 'Bank',
+    isCheque && !cheque.chequeDate && 'Cheque date',
+  ];
+  const problem = needsShift ? 'Open your shift first. The step is under “How did they pay?”.' : billsFailed ? 'The open bills did not load. Press Try Again above first.' : null;
 
   const reset = () => {
     key.current = newKey();
@@ -231,7 +265,12 @@ export function TakePayment() {
     try {
       let res = await save.mutateAsync({ body, verify: andVerify });
       if (andVerify && res.collection.status === 'PENDING_VERIFICATION') {
-        res = await verify.mutateAsync({ id: res.collection.collectionId, body: { amountSeenPaise: res.collection.amountPaise, evidence: { seenOn: todayLocal(), note: 'Checked at the counter' }, ...(bank ? { bankAccountId: bank } : {}) } });
+        try {
+          res = await verify.mutateAsync({ id: res.collection.collectionId, body: { amountSeenPaise: res.collection.amountPaise, evidence: { seenOn: todayLocal(), note: 'Checked at the counter' }, ...(bank ? { bankAccountId: bank } : {}) } });
+        } catch (e) {
+          // The payment IS saved; only the check failed. Say exactly that, so nobody enters it a second time.
+          toast.warning(`The payment is saved, but it was not verified: ${messageFor(e)} It is waiting in To Check.`);
+        }
       }
       setResult(res);
     } catch (e) {
@@ -245,7 +284,7 @@ export function TakePayment() {
 
   return (
     <div className="space-y-4">
-      <TabIntro title="Take Payment">{TAKE_PAYMENT_INTRO}</TabIntro>
+      <TabIntro title="How this works">{TAKE_PAYMENT_INTRO}</TabIntro>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-4">
           <Card>
@@ -260,6 +299,7 @@ export function TakePayment() {
                 </div>
                 {q.length >= 2 && (
                   <ul className="mt-2 divide-y divide-line rounded-xl border border-line" aria-label="Students found">
+                    {search.isError && <li className="p-3"><ErrorState error={search.error} onRetry={() => void search.refetch()} retrying={search.isFetching} /></li>}
                     {search.isLoading && <li className="p-3"><Skeleton className="h-8" /></li>}
                     {search.data?.items.length === 0 && <li className="p-3 text-sm text-muted">No student matches “{q}”. Try the admission number.</li>}
                     {search.data?.items.slice(0, 8).map((r) => (
@@ -286,9 +326,9 @@ export function TakePayment() {
                     <X /> Change Student
                   </Button>
                 </div>
-                {guardianId && (
+                {familyOf && (
                   <FamilyStrip
-                    guardianPersonId={guardianId}
+                    guardianPersonId={familyOf}
                     included={children}
                     onToggle={(c) => {
                       setTyped(undefined);
@@ -309,6 +349,8 @@ export function TakePayment() {
               </CardHeader>
               {bills.some((b) => b.isLoading) ? (
                 <Skeleton className="h-20" />
+              ) : billsFailed ? (
+                <ErrorState error={bills.find((b) => b.isError)?.error} onRetry={() => bills.forEach((b) => b.isError && void b.refetch())} retrying={bills.some((b) => b.isFetching)} />
               ) : open.length === 0 ? (
                 <p className="text-sm text-muted">No bills are waiting. A payment now is kept as an advance for the next bill.</p>
               ) : (
@@ -422,14 +464,14 @@ export function TakePayment() {
               <span>{formatMoney(amount ?? 0)}</span>
             </p>
             {error !== null && <ErrorBanner error={error} />}
-            <Button className="w-full" disabled={!ready} loading={save.isPending && !verify.isPending} loadingText="Saving…" onClick={() => void submit(false)}>
+            <SaveButton className="w-full" needs={needs} problem={problem} loading={save.isPending && !verify.isPending} loadingText="Saving…" onClick={() => void submit(false)}>
               Save Payment
-            </Button>
+            </SaveButton>
             {isBank && (
               <Can permission="finance:collection:verify">
-                <Button className="w-full" variant="outline" disabled={!ready || save.isPending} loading={verify.isPending} loadingText="Checking…" onClick={() => void submit(true)}>
+                <SaveButton className="w-full" variant="outline" needs={needs} problem={problem} disabled={save.isPending} loading={verify.isPending} loadingText="Checking…" onClick={() => void submit(true)}>
                   Save And Verify
-                </Button>
+                </SaveButton>
                 <p className="text-xs text-muted">Use Save And Verify only if you can see this money in the bank right now.</p>
               </Can>
             )}

@@ -4,20 +4,19 @@ import { Paperclip } from 'lucide-react';
 import type { ExpenseDTO } from '@shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
-import { TextareaField } from '@/components/ui/field';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Can } from '@/components/sv/can';
 import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
 import { TabIntro } from '@/components/sv/help';
-import { Modal } from '@/components/sv/modal';
 import { PageHeader } from '@/components/sv/page-header';
 import { Pager } from '@/components/sv/pager';
 import { Money } from '@/components/finance/money';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
 import { useAuth } from '@/lib/auth';
 import { formatDateOnly } from '@/lib/format';
+import { ReasonDialog } from '@/components/finance/reason-dialog';
 import { useFinanceMutation } from '../api';
 import { EXPENSES_INTRO } from '../help-copy';
 import { spendApi, useExpenses } from '../ops-api';
@@ -29,13 +28,12 @@ function ExpensesTab() {
   const [page, setPage] = useState(1);
   const list = useExpenses({ page });
   const [rejecting, setRejecting] = useState<ExpenseDTO | null>(null);
-  const [reason, setReason] = useState('');
   const approve = useFinanceMutation((id: string) => spendApi.approveExpense(id), { success: 'Approved and booked.' });
-  const reject = useFinanceMutation((v: { id: string; reason: string }) => spendApi.rejectExpense(v.id, v.reason), { success: 'Rejected.' });
+  const reject = useFinanceMutation((v: { id: string; reason: string }) => spendApi.rejectExpense(v.id, v.reason), { success: 'Rejected.', quiet: true });
   const pages = Math.max(1, Math.ceil((list.data?.total ?? 0) / 25));
   return (
     <div className="space-y-4">
-      <TabIntro title="Expenses">{EXPENSES_INTRO}</TabIntro>
+      <TabIntro title="How this works">{EXPENSES_INTRO}</TabIntro>
       <Can permission="finance:expense:record">
         <ExpensePanel />
       </Can>
@@ -76,23 +74,7 @@ function ExpensesTab() {
         {pages > 1 && <Pager page={page} pages={pages} onPage={setPage} />}
       </Card>
       {rejecting && (
-        <Modal
-          open
-          onOpenChange={(o) => !o && setRejecting(null)}
-          title={`Reject ${rejecting.number}`}
-          footer={
-            <>
-              <Button variant="outline" onClick={() => setRejecting(null)}>
-                Cancel
-              </Button>
-              <Button variant="destructive" disabled={!reason.trim()} loading={reject.isPending} loadingText="Rejecting…" onClick={() => reject.mutate({ id: rejecting.expenseId, reason: reason.trim() }, { onSuccess: () => setRejecting(null) })}>
-                Reject
-              </Button>
-            </>
-          }
-        >
-          <TextareaField label="Why?" required value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} />
-        </Modal>
+        <ReasonDialog title={`Reject ${rejecting.number}`} description="The expense is not booked. The person who added it sees the reason." confirmLabel="Reject" loadingLabel="Rejecting…" onConfirm={(reason) => reject.mutateAsync({ id: rejecting.expenseId, reason })} onClose={() => setRejecting(null)} />
       )}
     </div>
   );

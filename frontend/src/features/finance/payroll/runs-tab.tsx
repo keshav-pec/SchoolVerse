@@ -7,14 +7,12 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
 import { Drawer, DrawerBody, DrawerContent } from '@/components/ui/drawer';
-import { TextareaField } from '@/components/ui/field';
 import { Skeleton } from '@/components/ui/skeleton';
 import { InfoTip } from '@/components/ui/tooltip';
 import { ConfirmDialog } from '@/components/sv/confirm-dialog';
 import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
 import { TabIntro } from '@/components/sv/help';
-import { Modal } from '@/components/sv/modal';
 import { Pager } from '@/components/sv/pager';
 import { ImpactPreview } from '@/components/finance/impact-preview';
 import { Money } from '@/components/finance/money';
@@ -23,12 +21,14 @@ import { StatTile } from '@/components/sv/stat-tile';
 import { useAuth } from '@/lib/auth';
 import { messageFor } from '@/lib/errors';
 import { formatMoney } from '@/lib/money';
+import { formatMonth } from '@/lib/format';
+import { ReasonDialog } from '@/components/finance/reason-dialog';
 import { useStudentContext } from '../../students/context';
 import { openPdf, useFinanceMutation } from '../api';
 import { ErrorBanner } from '../error-banner';
 import { PAYROLL_EXCEPTION_LABELS, PAYROLL_INTRO, RUN_TYPE_LABELS, TIP_CORRECTION_RUN, TIP_EMPLOYER_COST } from '../help-copy';
 import { payApi, useRunEmployees, useRunExceptions, useRunLines } from '../ops-api';
-import { MonthPicker, monthName, useCampusRuns, usePayrollMonth } from './shared';
+import { MonthPicker, useCampusRuns, usePayrollMonth } from './shared';
 
 const KIND_LABEL: Record<string, string> = { EARNING: 'Pay', ARREAR: 'Arrears', DEDUCTION: 'Deductions', RECOVERY: 'Advance recovery', EMPLOYER_COST: 'Paid by the school (not from salary)' };
 
@@ -92,27 +92,18 @@ function fixFor(code: string, row: RunEmployeeDTO, month: string): { label: stri
 }
 
 function HoldDialog({ runId, row, onClose }: { runId: string; row: RunEmployeeDTO; onClose: () => void }) {
-  const [reason, setReason] = useState('');
-  const run = useFinanceMutation(() => payApi.patchEmployee(runId, row.employeeId, { hold: !row.held, reason: reason.trim() }), { success: row.held ? 'Released. Calculate again to include them.' : 'On hold. They are left out of this payment.' });
+  const run = useFinanceMutation((reason: string) => payApi.patchEmployee(runId, row.employeeId, { hold: !row.held, reason }), { success: row.held ? 'Released. Calculate again to include them.' : 'On hold. They are left out of this payment.', quiet: true });
   return (
-    <Modal
-      open
-      onOpenChange={(o) => !o && onClose()}
+    <ReasonDialog
+      tone="default"
       title={row.held ? `Release ${row.employeeName}` : `Hold ${row.employeeName}’s salary`}
       description={row.held ? 'They will be paid with everyone else.' : 'Their salary is kept back this month. You can release it later.'}
-      footer={
-        <>
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button disabled={!reason.trim()} loading={run.isPending} loadingText="Saving…" onClick={() => run.mutate(undefined, { onSuccess: onClose })}>
-            {row.held ? 'Release' : 'Hold Salary'}
-          </Button>
-        </>
-      }
-    >
-      <TextareaField label="Why?" required value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} />
-    </Modal>
+      maxLength={200}
+      confirmLabel={row.held ? 'Release' : 'Hold Salary'}
+      loadingLabel="Saving…"
+      onConfirm={run.mutateAsync}
+      onClose={onClose}
+    />
   );
 }
 
@@ -122,6 +113,7 @@ function NeedsAction({ run, onExplain, onHold }: { run: PayrollRunDTO; onExplain
   const ex = useRunExceptions(run.runId, can('payroll:run:prepare'));
   if (!can('payroll:run:prepare')) return null;
   if (ex.isLoading) return <Skeleton className="h-24" />;
+  if (ex.isError) return <ErrorState error={ex.error} onRetry={() => void ex.refetch()} retrying={ex.isFetching} />;
   const items = ex.data?.items ?? [];
   if (items.length === 0) return null;
   return (
@@ -179,12 +171,13 @@ function ReadyRows({ run, onExplain }: { run: PayrollRunDTO; onExplain: (r: RunE
   const rows = useRunEmployees(run.runId, { status: 'READY', page }, open);
   const pages = Math.max(1, Math.ceil((rows.data?.total ?? 0) / 50));
   return (
-    <details className="rounded-card border border-line bg-white p-4" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+    <details className="rounded-card border border-line bg-white p-4 shadow-card" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
       <summary className="cursor-pointer text-base font-bold">
         <CircleCheck className="mr-1.5 inline size-5 text-success" aria-hidden="true" />
         Ready · {run.counts.ready}
       </summary>
       {open && rows.isLoading && <Skeleton className="mt-2 h-20" />}
+      {rows.isError && <ErrorState error={rows.error} onRetry={() => void rows.refetch()} retrying={rows.isFetching} />}
       {rows.data && (
         <ul className="mt-2 divide-y divide-line text-sm" aria-label="Ready">
           {rows.data.items.map((r) => (
@@ -211,11 +204,12 @@ function RunView({ run }: { run: PayrollRunDTO }) {
   const [explain, setExplain] = useState<RunEmployeeDTO | null>(null);
   const [hold, setHold] = useState<RunEmployeeDTO | null>(null);
   const [finalizing, setFinalizing] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [ack, setAck] = useState(false);
   const calc = useFinanceMutation(() => payApi.calculate(run.runId), { success: 'Calculated again.' });
   const approve = useFinanceMutation(() => payApi.approve(run.runId), { quiet: true, success: 'Approved. It can be finalised now.' });
   const finalize = useFinanceMutation(() => payApi.finalize(run.runId, { version: run.version, ...(ack ? { acknowledgeDemoRules: true } : {}) }), { quiet: true, success: 'Payroll finalised. Make the payment batch next.' });
-  const cancel = useFinanceMutation(() => payApi.cancel(run.runId), { success: 'Run cancelled.' });
+  const cancel = useFinanceMutation(() => payApi.cancel(run.runId), { success: 'Run cancelled.', quiet: true });
   const [statementBusy, setStatementBusy] = useState(false);
   const t = run.totals;
   const editable = run.state === 'DRAFT' || run.state === 'CALCULATED';
@@ -242,15 +236,19 @@ function RunView({ run }: { run: PayrollRunDTO }) {
           {run.type !== 'MONTHLY' && <FinanceStatusPill status="DRAFT" label={RUN_TYPE_LABELS[run.type]} />}
         </span>
       </div>
-      {run.warnings.map((w) => (
-        <Alert key={w} tone="danger" title="Demo values">
-          {w}
+      {run.warnings.length > 0 && (
+        <Alert tone="danger" title={run.warnings.length === 1 ? 'Check this before you pay anyone' : 'Check these before you pay anyone'}>
+          <ul className="list-disc pl-5">
+            {run.warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
         </Alert>
-      ))}
+      )}
       <section aria-label="Payroll totals" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Tile label="Gross" paise={t.grossPaise} />
         <Tile label="Deductions" paise={t.deductionsPaise} />
-        <Tile label="Employer cost" paise={t.employerCostPaise} tip={<InfoTip label="About employer cost">{TIP_EMPLOYER_COST}</InfoTip>} />
+        <Tile label="Employer cost" paise={t.employerCostPaise} tip={TIP_EMPLOYER_COST} />
         <Tile label="Net pay" paise={t.netPaise} />
       </section>
       {run.changeSentence && <p className="text-sm text-muted">{run.changeSentence}</p>}
@@ -277,7 +275,7 @@ function RunView({ run }: { run: PayrollRunDTO }) {
           </Button>
         )}
         {editable && can('payroll:run:prepare') && (
-          <Button variant="ghost" loading={cancel.isPending} loadingText="Cancelling…" onClick={() => cancel.mutate(undefined)}>
+          <Button variant="ghost" onClick={() => setCancelling(true)}>
             Cancel Run
           </Button>
         )}
@@ -293,6 +291,18 @@ function RunView({ run }: { run: PayrollRunDTO }) {
       {can('payroll:salary:view_sensitive') ? <ReadyRows run={run} onExplain={setExplain} /> : <p className="text-sm text-muted">You can see the totals. The list of people and their pay needs salary access.</p>}
 
       <SalaryDrawer runId={run.runId} row={explain} onClose={() => setExplain(null)} />
+      <ConfirmDialog
+        open={cancelling}
+        onOpenChange={setCancelling}
+        tone="danger"
+        title={`Cancel the ${formatMonth(run.month)} payroll?`}
+        description="The salaries worked out here are thrown away. Nobody has been paid, and you can start the month again."
+        confirmLabel="Cancel This Run"
+        loadingLabel="Cancelling…"
+        onConfirm={async () => {
+          await cancel.mutateAsync(undefined);
+        }}
+      />
       {hold && <HoldDialog runId={run.runId} row={hold} onClose={() => setHold(null)} />}
       <ConfirmDialog
         open={finalizing}
@@ -300,7 +310,7 @@ function RunView({ run }: { run: PayrollRunDTO }) {
           setFinalizing(o);
           if (!o) setAck(false);
         }}
-        title={`Finalize ${monthName(run.month)} payroll?`}
+        title={`Finalize ${formatMonth(run.month)} payroll?`}
         description={
           <span className="flex items-center gap-1">
             This cannot be edited later. Use a correction run. <InfoTip label="About correction runs">{TIP_CORRECTION_RUN}</InfoTip>
@@ -342,13 +352,13 @@ export function RunsTab() {
   const start = useFinanceMutation(async () => {
     const run = await payApi.createRun({ month, ...(ctx.locationId ? { locationId: ctx.locationId } : {}) });
     return payApi.calculate(run.runId);
-  }, { success: 'Payroll calculated.' });
+  }, { success: 'Payroll calculated.', quiet: true });
   const live = runs.items.filter((r) => r.state !== 'CANCELLED');
   const [picked, setPicked] = useState<string | null>(null);
   const run = live.find((r) => r.runId === picked) ?? live.find((r) => r.type === 'MONTHLY') ?? live[0];
   return (
     <div className="space-y-4">
-      <TabIntro title="Work out salaries">{PAYROLL_INTRO}</TabIntro>
+      <TabIntro title="How this works">{PAYROLL_INTRO}</TabIntro>
       <div className="flex flex-wrap items-center gap-2">
         <MonthPicker />
         {live.length > 1 &&
@@ -362,12 +372,12 @@ export function RunsTab() {
       {runs.isError && <ErrorState error={runs.error} onRetry={() => void runs.refetch()} retrying={runs.isFetching} />}
       {runs.data && !run && (
         <EmptyState
-          title={`No payroll for ${monthName(month)} yet`}
+          title={`No payroll for ${formatMonth(month)} yet`}
           description={`Start it for ${ctx.location?.displayName ?? 'this campus'} and SchoolVerse works out every salary. You only look at the people who need action.`}
           action={
             can('payroll:run:prepare') ? (
               <Button loading={start.isPending} loadingText="Calculating…" onClick={() => start.mutate(undefined)}>
-                <Play /> Start {monthName(month)} Payroll
+                <Play /> Start {formatMonth(month)} Payroll
               </Button>
             ) : undefined
           }

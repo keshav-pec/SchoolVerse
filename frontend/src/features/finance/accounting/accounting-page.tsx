@@ -17,19 +17,22 @@ import { Pager } from '@/components/sv/pager';
 import { Money, MoneyField } from '@/components/finance/money';
 import { ReportTable } from '@/components/finance/report-table';
 import { useAuth } from '@/lib/auth';
-import { formatDateOnly } from '@/lib/format';
+import { formatDateOnly, todayLocal } from '@/lib/format';
 import { formatMoney } from '@/lib/money';
 import { useBankAccounts, useChart, useFinanceMutation } from '../api';
 import { useApprovalFlow } from '../approval-flow';
 import { JournalModal } from '../bill-drawer';
-import { todayLocal } from '../collect/shared';
 import { useFinanceYear } from '../context';
 import { ACCOUNTING_INTRO, REPORTS_INTRO } from '../help-copy';
 import { bookApi, useCollectionReport, useFinancialReport, useGeneralLedger, useJournals, useTrialBalance } from '../ops-api';
 import { CloseTab } from './close-tab';
 import { TaxTab } from '../tax-page';
 import { useTabParam } from '../tab-param';
-import { cn } from '@/lib/utils';
+import { SaveButton } from '@/components/sv/save-button';
+import { FilterPills } from '@/components/sv/chips';
+
+/** "From" after "To" always gives an empty list, so say why. */
+const backwards = (from: string, to: string) => (from && to && to < from ? 'This is before “From”.' : undefined);
 
 /** A hand-made entry. Debits must equal credits. Needs a second person; a closed month refuses it. */
 function ManualEntry({ onClose }: { onClose: () => void }) {
@@ -42,7 +45,8 @@ function ManualEntry({ onClose }: { onClose: () => void }) {
   const save = useFinanceMutation((approvalId: string | undefined) => bookApi.manualJournal({ accountingDate: date, memo: memo.trim(), reason: reason.trim(), lines: lines.map((l) => ({ accountId: l.accountId, debitPaise: l.debit ?? 0, creditPaise: l.credit ?? 0 })), ...(approvalId ? { approvalId } : {}) }), { quiet: true, success: (j) => `Entry ${j.number} is in the books.` });
   const dr = lines.reduce((s, l) => s + (l.debit ?? 0), 0);
   const cr = lines.reduce((s, l) => s + (l.credit ?? 0), 0);
-  const ok = dr > 0 && dr === cr && lines.every((l) => l.accountId && ((l.debit ?? 0) > 0) !== ((l.credit ?? 0) > 0)) && memo.trim() && reason.trim();
+  const oneSided = lines.every((l) => (l.debit ?? 0) > 0 !== (l.credit ?? 0) > 0);
+  const problem = !oneSided ? 'Give every line a debit or a credit, not both and not neither.' : dr !== cr ? `Debits and credits must be the same. They differ by ${formatMoney(Math.abs(dr - cr))}.` : null;
   const accounts = (chart.data ?? []).filter((a) => a.status === 'ACTIVE').map((a) => ({ value: a.accountId, label: a.name, hint: a.code }));
   return (
     <Modal
@@ -56,9 +60,9 @@ function ManualEntry({ onClose }: { onClose: () => void }) {
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={!ok} loading={save.isPending} loadingText="Saving…" onClick={() => void flow.run((a) => save.mutateAsync(a)).then((r) => r && onClose())}>
+          <SaveButton needs={[!date && 'Date', !memo.trim() && 'Description', lines.some((l) => !l.accountId) && 'Account on every line', !reason.trim() && 'Why?']} problem={problem} loading={save.isPending} loadingText="Saving…" onClick={() => void flow.run((a) => save.mutateAsync(a)).then((r) => r && onClose())}>
             {flow.label('Save Entry')}
-          </Button>
+          </SaveButton>
         </>
       }
     >
@@ -72,9 +76,11 @@ function ManualEntry({ onClose }: { onClose: () => void }) {
             <ComboboxField label="Account" required value={l.accountId} onChange={(v) => setLines(lines.map((x, j) => (j === i ? { ...x, accountId: v } : x)))} placeholder="Choose…" searchPlaceholder="Search accounts…" options={accounts} />
             <MoneyField label="Debit" value={l.debit} onChange={(v) => setLines(lines.map((x, j) => (j === i ? { ...x, debit: v } : x)))} />
             <MoneyField label="Credit" value={l.credit} onChange={(v) => setLines(lines.map((x, j) => (j === i ? { ...x, credit: v } : x)))} />
-            <Button size="icon-sm" variant="ghost" disabled={lines.length <= 2} onClick={() => setLines(lines.filter((_, j) => j !== i))} aria-label={`Remove line ${i + 1}`}>
-              <X />
-            </Button>
+            {lines.length > 2 && (
+              <Button size="icon-sm" variant="ghost" onClick={() => setLines(lines.filter((_, j) => j !== i))} aria-label={`Remove line ${i + 1}`}>
+                <X />
+              </Button>
+            )}
           </div>
         ))}
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -105,7 +111,7 @@ function JournalsTab() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
         <TextField label="From" type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} containerClassName="w-44" />
-        <TextField label="To" type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} containerClassName="w-44" />
+        <TextField label="To" type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} containerClassName="w-44" error={backwards(from, to)} />
         <Can permission="finance:accounting:post">
           <Button className="ml-auto" variant="outline" onClick={() => setAdding(true)}>
             <Plus /> New Entry
@@ -114,9 +120,9 @@ function JournalsTab() {
       </div>
       {list.isLoading && <Skeleton className="h-32" />}
       {list.isError && <ErrorState error={list.error} onRetry={() => void list.refetch()} retrying={list.isFetching} />}
-      {list.data && list.data.items.length === 0 && <EmptyState title="No entries" description="Entries appear when bills, payments, salaries or expenses are booked." />}
+      {list.data && list.data.items.length === 0 && <EmptyState title={from || to ? 'No entries between these dates' : 'No entries yet'} description="Entries appear when bills, payments, salaries or expenses are booked." />}
       {list.data && list.data.items.length > 0 && (
-        <ul className="divide-y divide-line rounded-xl border border-line bg-white" aria-label="Journals">
+        <ul className="divide-y divide-line rounded-card border border-line bg-white shadow-card" aria-label="Journals">
           {list.data.items.map((j) => (
             <li key={j.journalId}>
               <button type="button" className="flex w-full flex-wrap items-center gap-x-3 px-4 py-2.5 text-left text-sm hover:bg-canvas" onClick={() => setOpen(j.journalId)}>
@@ -149,10 +155,11 @@ function LedgerTab() {
       <div className="flex flex-wrap items-end gap-3">
         <ComboboxField label="Account" value={accountId} onChange={setAccountId} placeholder="Choose…" searchPlaceholder="Search accounts…" options={(chart.data ?? []).map((a) => ({ value: a.accountId, label: a.name, hint: a.code }))} containerClassName="w-80" />
         <TextField label="From" type="date" value={from} onChange={(e) => setFrom(e.target.value)} containerClassName="w-44" />
-        <TextField label="To" type="date" value={to} onChange={(e) => setTo(e.target.value)} containerClassName="w-44" />
+        <TextField label="To" type="date" value={to} onChange={(e) => setTo(e.target.value)} containerClassName="w-44" error={backwards(from, to)} />
       </div>
       {!accountId && <p className="text-sm text-muted">Choose an account to see every entry on it with the running balance.</p>}
       {gl.isLoading && accountId && <Skeleton className="h-32" />}
+      {gl.isError && accountId && <ErrorState error={gl.error} onRetry={() => void gl.refetch()} retrying={gl.isFetching} />}
       {gl.data && (
         <Card className="overflow-x-auto p-0 sm:p-0">
           <table className="w-full min-w-[640px] text-sm">
@@ -293,13 +300,14 @@ function ReportsTab() {
   const path = `${def.source === 'books' ? '/finance/reports' : '/finance/collection-reports'}/${type}?${new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]).toString()}`;
   return (
     <div className="space-y-4">
-      <TabIntro title="Reports">{REPORTS_INTRO}</TabIntro>
+      <TabIntro title="How this works">{REPORTS_INTRO}</TabIntro>
       <div className="flex flex-wrap items-end gap-3">
         <ComboboxField label="Report" value={type} onChange={setType} searchPlaceholder="Search reports…" options={REPORTS.map((r) => ({ value: r.value, label: r.label, hint: r.source === 'books' ? 'books' : 'money received' }))} containerClassName="w-80" />
         {def.dates === 'range' && <TextField label="From" type="date" value={from} onChange={(e) => setFrom(e.target.value)} containerClassName="w-44" />}
-        <TextField label={def.dates === 'asOf' ? 'As on' : 'To'} type="date" value={to} onChange={(e) => setTo(e.target.value)} containerClassName="w-44" />
+        <TextField label={def.dates === 'asOf' ? 'As on' : 'To'} type="date" value={to} onChange={(e) => setTo(e.target.value)} containerClassName="w-44" error={def.dates === 'range' ? backwards(from, to) : undefined} />
         {def.bank && <Combobox aria-label="Bank account" className="h-11 w-60" value={bank ?? ''} onChange={setBankId} options={(banks.data ?? []).map((b) => ({ value: b.bankAccountId, label: b.label, hint: b.accountNumberMasked }))} searchPlaceholder="Search accounts…" />}
       </div>
+      {def.bank && banks.data?.length === 0 && <p className="text-sm text-muted">There is no bank account yet. Add one in Finance Settings → Bank & Cash.</p>}
       <Card>
         <ReportTable query={query} csvPath={path} fileName={`${type}.csv`} />
       </Card>
@@ -315,9 +323,9 @@ const TABS: { id: string; label: string; any: Permission[] }[] = [
 ];
 
 const VIEWS = [
-  { id: 'entries', label: 'Entries' },
-  { id: 'ledger', label: 'Account Ledger' },
-  { id: 'trial', label: 'Trial Balance' },
+  { value: 'entries', label: 'Entries' },
+  { value: 'ledger', label: 'Account Ledger' },
+  { value: 'trial', label: 'Trial Balance' },
 ] as const;
 
 /** Old tab names that are now views inside Books. */
@@ -327,31 +335,23 @@ const OLD_TAB_VIEW: Record<string, string> = { journals: 'entries', ledger: 'led
 function BooksTab() {
   const { raw, params, setParams } = useTabParam(['books']);
   const wanted = params.get('view') ?? (raw ? OLD_TAB_VIEW[raw] : undefined);
-  const view = VIEWS.find((v) => v.id === wanted)?.id ?? 'entries';
+  const view = VIEWS.find((v) => v.value === wanted)?.value ?? 'entries';
   return (
     <div className="space-y-4">
-      <TabIntro title="The books">{ACCOUNTING_INTRO}</TabIntro>
-      <div role="radiogroup" aria-label="What to show" className="flex flex-wrap gap-2">
-        {VIEWS.map((v) => (
-          <button
-            key={v.id}
-            type="button"
-            role="radio"
-            aria-checked={view === v.id}
-            onClick={() =>
-              setParams((p) => {
-                const n = new URLSearchParams(p);
-                n.set('tab', 'books');
-                n.set('view', v.id);
-                return n;
-              })
-            }
-            className={cn('rounded-lg border px-3 py-1.5 text-sm font-semibold', view === v.id ? 'border-brand bg-brand text-white' : 'border-line bg-white hover:border-brand/40')}
-          >
-            {v.label}
-          </button>
-        ))}
-      </div>
+      <TabIntro title="How this works">{ACCOUNTING_INTRO}</TabIntro>
+      <FilterPills
+        label="What to show"
+        options={VIEWS}
+        value={view}
+        onChange={(v) =>
+          setParams((p) => {
+            const n = new URLSearchParams(p);
+            n.set('tab', 'books');
+            n.set('view', v);
+            return n;
+          })
+        }
+      />
       {view === 'entries' && <JournalsTab />}
       {view === 'ledger' && <LedgerTab />}
       {view === 'trial' && <TrialTab />}

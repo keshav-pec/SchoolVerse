@@ -9,12 +9,13 @@ import { ComboboxField, TextField } from '@/components/ui/field';
 import { InfoTip } from '@/components/ui/tooltip';
 import { Money, MoneyField } from '@/components/finance/money';
 import { formatMoney } from '@/lib/money';
+import { todayLocal } from '@/lib/format';
+import { SaveButton } from '@/components/sv/save-button';
 import { useStudentContext } from '../../students/context';
 import { useFinanceMutation } from '../api';
 import { ErrorBanner } from '../error-banner';
 import { TIP_CLAIM_VS_COLLECTION } from '../help-copy';
 import { collectApi } from '../ops-api';
-import { todayLocal } from './shared';
 
 /**
  * Report Claim (staff): a parent says they paid by UPI or bank transfer, at the office or on the phone. It goes into the
@@ -30,7 +31,10 @@ export function ClaimDrawer({ student, open, onClose }: { student: { studentId: 
   const close = () => {
     setSaved(null);
     setAmount(null);
+    setMethod('UPI');
+    setPaidOn(todayLocal());
     setReference('');
+    save.reset();
     onClose();
   };
   return (
@@ -77,14 +81,15 @@ export function ClaimDrawer({ student, open, onClose }: { student: { studentId: 
               <Button variant="outline" onClick={close}>
                 Cancel
               </Button>
-              <Button
-                disabled={!amount || !paidOn}
+              <SaveButton
+                needs={[!amount && 'Amount paid', !paidOn && 'Date paid']}
+                problem={paidOn > todayLocal() && 'The date paid is in the future.'}
                 loading={save.isPending}
                 loadingText="Saving…"
                 onClick={() => save.mutate({ students: [{ studentId: student.studentId, amountPaise: amount }], method, amountPaise: amount, paidOn, ...(reference.trim() ? { reference: reference.trim() } : {}) }, { onSuccess: setSaved })}
               >
                 Report Payment
-              </Button>
+              </SaveButton>
             </>
           )}
         </DrawerFooter>
@@ -98,11 +103,16 @@ export function RemindersDrawer({ open, onClose, highlightStudentId }: { open: b
   const ctx = useStudentContext();
   const [days, setDays] = useState('7');
   const [preview, setPreview] = useState<ReminderPreviewDTO | null>(null);
+  const reachable = (preview?.items ?? []).filter((i) => i.guardianEmail).length;
+  const close = () => {
+    setPreview(null);
+    onClose();
+  };
   const body = { minDaysOverdue: Number(days) || 0, ...(ctx.locationId ? { locationId: ctx.locationId } : {}) };
   const look = useFinanceMutation(() => collectApi.previewReminders(body), { quiet: true });
   const send = useFinanceMutation(() => collectApi.sendReminders(body), { success: (r) => `Sent ${plural(r.sent, 'reminder')}.${r.skipped ? ` ${r.skipped} had no email.` : ''}` });
   return (
-    <Drawer open={open} onOpenChange={(o) => !o && onClose()}>
+    <Drawer open={open} onOpenChange={(o) => !o && close()}>
       <DrawerContent title="Send reminders" description="A polite email to families whose bills are late.">
         <DrawerBody className="space-y-4">
           <div className="flex items-end gap-2">
@@ -132,12 +142,17 @@ export function RemindersDrawer({ open, onClose, highlightStudentId }: { open: b
           )}
         </DrawerBody>
         <DrawerFooter>
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" onClick={close}>
             Close
           </Button>
-          <Button disabled={!preview || preview.count === 0} loading={send.isPending} loadingText="Sending…" onClick={() => send.mutate(undefined, { onSuccess: onClose })}>
-            <BellRing /> Send {preview?.count ?? ''} Reminders
-          </Button>
+          <SaveButton
+            problem={!preview ? 'Press See Who first, to check who gets an email.' : preview.count === 0 ? 'No family is that late, so there is nobody to remind.' : reachable === 0 && 'None of these families has an email. Add one in the student’s Parents tab.'}
+            loading={send.isPending}
+            loadingText="Sending…"
+            onClick={() => send.mutate(undefined, { onSuccess: close })}
+          >
+            <BellRing /> {preview && reachable > 0 ? `Send ${plural(reachable, 'Reminder')}` : 'Send Reminders'}
+          </SaveButton>
         </DrawerFooter>
       </DrawerContent>
     </Drawer>

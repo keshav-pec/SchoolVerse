@@ -6,9 +6,10 @@ import { TabIntro } from '@/components/sv/help';
 import { Money } from '@/components/finance/money';
 import { ReportTable } from '@/components/finance/report-table';
 import { useAuth } from '@/lib/auth';
+import { formatMonth } from '@/lib/format';
 import { REPORTS_INTRO } from '../help-copy';
 import { useLiabilities, usePayrollReport } from '../ops-api';
-import { monthName, monthOptions, usePayrollMonth } from './shared';
+import { monthOptions, usePayrollMonth } from './shared';
 
 const REPORTS = [
   { value: 'register', label: 'Payroll register', hint: 'everyone’s pay' },
@@ -26,7 +27,7 @@ export function PayrollReportsTab() {
   const liabilities = useLiabilities(can('payroll:report:view'));
   return (
     <div className="space-y-4">
-      <TabIntro title="Payroll Reports">{REPORTS_INTRO}</TabIntro>
+      <TabIntro title="How this works">{REPORTS_INTRO}</TabIntro>
       <div className="flex flex-wrap items-end gap-3">
         <ComboboxField label="Month" value={month} onChange={setMonth} options={monthOptions()} searchPlaceholder="Search months…" containerClassName="w-52" />
         <ComboboxField label="Report" value={type} onChange={setType} searchPlaceholder="Search reports…" options={REPORTS} containerClassName="w-72" />
@@ -48,7 +49,7 @@ export function PayrollReportsTab() {
             {liabilities.data.unpaidByRun.map((r) => (
               <p key={r.runId} className="flex justify-between text-muted">
                 <span>
-                  {monthName(r.month)} ({r.number}) · {r.ageDays} days
+                  {formatMonth(r.month)} ({r.number}) · {r.ageDays} days
                 </span>
                 <Money paise={r.unpaidPaise} />
               </p>

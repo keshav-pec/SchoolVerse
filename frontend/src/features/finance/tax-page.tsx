@@ -12,22 +12,22 @@ import { HelpHeading, TabIntro } from '@/components/sv/help';
 import { Money, MoneyField } from '@/components/finance/money';
 import { ReportTable } from '@/components/finance/report-table';
 import { useAuth } from '@/lib/auth';
-import { formatDateOnly } from '@/lib/format';
+import { formatDateOnly, todayLocal } from '@/lib/format';
 import { bpsToPercentText, formatMoney } from '@/lib/money';
-import { cn } from '@/lib/utils';
+import { SaveButton } from '@/components/sv/save-button';
+import { FilterPills } from '@/components/sv/chips';
 import { useBankAccounts, useFinanceMutation } from './api';
-import { todayLocal } from './collect/shared';
 import { ErrorBanner } from './error-banner';
 import { TAX_INTRO, TIP_ITC } from './help-copy';
 import { spendApi, useGstPayments, useGstReport, useTaxLines, useTaxReviewQueue } from './ops-api';
 import { MonthPicker, usePayrollMonth } from './payroll/shared';
 
 const REPORTS = [
-  { id: 'outward-summary', label: 'Outward Summary' },
-  { id: 'exempt-and-nil-summary', label: 'Exempt Fees' },
-  { id: 'itc-register', label: 'ITC Register' },
-  { id: 'liability-summary', label: 'Liability Summary' },
-  { id: 'hsn-summary', label: 'HSN Summary' },
+  { value: 'outward-summary', label: 'Outward Summary' },
+  { value: 'exempt-and-nil-summary', label: 'Exempt Fees' },
+  { value: 'itc-register', label: 'ITC Register' },
+  { value: 'liability-summary', label: 'Liability Summary' },
+  { value: 'hsn-summary', label: 'HSN Summary' },
 ];
 
 /** Purchase lines waiting for the ITC decision: tick some, choose Claim or Don't Claim, give the reason once. */
@@ -37,7 +37,13 @@ function ItcReview() {
   const [reason, setReason] = useState('');
   const decide = useFinanceMutation((decision: 'ELIGIBLE' | 'NOT_ELIGIBLE') => spendApi.reviewItc({ lineIds: picked, decision, reason: reason.trim() }), { success: (r) => `${r.updated} ${r.updated === 1 ? 'line' : 'lines'} decided.` });
   const items = lines.data?.items ?? [];
+  const needs = [!picked.length && 'A purchase (tick at least one)', !reason.trim() && 'Reason'];
+  const done = () => {
+    setPicked([]);
+    setReason('');
+  };
   if (lines.isLoading) return <Skeleton className="h-16" />;
+  if (lines.isError) return <ErrorState error={lines.error} onRetry={() => void lines.refetch()} retrying={lines.isFetching} />;
   if (items.length === 0) return null;
   return (
     <section aria-label="Purchase lines to decide" className="space-y-2 rounded-xl border border-line p-3">
@@ -62,12 +68,12 @@ function ItcReview() {
       </ul>
       <TextareaField label="Reason" required value={reason} onChange={(e) => setReason(e.target.value)} hint="Example: Used for the school office, not for exempt teaching." maxLength={300} />
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={!picked.length || !reason.trim()} loading={decide.isPending && decide.variables === 'ELIGIBLE'} loadingText="Saving…" onClick={() => decide.mutate('ELIGIBLE', { onSuccess: () => setPicked([]) })}>
+        <SaveButton size="sm" noteClassName="sm:mr-0" needs={needs} loading={decide.isPending && decide.variables === 'ELIGIBLE'} loadingText="Saving…" onClick={() => decide.mutate('ELIGIBLE', { onSuccess: done })}>
           Claim
-        </Button>
-        <Button size="sm" variant="outline" disabled={!picked.length || !reason.trim()} loading={decide.isPending && decide.variables === 'NOT_ELIGIBLE'} loadingText="Saving…" onClick={() => decide.mutate('NOT_ELIGIBLE', { onSuccess: () => setPicked([]) })}>
+        </SaveButton>
+        <SaveButton size="sm" noteClassName="sm:mr-0" variant="outline" needs={needs} loading={decide.isPending && decide.variables === 'NOT_ELIGIBLE'} loadingText="Saving…" onClick={() => decide.mutate('NOT_ELIGIBLE', { onSuccess: done })}>
           Don’t Claim
-        </Button>
+        </SaveButton>
       </div>
     </section>
   );
@@ -79,7 +85,7 @@ function GstPayments({ month }: { month: string }) {
   const banks = useBankAccounts();
   const [f, setF] = useState({ kind: 'PAY_LIABILITY', head: 'CGST', bankAccountId: '', challanRef: '', paidOn: todayLocal() });
   const [amount, setAmount] = useState<number | null>(null);
-  const save = useFinanceMutation((body: Record<string, unknown>) => spendApi.createGstPayment(body), { success: 'Recorded.' });
+  const save = useFinanceMutation((body: Record<string, unknown>) => spendApi.createGstPayment(body), { success: 'GST payment recorded.', quiet: true });
   const [adding, setAdding] = useState(false);
   const pay = f.kind === 'PAY_LIABILITY';
   return (
@@ -92,6 +98,7 @@ function GstPayments({ month }: { month: string }) {
           </Button>
         )}
       </CardHeader>
+      {list.isError && <ErrorState error={list.error} onRetry={() => void list.refetch()} retrying={list.isFetching} />}
       {list.data && list.data.length === 0 && !adding && <p className="text-sm text-muted">No GST payments for this month.</p>}
       {(list.data ?? []).length > 0 && (
         <ul className="mb-3 divide-y divide-line text-sm">
@@ -128,19 +135,21 @@ function GstPayments({ month }: { month: string }) {
         <TextField label="Date" required type="date" value={f.paidOn} max={todayLocal()} onChange={(e) => setF({ ...f, paidOn: e.target.value })} />
       </div>
       {save.error && <ErrorBanner error={save.error} className="mt-2" />}
-      <Button
-        className="mt-3"
-        size="sm"
-        disabled={!amount || (pay && !f.bankAccountId)}
-        loading={save.isPending}
-        loadingText="Saving…"
-        onClick={() => save.mutate({ month, kind: f.kind, head: f.head, amountPaise: amount, paidOn: f.paidOn, ...(pay ? { bankAccountId: f.bankAccountId, ...(f.challanRef.trim() ? { challanRef: f.challanRef.trim() } : {}) } : {}) }, { onSuccess: () => { setAmount(null); setAdding(false); } })}
-      >
-        Record
-      </Button>
-      <Button className="mt-3 ml-2" size="sm" variant="ghost" onClick={() => setAdding(false)}>
-        Cancel
-      </Button>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <SaveButton
+          size="sm"
+          noteClassName="sm:mr-0"
+          needs={[!amount && 'Amount', pay && !f.bankAccountId && 'Paid from', !f.paidOn && 'Date']}
+          loading={save.isPending}
+          loadingText="Saving…"
+          onClick={() => save.mutate({ month, kind: f.kind, head: f.head, amountPaise: amount, paidOn: f.paidOn, ...(pay ? { bankAccountId: f.bankAccountId, ...(f.challanRef.trim() ? { challanRef: f.challanRef.trim() } : {}) } : {}) }, { onSuccess: () => { setAmount(null); setF((old) => ({ ...old, challanRef: '' })); setAdding(false); } })}
+        >
+          Record Payment
+        </SaveButton>
+        <Button size="sm" variant="ghost" onClick={() => setAdding(false)}>
+          Cancel
+        </Button>
+      </div>
       </>
       )}
     </Card>
@@ -159,12 +168,12 @@ export function TaxTab() {
   const groups = (queue.data?.groups ?? []).filter((g) => g.count > 0);
   return (
       <div className="space-y-4">
-        <TabIntro title="GST">{TAX_INTRO}</TabIntro>
+        <TabIntro title="How this works">{TAX_INTRO}</TabIntro>
         <MonthPicker />
         <Card aria-label="Needs review">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              {groups.length ? <TriangleAlert className="size-5 text-warning" aria-hidden="true" /> : <CircleCheck className="size-5 text-success" aria-hidden="true" />} Needs Review
+              {groups.length ? <TriangleAlert className="size-5 text-warning" aria-hidden="true" /> : <CircleCheck className="size-5 text-success" aria-hidden="true" />} Needs review
             </CardTitle>
           </CardHeader>
           {queue.isLoading && <Skeleton className="h-16" />}
@@ -198,12 +207,8 @@ export function TaxTab() {
         </Card>
 
         <Card aria-label="GST summaries">
-          <div role="tablist" aria-label="GST report" className="mb-3 flex flex-wrap gap-2">
-            {REPORTS.map((x) => (
-              <button key={x.id} type="button" role="tab" aria-selected={report === x.id} onClick={() => setReport(x.id)} className={cn('rounded-lg border px-3 py-1.5 text-sm font-semibold', report === x.id ? 'border-brand bg-brand text-white' : 'border-line bg-white hover:border-brand/40')}>
-                {x.label}
-              </button>
-            ))}
+          <div className="mb-3">
+            <FilterPills label="GST report" options={REPORTS} value={report} onChange={setReport} />
           </div>
           <ReportTable query={r} csvPath={`/finance/tax/reports/${report}?month=${month}`} fileName={`gst-${report}-${month}-working-copy.csv`} csvLabel="Download Working Copy" />
         </Card>

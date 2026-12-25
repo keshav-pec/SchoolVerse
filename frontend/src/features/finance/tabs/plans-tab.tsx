@@ -27,11 +27,16 @@ export function PlansTab() {
   const offerings = useClassOfferings(ctx.sessionId, ctx.locationId);
   const [target, setTarget] = useState<string | null>(null);
   const [heads, setHeads] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  // An archived plan is out of the way until asked for. A plan with a new draft shows both facts on its card.
+  const all = plans.data ?? [];
+  const archived = all.filter((p) => p.status === 'ARCHIVED').length;
+  const shownPlans = all.filter((p) => showArchived || p.status !== 'ARCHIVED');
   const className = (id: string) => offerings.data?.find((o) => o.classId === id)?.displayName ?? 'A class';
 
   return (
     <div className="space-y-4">
-      <TabIntro title="Fee Plans" need="required">
+      <TabIntro title="How this works" need="required">
         {PLANS_INTRO}
       </TabIntro>
       <AssignmentPanel />
@@ -50,7 +55,7 @@ export function PlansTab() {
       </div>
       {plans.isLoading && <Skeleton className="h-32" role="status" aria-label="Loading" />}
       {plans.isError && <ErrorState error={plans.error} onRetry={() => void plans.refetch()} retrying={plans.isFetching} />}
-      {plans.data?.length === 0 && (
+      {plans.data && all.length === archived && (
         <Card>
           <EmptyState
             title="No fee plans yet"
@@ -66,7 +71,7 @@ export function PlansTab() {
         </Card>
       )}
       <ul className="grid gap-3 lg:grid-cols-2" aria-label="Fee plans">
-        {plans.data?.map((p) => {
+        {shownPlans.map((p) => {
           const shown = p.publishedVersion ?? p.latestVersion;
           return (
             <li key={p.planId}>
@@ -80,7 +85,7 @@ export function PlansTab() {
                   </div>
                   {shown && (
                     <span className="shrink-0">
-                      <FinanceStatusPill status={shown.state} />
+                      <FinanceStatusPill status={p.status === 'ARCHIVED' ? 'ARCHIVED' : shown.state} />
                     </span>
                   )}
                 </div>
@@ -98,7 +103,7 @@ export function PlansTab() {
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   {p.autoAssign && <Badge tone="brand">Assigns students automatically</Badge>}
-                  {p.latestVersion && p.publishedVersion && p.latestVersion.versionId !== p.publishedVersion.versionId && p.latestVersion.state === 'DRAFT' && <Badge tone="sun">A new draft is waiting</Badge>}
+                  {p.latestVersion && p.publishedVersion && p.latestVersion.versionId !== p.publishedVersion.versionId && p.latestVersion.state !== 'PUBLISHED' && <Badge tone="sun">Version {p.latestVersion.versionNo} is a draft</Badge>}
                   <Button size="sm" variant="outline" className="ml-auto" onClick={() => setTarget(p.planId)} aria-label={`Open ${p.name}`}>
                     Open
                   </Button>
@@ -108,6 +113,11 @@ export function PlansTab() {
           );
         })}
       </ul>
+      {archived > 0 && (
+        <Button variant="ghost" size="sm" onClick={() => setShowArchived(!showArchived)}>
+          {showArchived ? 'Hide Archived Plans' : `Show Archived Plans (${archived})`}
+        </Button>
+      )}
       <PlanBuilderDrawer target={target} onClose={() => setTarget(null)} />
       <FeeHeadsDrawer open={heads} onOpenChange={setHeads} />
     </div>

@@ -16,6 +16,12 @@ export function formatDateOnly(value: string | null | undefined): string {
   return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
+/** Today on this device's clock, as `2026-11-15`. (`toISOString` is UTC, so in India it gives yesterday until 5:30 in the morning.) */
+export const todayLocal = () => new Date().toLocaleDateString('en-CA');
+
+/** `2026-11` → `November 2026`. */
+export const formatMonth = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) return '—';
   const d = new Date(value);

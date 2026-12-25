@@ -241,7 +241,8 @@ test.describe('fees and billing', () => {
     await expect(page.getByText('••••1234')).toBeVisible();
     await expect(page.getByText('300012341234')).toHaveCount(0);
     await page.getByRole('button', { name: /show the full number/i }).first().click();
-    await expect(page.getByRole('button', { name: 'Show Number' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Show Number' }).click();
+    await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Still needed: Why do you need to see it?');
     await page.getByLabel(/why do you need to see it/i).fill('Checking before a cheque is printed');
     await page.getByRole('button', { name: 'Show Number' }).click();
     await expect(page.getByTestId('revealed-number')).toHaveText('300012341234');
@@ -294,7 +295,41 @@ test.describe('fees and billing', () => {
     await expect(list.getByText('Two fee plans match. Choose the right one.')).toBeVisible();
     await expect(list.getByRole('button', { name: /^Choose plan for /i })).toHaveCount(1);
     await list.getByRole('button', { name: /^Choose plan for /i }).click();
-    await expect(panel.getByText(/done 1/i)).toBeVisible();
+    await expect(panel.getByText(/1 student put on a plan/i)).toBeVisible();
+  });
+
+  test('(FEE-02) admin publishes a new fee plan in one go; a problem comes in a pop-up that offers to save a draft', async ({ page }) => {
+    await login(page, 'admin@greenfield.demo');
+    await page.goto('/finance/fees?tab=plans');
+    await financeBar(page);
+    await page.getByRole('button', { name: /new fee plan/i }).first().click();
+    const panel = page.getByRole('dialog');
+    // half filled in: Publish says what is missing instead of being grey, and offers to keep the work
+    await panel.getByLabel(/^plan name/i).fill('Extra plan');
+    await panel.getByRole('button', { name: 'Publish', exact: true }).click();
+    const popup = page.getByRole('dialog', { name: 'This plan cannot be published yet' });
+    await expect(popup.getByRole('list', { name: 'What to fix' })).toContainText('Add at least one fee line');
+    await expect(popup.getByRole('button', { name: 'Save As Draft' })).toBeVisible();
+    await popup.getByRole('button', { name: 'Fix It Now' }).click();
+
+    // Class 6 has no plan of its own in the demo data, so this one clashes with nothing
+    await panel.getByLabel(/^plan name/i).fill('Class 6 extra plan');
+    await panel.locator('label').filter({ hasText: /^class 6$/i }).click();
+    await chooseOption(panel.getByLabel(/^fee type/i), /tuition/i);
+    await panel.getByLabel(/^amount/i).fill('1200');
+    await panel.getByRole('button', { name: 'Publish', exact: true }).click();
+    const confirm = page.getByRole('alertdialog', { name: 'Publish this plan?' });
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: 'Publish Plan' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Open Class 6 extra plan' })).toBeVisible();
+
+    // tidy up: archived plans are put away, and can be brought back
+    await page.getByRole('button', { name: 'Open Class 6 extra plan' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: /archive/i }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: /archive/i }).click();
+    await expect(page.getByRole('button', { name: 'Open Class 6 extra plan' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /show archived plans/i })).toBeVisible();
   });
 
   test('(FEE-07) admin adds a late fee rule for one class beside the whole-school rule, checks who gets one, and turns it off again', async ({ page }) => {
@@ -577,7 +612,7 @@ test.describe('collecting money', () => {
     await expectToast(staff, /cleared\. receipt RCT/i);
     expect(await outstandingOf(staff, student!.studentId)).toBeLessThan(before);
 
-    await staff.getByRole('tab', { name: 'Cleared' }).click();
+    await staff.getByRole('button', { name: 'Cleared', exact: true }).click();
     await staff.getByRole('button', { name: 'Return cheque 445566' }).click();
     await staff.getByLabel(/why did the bank return it/i).fill('Not enough money in the account.');
     await staff.getByRole('button', { name: 'Mark Returned' }).click();

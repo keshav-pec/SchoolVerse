@@ -1,11 +1,8 @@
 import { useSearchParams } from 'react-router';
 import { Combobox } from '@/components/ui/combobox';
+import { formatMonth, todayLocal } from '@/lib/format';
 import { useStudentContext } from '../../students/context';
-import { todayLocal } from '../collect/shared';
 import { usePayrollRuns } from '../ops-api';
-
-/** `2026-11` → `November 2026`. */
-export const monthName = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 /** The last 12 months and the next one, newest first. */
 export function monthOptions(): { value: string; label: string }[] {
@@ -14,7 +11,7 @@ export function monthOptions(): { value: string; label: string }[] {
   return Array.from({ length: 14 }, (_, i) => {
     const d = new Date(Date.UTC(y, m - 1 + 1 - i, 1));
     const value = d.toISOString().slice(0, 7);
-    return { value, label: monthName(value) };
+    return { value, label: formatMonth(value) };
   });
 }
 

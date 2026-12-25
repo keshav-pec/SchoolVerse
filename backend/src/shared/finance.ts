@@ -406,6 +406,13 @@ export interface PlanValidationDTO {
   problems: { code: string; message: string; itemId?: string }[];
 }
 
+/** The answer for a plan that is still on the screen. `itemIndex` is the position of the fee line with the problem. */
+export interface PlanCheckDTO {
+  ok: boolean;
+  problems: { code: string; message: string; itemIndex?: number }[];
+  impact: { students: number; expectedPaise: number };
+}
+
 export interface AssignmentRowDTO {
   studentId: string;
   studentName: string;

@@ -17,12 +17,14 @@ import { FinanceStatusPill } from '@/components/finance/status-pill';
 import { useAuth } from '@/lib/auth';
 import { messageFor } from '@/lib/errors';
 import { formatMoney } from '@/lib/money';
+import { formatMonth, todayLocal } from '@/lib/format';
+import { SaveButton } from '@/components/sv/save-button';
+import { ErrorState } from '@/components/sv/error-state';
 import { useBankAccounts, useFinanceMutation } from '../api';
 import { ErrorBanner } from '../error-banner';
 import { PAYMENTS_INTRO, RUN_TYPE_LABELS } from '../help-copy';
 import { downloadFile, payApi, useBatches, useCompensations } from '../ops-api';
-import { todayLocal } from '../collect/shared';
-import { MonthPicker, monthName, useCampusRuns, usePayrollMonth } from './shared';
+import { MonthPicker, useCampusRuns, usePayrollMonth } from './shared';
 
 /** Record Payment: what the bank actually paid. Everyone is marked paid by default; untick a person whose payment failed. */
 function RecordDialog({ batch, onClose }: { batch: DisbursementBatchDTO; onClose: () => void }) {
@@ -31,11 +33,12 @@ function RecordDialog({ batch, onClose }: { batch: DisbursementBatchDTO; onClose
   const [paidOn, setPaidOn] = useState(todayLocal());
   const [reference, setReference] = useState('');
   const [note, setNote] = useState('');
-  const run = useFinanceMutation((body: Record<string, unknown>) => payApi.record(batch.batchId, body), { success: 'Recorded. A second person checks it next.' });
+  const run = useFinanceMutation((body: Record<string, unknown>) => payApi.record(batch.batchId, body), { success: 'Recorded. A second person checks it next.', quiet: true });
   const body = {
     items: pending.map((i) => (failed[i.employeeId] !== undefined ? { employeeId: i.employeeId, status: 'FAILED', reason: failed[i.employeeId] || 'Failed at the bank', mode: i.mode } : { employeeId: i.employeeId, status: 'PAID', reference: reference.trim(), paidOn, mode: i.mode })),
     ...(note.trim() ? { evidenceNote: note.trim() } : {}),
   };
+  const paidCount = pending.filter((i) => failed[i.employeeId] === undefined).length;
   const paidTotal = pending.filter((i) => failed[i.employeeId] === undefined).reduce((s, i) => s + i.amountPaise, 0);
   return (
     <Modal
@@ -49,16 +52,16 @@ function RecordDialog({ batch, onClose }: { batch: DisbursementBatchDTO; onClose
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={!reference.trim() || pending.length === 0} loading={run.isPending} loadingText="Saving…" onClick={() => run.mutate(body, { onSuccess: onClose })}>
-            Record {formatMoney(paidTotal)} Paid
-          </Button>
+          <SaveButton needs={[!paidOn && 'Paid on', paidCount > 0 && !reference.trim() && 'Bank reference']} problem={pending.length === 0 && 'Everyone in this payment is recorded already.'} loading={run.isPending} loadingText="Saving…" onClick={() => run.mutate(body, { onSuccess: onClose })}>
+            {paidCount > 0 ? `Record ${formatMoney(paidTotal)} Paid` : 'Record As Not Paid'}
+          </SaveButton>
         </>
       }
     >
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
           <TextField label="Paid on" type="date" required value={paidOn} max={todayLocal()} onChange={(e) => setPaidOn(e.target.value)} />
-          <TextField label="Bank reference" required value={reference} onChange={(e) => setReference(e.target.value)} hint="Example: the batch number on the bank’s confirmation." maxLength={60} />
+          <TextField label="Bank reference" required={paidCount > 0} value={reference} onChange={(e) => setReference(e.target.value)} hint="Example: the batch number on the bank’s confirmation." maxLength={60} />
         </div>
         <TextareaField label="Proof note" value={note} onChange={(e) => setNote(e.target.value)} hint="Optional. Example: Bank confirmation saved in the salary file." maxLength={300} />
         <ul className="max-h-72 divide-y divide-line overflow-y-auto rounded-xl border border-line text-sm" aria-label="People in this payment">
@@ -96,10 +99,10 @@ function BatchCard({ batch }: { batch: DisbursementBatchDTO }) {
     }
   };
   return (
-    <Card aria-label={`Payment batch for ${monthName(batch.month)}`}>
+    <Card aria-label={`Payment batch for ${formatMonth(batch.month)}`}>
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2">
-          {formatMoney(batch.totalPaise)} to {batch.items.length} people <FinanceStatusPill status={batch.state} />
+          {formatMoney(batch.totalPaise)} to {batch.items.length} {batch.items.length === 1 ? 'person' : 'people'} <FinanceStatusPill status={batch.state} />
         </CardTitle>
       </CardHeader>
       <p className="text-sm">
@@ -119,7 +122,7 @@ function BatchCard({ batch }: { batch: DisbursementBatchDTO }) {
         )}
         {recordedNotVerified.length > 0 && can('payroll:disbursement:verify') && (
           <Button loading={verify.isPending} loadingText="Checking…" onClick={() => verify.mutate(undefined)}>
-            <CircleCheck /> Verify {recordedNotVerified.length} Payments
+            <CircleCheck /> Verify {recordedNotVerified.length} {recordedNotVerified.length === 1 ? 'Payment' : 'Payments'}
           </Button>
         )}
       </div>
@@ -149,7 +152,7 @@ function RunPayments({ run }: { run: PayrollRunDTO }) {
   const batches = useBatches(run.runId);
   const banks = useBankAccounts();
   const [bankId, setBankId] = useState('');
-  const build = useFinanceMutation((bank: string) => payApi.buildBatch(run.runId, bank), { success: 'Payment batch made. Download the bank file next.' });
+  const build = useFinanceMutation((bank: string) => payApi.buildBatch(run.runId, bank), { success: 'Payment batch made. Download the bank file next.', quiet: true });
   const active = (banks.data ?? []).filter((b) => b.status === 'ACTIVE');
   const salaryBank = (active.find((b) => b.purpose === 'SALARY') ?? active[0])?.bankAccountId;
   const chosen = bankId || salaryBank || '';
@@ -162,16 +165,25 @@ function RunPayments({ run }: { run: PayrollRunDTO }) {
         · net {formatMoney(run.totals.netPaise)} <FinanceStatusPill status={run.payoutStatus} />
       </p>
       {batches.isLoading && <Skeleton className="h-24" />}
+      {batches.isError && <ErrorState error={batches.error} onRetry={() => void batches.refetch()} retrying={batches.isFetching} />}
       {(batches.data ?? []).map((b) => (
         <BatchCard key={b.batchId} batch={b} />
       ))}
       {run.payoutStatus !== 'PAID' && (
         <Can permission="payroll:disbursement:manage">
+          {banks.data && active.length === 0 && (
+            <p className="text-sm text-muted">
+              There is no bank account to pay from yet.{' '}
+              <Link to="/finance/settings?tab=bank" className="font-semibold text-brand hover:underline">
+                Open Bank & Cash
+              </Link>
+            </p>
+          )}
           <div className="flex flex-wrap items-end gap-2 rounded-xl border border-dashed border-line p-3">
-            <ComboboxField label="Pay from" required value={chosen} onChange={setBankId} placeholder="Choose…" searchPlaceholder="Search accounts…" options={(banks.data ?? []).filter((b) => b.status === 'ACTIVE').map((b) => ({ value: b.bankAccountId, label: b.label, hint: b.accountNumberMasked }))} containerClassName="w-72" />
-            <Button disabled={!chosen} loading={build.isPending} loadingText="Making…" onClick={() => build.mutate(chosen)}>
+            <ComboboxField label="Pay from" required value={chosen} onChange={setBankId} placeholder="Choose…" searchPlaceholder="Search accounts…" options={active.map((b) => ({ value: b.bankAccountId, label: b.label, hint: b.accountNumberMasked }))} containerClassName="w-72" />
+            <SaveButton noteClassName="sm:mr-0" needs={[!chosen && 'Pay from']} loading={build.isPending} loadingText="Making…" onClick={() => build.mutate(chosen)}>
               Create Payment Batch
-            </Button>
+            </SaveButton>
           </div>
           {build.error && <ErrorBanner error={build.error} />}
         </Can>
@@ -189,8 +201,11 @@ function FullFinalCard() {
   const [leaveRate, setLeaveRate] = useState<number | null>(0);
   const [bonus, setBonus] = useState<number | null>(0);
   const [gratuity, setGratuity] = useState<number | null>(0);
-  const start = useFinanceMutation(() => payApi.fullFinal(employeeId, { lastWorkingDay: lastDay, leaveEncashmentDays: Number(leaveDays) || 0, leaveEncashmentRatePaise: leaveRate ?? 0, bonusPaise: bonus ?? 0, gratuityPaise: gratuity ?? 0 }), {
-    success: (r) => `Full & final run ${r.number} is ready. Review it in Work Out Salaries for ${monthName(r.month)}.`,
+  const days = leaveDays.trim() === '' ? 0 : Number(leaveDays);
+  const daysError = Number.isFinite(days) && days >= 0 ? undefined : 'Enter a number, such as 5.';
+  const start = useFinanceMutation(() => payApi.fullFinal(employeeId, { lastWorkingDay: lastDay, leaveEncashmentDays: days, leaveEncashmentRatePaise: leaveRate ?? 0, bonusPaise: bonus ?? 0, gratuityPaise: gratuity ?? 0 }), {
+    success: (r) => `Full & final run ${r.number} is ready. Review it in Work Out Salaries for ${formatMonth(r.month)}.`,
+    quiet: true,
   });
   return (
     <Card aria-label="Full and final">
@@ -200,14 +215,14 @@ function FullFinalCard() {
       <div className="grid gap-3 sm:grid-cols-3">
         <ComboboxField label="Who has left?" required value={employeeId} onChange={setEmployeeId} placeholder="Choose…" searchPlaceholder="Search people…" options={[...new Map((comp.data ?? []).map((c) => [c.employeeId, { value: c.employeeId, label: c.employeeName, hint: c.employeeCode }])).values()]} />
         <TextField label="Last working day" required type="date" value={lastDay} onChange={(e) => setLastDay(e.target.value)} />
-        <TextField label="Leave days to pay" type="number" min={0} value={leaveDays} onChange={(e) => setLeaveDays(e.target.value)} />
-        <MoneyField label="Pay per leave day" value={leaveRate} onChange={setLeaveRate} />
+        <TextField label="Leave days to pay" type="number" min={0} value={leaveDays} onChange={(e) => setLeaveDays(e.target.value)} hint="Optional." error={daysError} />
+        <MoneyField label="Pay per leave day" value={leaveRate} onChange={setLeaveRate} hint="Optional." />
         <MoneyField label="Bonus" value={bonus} onChange={setBonus} hint="Optional." />
         <MoneyField label="Gratuity" value={gratuity} onChange={setGratuity} hint="Optional." />
       </div>
-      <Button className="mt-3" disabled={!employeeId} loading={start.isPending} loadingText="Preparing…" onClick={() => start.mutate(undefined)}>
+      <SaveButton className="mt-3" noteClassName="sm:mr-0" needs={[!employeeId && 'Who has left?', !lastDay && 'Last working day']} problem={daysError && `Leave days to pay: ${daysError}`} loading={start.isPending} loadingText="Preparing…" onClick={() => start.mutate(undefined)}>
         Prepare Settlement
-      </Button>
+      </SaveButton>
       {start.error && <ErrorBanner error={start.error} className="mt-2" />}
     </Card>
   );
@@ -221,12 +236,13 @@ export function PaymentsTab() {
   const [settling, setSettling] = useState(false);
   return (
     <div className="space-y-4">
-      <TabIntro title="Payments">{PAYMENTS_INTRO}</TabIntro>
+      <TabIntro title="How this works">{PAYMENTS_INTRO}</TabIntro>
       <MonthPicker />
       {runs.isLoading && <Skeleton className="h-24" />}
+      {runs.isError && <ErrorState error={runs.error} onRetry={() => void runs.refetch()} retrying={runs.isFetching} />}
       {runs.data && finals.length === 0 && (
         <EmptyState
-          title={`Nothing to pay for ${monthName(month)} yet`}
+          title={`Nothing to pay for ${formatMonth(month)} yet`}
           description="Salaries can be paid once the month’s payroll is worked out and finalised."
           action={
             <Link to={`/finance/payroll?tab=month&step=run&month=${month}`} className="font-semibold text-brand hover:underline">

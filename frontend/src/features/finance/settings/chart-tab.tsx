@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Lock, Plus, Search, Wand2 } from 'lucide-react';
 import { ACCOUNT_TYPES, type AccountDTO, type AccountType } from '@shared';
-import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { ComboboxField, TextField } from '@/components/ui/field';
@@ -15,9 +14,11 @@ import { HelpHeading } from '@/components/sv/help';
 import { Modal } from '@/components/sv/modal';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
 import { useDebouncedValue } from '@/hooks/use-debounce';
-import { messageFor } from '@/lib/errors';
+import { SaveButton } from '@/components/sv/save-button';
+import { ConfirmDialog } from '@/components/sv/confirm-dialog';
 import { financeApi, useChart, useFinanceMutation, useStandardSetup } from '../api';
 import { ACCOUNT_TYPE_LABELS } from '../help-copy';
+import { ErrorBanner } from '../error-banner';
 
 interface Node {
   account: AccountDTO;
@@ -52,7 +53,7 @@ export function ChartTab() {
   const standard = useStandardSetup();
   const [adding, setAdding] = useState(false);
   const toggle = useFinanceMutation((a: AccountDTO) => financeApi.updateAccount(a.accountId, { status: a.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' }), { quiet: true });
-  const [error, setError] = useState<string | null>(null);
+  const [closing, setClosing] = useState<AccountDTO | null>(null);
   const nodes = useMemo(() => flatten(chart.data ?? []), [chart.data]);
   const empty = all.data?.length === 0;
 
@@ -76,11 +77,7 @@ export function ChartTab() {
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden="true" />
           <Input aria-label="Search accounts" className="pl-9" placeholder="Search by name or code…" value={text} onChange={(e) => setText(e.target.value)} />
         </div>
-        {error && (
-          <Alert tone="danger" className="mb-3">
-            {error}
-          </Alert>
-        )}
+        {toggle.error && !closing && <ErrorBanner error={toggle.error} className="mb-3" />}
         {chart.isLoading && <Skeleton className="h-48" role="status" aria-label="Loading" />}
         {chart.isError && <ErrorState error={chart.error} onRetry={() => void chart.refetch()} retrying={chart.isFetching} />}
         {empty && <EmptyState title="No accounts yet" description="Press “Use The Standard Chart” to add a chart made for schools. You can add more accounts later." />}
@@ -104,19 +101,7 @@ export function ChartTab() {
               {a.status === 'INACTIVE' && <FinanceStatusPill status="INACTIVE" />}
               {!a.systemRole && a.isPostable && (
                 <Can permission="finance:setup:manage">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={async () => {
-                      setError(null);
-                      try {
-                        await toggle.mutateAsync(a);
-                      } catch (e) {
-                        setError(messageFor(e));
-                      }
-                    }}
-                    aria-label={`${a.status === 'ACTIVE' ? 'Switch off' : 'Switch on'} ${a.name}`}
-                  >
+                  <Button size="sm" variant="ghost" onClick={() => (a.status === 'ACTIVE' ? setClosing(a) : toggle.mutate(a))} aria-label={`${a.status === 'ACTIVE' ? 'Switch off' : 'Switch on'} ${a.name}`}>
                     {a.status === 'ACTIVE' ? 'Switch Off' : 'Switch On'}
                   </Button>
                 </Can>
@@ -126,21 +111,33 @@ export function ChartTab() {
         </ul>
         <p className="mt-3 text-[13px] text-muted">An account that has entries is never deleted. It can only be switched off.</p>
       </Card>
-      <AddAccount open={adding} onClose={() => setAdding(false)} accounts={all.data ?? []} />
+      {adding && <AddAccount onClose={() => setAdding(false)} accounts={all.data ?? []} />}
+      <ConfirmDialog
+        open={closing !== null}
+        onOpenChange={(o) => !o && setClosing(null)}
+        title={`Switch off ${closing?.name ?? 'this account'}?`}
+        description="Nobody can choose it for new entries. Its old entries stay in the books, and you can switch it on again."
+        confirmLabel="Switch Off"
+        loadingLabel="Switching off…"
+        tone="danger"
+        onConfirm={async () => {
+          await toggle.mutateAsync(closing!);
+        }}
+      />
     </div>
   );
 }
 
-function AddAccount({ open, onClose, accounts }: { open: boolean; onClose: () => void; accounts: AccountDTO[] }) {
+function AddAccount({ onClose, accounts }: { onClose: () => void; accounts: AccountDTO[] }) {
   const [name, setName] = useState('');
   const [type, setType] = useState<AccountType>('EXPENSE');
   const [parentId, setParentId] = useState('');
   const [code, setCode] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const add = useFinanceMutation((body: Record<string, unknown>) => financeApi.createAccount(body), { success: 'Account added.', quiet: true });
   const parents = accounts.filter((a) => a.type === type && a.status === 'ACTIVE' && !a.systemRole);
   return (
-    <Modal open={open} onOpenChange={(o) => !o && onClose()} title="Add an account" description="A new account goes under a group of the same kind.">
+    <Modal open onOpenChange={(o) => !o && onClose()} title="Add an account" description="A new account goes under a group of the same kind.">
       <div className="space-y-3">
         <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} hint="Example: Sports Fee Income." maxLength={100} />
         <ComboboxField
@@ -156,29 +153,27 @@ function AddAccount({ open, onClose, accounts }: { open: boolean; onClose: () =>
         />
         <ComboboxField label="Goes under" required value={parentId} onChange={setParentId} placeholder="Choose a group…" searchPlaceholder="Search groups…" options={parents.map((a) => ({ value: a.accountId, label: a.name, hint: a.code }))} />
         <TextField label="Code" value={code} onChange={(e) => setCode(e.target.value)} hint="Optional. Leave empty and we will suggest one." maxLength={12} />
-        {error && <Alert tone="danger">{error}</Alert>}
+        {error !== null && <ErrorBanner error={error} />}
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button
-            disabled={name.trim() === '' || parentId === ''}
+          <SaveButton
+            needs={[!name.trim() && 'Name', !parentId && 'Goes under']}
             loading={add.isPending}
             loadingText="Adding…"
             onClick={async () => {
               setError(null);
               try {
                 await add.mutateAsync({ name: name.trim(), type, parentId, ...(code.trim() ? { code: code.trim() } : {}) });
-                setName('');
-                setCode('');
                 onClose();
               } catch (e) {
-                setError(messageFor(e));
+                setError(e);
               }
             }}
           >
             Add Account
-          </Button>
+          </SaveButton>
         </div>
       </div>
     </Modal>

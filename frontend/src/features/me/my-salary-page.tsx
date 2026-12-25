@@ -14,9 +14,9 @@ import { FinanceStatusPill } from '@/components/finance/status-pill';
 import { openPdf } from '@/features/finance/api';
 import { myApi, useMyAdvances, useMyPayrollSummary, useMyPayslips } from '@/features/finance/ops-api';
 import { PayslipLines } from '@/features/finance/payroll/payslip-lines';
-import { monthName } from '@/features/finance/payroll/shared';
 import { ApiError } from '@/lib/api';
 import { messageFor } from '@/lib/errors';
+import { formatMonth } from '@/lib/format';
 import { formatMoney } from '@/lib/money';
 
 const PAY_STATUS: Record<string, { status: string; label: string }> = {
@@ -49,9 +49,9 @@ function SlipCard({ p, first }: { p: PayslipDTO; first: boolean }) {
     }
   };
   return (
-    <section aria-label={`Payslip for ${monthName(p.month)}`} className="rounded-card border border-line bg-white p-4 shadow-card">
+    <section aria-label={`Payslip for ${formatMonth(p.month)}`} className="rounded-card border border-line bg-white p-4 shadow-card">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-bold">{monthName(p.month)}</h2>
+        <h2 className="text-base font-bold">{formatMonth(p.month)}</h2>
         <FinanceStatusPill status={pay.status} label={pay.label} />
       </div>
       {first ? (

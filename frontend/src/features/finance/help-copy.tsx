@@ -65,8 +65,8 @@ export const ACCOUNTS_INTRO: ReactNode = (
 
 export const PLANS_INTRO: ReactNode = (
   <p>
-    A fee plan is the price list for a class: what is charged, how often, and when it is due. Publish a plan, then assign it to students. A published
-    plan never changes. A new price is a new version.
+    A fee plan is the price list for a class: what is charged, how often, and when it is due. Publish a plan, then put students on it. A published
+    plan never changes: to change a price, make a new version.
   </p>
 );
 
@@ -220,6 +220,8 @@ export const FREQUENCY_LABELS: Record<string, string> = {
   HALF_YEARLY: 'Every 6 months',
   YEARLY: 'Once a year',
 };
+
+export const STUDENT_TYPE_LABELS: Record<string, string> = { ALL: 'All students', NEW: 'New students only', EXISTING: 'Existing students only' };
 
 export const PRORATION_LABELS: Record<string, string> = {
   FULL_PERIOD: 'Charge the full period',

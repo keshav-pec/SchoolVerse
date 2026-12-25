@@ -16,16 +16,16 @@ import { DoneFold } from '@/components/sv/done-fold';
 import { ErrorState } from '@/components/sv/error-state';
 import { HelpHeading, TabIntro } from '@/components/sv/help';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatMonth, todayLocal } from '@/lib/format';
 import { formatMoney } from '@/lib/money';
+import { SaveButton } from '@/components/sv/save-button';
+import { ConfirmDialog } from '@/components/sv/confirm-dialog';
 import { useFinanceMutation } from '../api';
 import { useApprovalFlow } from '../approval-flow';
-import { todayLocal } from '../collect/shared';
 import { useFinanceYear } from '../context';
 import { ErrorBanner } from '../error-banner';
 import { CLOSE_INTRO, TIP_CLOSE_PERIOD } from '../help-copy';
 import { bookApi, useCloseReadiness } from '../ops-api';
-import { monthName } from '../payroll/shared';
 
 const LEVEL: Record<string, { label: string; tone: 'danger' | 'warning' | 'neutral' }> = {
   BLOCKER: { label: 'Must fix', tone: 'danger' },
@@ -45,7 +45,7 @@ function OpeningBalances() {
     return f;
   };
   const check = useFinanceMutation(() => bookApi.previewOpening(form()), { quiet: true });
-  const commit = useFinanceMutation(() => bookApi.commitOpening(form()), { success: 'Opening balances are in the books.' });
+  const commit = useFinanceMutation(() => bookApi.commitOpening(form()), { success: 'Opening balances are in the books.', quiet: true });
   return (
     <Card aria-label="Opening balances">
       <CardHeader>
@@ -54,11 +54,11 @@ function OpeningBalances() {
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
           <CsvFileField id="opening-file" hint="Example row: ACCOUNT, 1100, 250000, 0" onFile={(f) => { setFile(f); setPreview(null); }} />
-          <TextField label="Balances as on" type="date" required value={asOf} onChange={(e) => setAsOf(e.target.value)} />
+          <TextField label="Balances as on" type="date" required value={asOf} onChange={(e) => { setAsOf(e.target.value); setPreview(null); }} />
         </div>
-        <Button variant="outline" disabled={!file} loading={check.isPending} loadingText="Checking…" onClick={() => check.mutate(undefined, { onSuccess: setPreview })}>
+        <SaveButton variant="outline" needs={[!file && 'The CSV file', !asOf && 'Balances as on']} loading={check.isPending} loadingText="Checking…" onClick={() => check.mutate(undefined, { onSuccess: setPreview })}>
           Check File
-        </Button>
+        </SaveButton>
         {check.error && <ErrorBanner error={check.error} />}
         {preview && (
           <div className="space-y-2">
@@ -116,6 +116,7 @@ export function CloseTab() {
   const suggested = periods.find((p) => p.code < thisMonth && p.state === 'OPEN') ?? periods.find((p) => p.code === thisMonth) ?? periods[periods.length - 1];
   const id = periodId || suggested?.periodId;
   const [reopening, setReopening] = useState(false);
+  const [locking, setLocking] = useState(false);
   const [importing, setImporting] = useState(false);
   const r = useCloseReadiness(id);
   const [warnReason, setWarnReason] = useState('');
@@ -124,15 +125,15 @@ export function CloseTab() {
   const reopenFlow = useApprovalFlow();
   const close = useFinanceMutation((approvalId: string | undefined) => bookApi.closePeriod(id!, { ...(warnReason.trim() ? { warningReason: warnReason.trim() } : {}), ...(approvalId ? { approvalId } : {}) }), { quiet: true, success: 'The month is closed.' });
   const reopen = useFinanceMutation((approvalId: string | undefined) => bookApi.reopenPeriod(id!, { reason: reopenReason.trim(), ...(approvalId ? { approvalId } : {}) }), { quiet: true, success: 'The month is open again.' });
-  const lock = useFinanceMutation(() => bookApi.lockPeriod(id!), { success: 'The month is locked for good.' });
+  const lock = useFinanceMutation(() => bookApi.lockPeriod(id!), { success: 'The month is locked for good.', quiet: true });
   const d = r.data;
   // A month that has not ended yet is not closed from here: new money will still come in.
   const running = !!d && d.periodCode >= thisMonth;
   return (
     <div className="space-y-4">
-      <TabIntro title="Close a month">{CLOSE_INTRO}</TabIntro>
+      <TabIntro title="How this works">{CLOSE_INTRO}</TabIntro>
       <div className="flex flex-wrap items-center gap-2">
-        <Combobox aria-label="Month to close" className="h-10 w-56" value={id ?? ''} onChange={(v) => { setPeriodId(v); setReopening(false); closeFlow.reset(); reopenFlow.reset(); }} options={periods.map((p) => ({ value: p.periodId, label: monthName(p.code), hint: p.state === 'OPEN' ? undefined : p.state.toLowerCase() }))} searchPlaceholder="Search months…" placeholder="No months yet" />
+        <Combobox aria-label="Month to close" className="h-10 w-56" value={id ?? ''} onChange={(v) => { setPeriodId(v); setReopening(false); setWarnReason(''); setReopenReason(''); closeFlow.reset(); reopenFlow.reset(); }} options={periods.map((p) => ({ value: p.periodId, label: formatMonth(p.code), hint: p.state === 'OPEN' ? undefined : p.state.toLowerCase() }))} searchPlaceholder="Search months…" placeholder="No months yet" />
         <InfoTip label="About closing a month">{TIP_CLOSE_PERIOD}</InfoTip>
       </div>
       {r.isLoading && <Skeleton className="h-40" />}
@@ -171,7 +172,7 @@ export function CloseTab() {
             <div className="mt-4 space-y-3 border-t border-line pt-3">
               {d.state === 'OPEN' && running && (
                 <p className="text-sm text-muted">
-                  {monthName(d.periodCode)} is still running. Close it after the month ends, when its bills, payments and salaries are all in.
+                  {formatMonth(d.periodCode)} is still running. Close it after the month ends, when its bills, payments and salaries are all in.
                 </p>
               )}
               {d.state === 'OPEN' && !running && (
@@ -179,11 +180,9 @@ export function CloseTab() {
                   {d.warnings > 0 && <TextareaField label="Why is it fine to close with the items marked “Can accept”?" required value={warnReason} onChange={(e) => setWarnReason(e.target.value)} maxLength={300} />}
                   {closeFlow.banner}
                   {closeFlow.errorBox}
-                  {close.error && !closeFlow.error && !closeFlow.waiting && <ErrorBanner error={close.error} />}
-                  <Button disabled={!d.canClose || (d.warnings > 0 && !warnReason.trim())} loading={close.isPending} loadingText="Closing…" onClick={() => void closeFlow.run((a) => close.mutateAsync(a))}>
+                  <SaveButton problem={!d.canClose ? 'Fix the “Must fix” items above first.' : d.warnings > 0 && !warnReason.trim() ? 'Say why it is fine to close with the “Can accept” items.' : null} loading={close.isPending} loadingText="Closing…" onClick={() => void closeFlow.run((a) => close.mutateAsync(a))}>
                     <Lock /> {closeFlow.label('Close Period')}
-                  </Button>
-                  {!d.canClose && <p className="text-[13px] text-muted">Fix the “Must fix” items first.</p>}
+                  </SaveButton>
                 </>
               )}
               {d.state === 'CLOSED' && !reopening && (
@@ -197,11 +196,14 @@ export function CloseTab() {
                   {reopenFlow.banner}
                   {reopenFlow.errorBox}
                   <div className="flex flex-wrap gap-2">
-                    <Button variant="outline" disabled={!reopenReason.trim()} loading={reopen.isPending} loadingText="Reopening…" onClick={() => void reopenFlow.run((a) => reopen.mutateAsync(a))}>
+                    <SaveButton variant="outline" noteClassName="sm:mr-0" needs={[!reopenReason.trim() && 'Why reopen it?']} loading={reopen.isPending} loadingText="Reopening…" onClick={() => void reopenFlow.run((a) => reopen.mutateAsync(a))}>
                       <LockOpen /> {reopenFlow.label('Reopen (Needs Approval)')}
-                    </Button>
-                    <Button variant="ghost" loading={lock.isPending} loadingText="Locking…" onClick={() => lock.mutate(undefined)}>
+                    </SaveButton>
+                    <Button variant="ghost" onClick={() => setLocking(true)}>
                       Lock For Good
+                    </Button>
+                    <Button variant="ghost" onClick={() => setReopening(false)}>
+                      Cancel
                     </Button>
                   </div>
                 </>
@@ -210,6 +212,20 @@ export function CloseTab() {
             </div>
           </Can>
         </Card>
+      )}
+      {d && (
+        <ConfirmDialog
+          open={locking}
+          onOpenChange={setLocking}
+          tone="danger"
+          title={`Lock ${formatMonth(d.periodCode)} for good?`}
+          description="Nobody can open a locked month again, not even an admin. Do this only after your accountant has finished with it."
+          confirmLabel="Lock For Good"
+          loadingLabel="Locking…"
+          onConfirm={async () => {
+            await lock.mutateAsync(undefined);
+          }}
+        />
       )}
       <Can permission="finance:accounting:post">
         {importing ? (

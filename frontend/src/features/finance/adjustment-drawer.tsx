@@ -12,10 +12,11 @@ import { ApprovalBanner } from '@/components/finance/approval-banner';
 import { ImpactPreview } from '@/components/finance/impact-preview';
 import { Money, MoneyField } from '@/components/finance/money';
 import { ApiError } from '@/lib/api';
-import { messageFor } from '@/lib/errors';
 import { formatMoney } from '@/lib/money';
+import { SaveButton } from '@/components/sv/save-button';
 import { financeApi, useDocument, useFeeHeads, useFinanceMutation } from './api';
 import { ADJUSTMENT_TYPE_LABELS, TIP_ISSUED_BILL } from './help-copy';
+import { ErrorBanner } from './error-banner';
 
 type Kind = 'CREDIT_NOTE' | 'WAIVER' | 'LATE_FEE_REVERSAL' | 'DEBIT_NOTE';
 
@@ -42,7 +43,7 @@ function AdjustmentForm({ documentId, onClose }: { documentId: string; onClose: 
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState<number | null>(null);
   const [reason, setReason] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [approval, setApproval] = useState<{ id: string; waiting: Pick<ApprovalRequestDTO, 'summary' | 'requestedByName' | 'decision' | 'decisionReason'> } | null>(null);
   const [result, setResult] = useState<AdjustmentResultDTO | null>(null);
   const save = useFinanceMutation((body: Record<string, unknown>) => financeApi.createAdjustment(documentId, body), { quiet: true });
@@ -75,7 +76,10 @@ function AdjustmentForm({ documentId, onClose }: { documentId: string; onClose: 
     return undefined;
   };
   const creditLines = Object.entries(picked).filter(([, v]) => v !== undefined);
-  const ready = reason.trim().length > 0 && (isDebit ? !!feeHeadId && description.trim().length > 0 && !!amount && amount > 0 : creditLines.length > 0 && creditLines.every(([, v]) => v !== null && v > 0) && d.lines.every((l) => !lineError(l.lineId, l.totalPaise)));
+  const needs = isDebit
+    ? [!feeHeadId && 'Fee type', !description.trim() && 'What is it for?', !amount && 'Amount', !reason.trim() && 'Why?']
+    : [creditLines.length === 0 && 'Which fees? (tick at least one)', creditLines.some(([, v]) => v === null) && 'Amount to take off', !reason.trim() && 'Why?'];
+  const wrongLine = !isDebit && d.lines.map((l) => ({ l, e: lineError(l.lineId, l.totalPaise) })).find((x) => x.e);
 
   const submit = async (approvalId?: string) => {
     setError(null);
@@ -88,7 +92,7 @@ function AdjustmentForm({ documentId, onClose }: { documentId: string; onClose: 
       if (e instanceof ApiError && e.code === 'APPROVAL_REQUIRED') {
         const id = (e.details as { approvalId?: string } | undefined)?.approvalId;
         setApproval({ id: id ?? '', waiting: { summary: e.message, requestedByName: null, decision: 'PENDING', decisionReason: null } });
-      } else setError(messageFor(e));
+      } else setError(e);
     }
   };
 
@@ -133,7 +137,12 @@ function AdjustmentForm({ documentId, onClose }: { documentId: string; onClose: 
 
         {!isDebit ? (
           <fieldset className="space-y-2">
-            <legend className="mb-1 text-sm font-semibold">Which fees?</legend>
+            <legend className="mb-1 text-sm font-semibold">
+              Which fees?
+              <span aria-hidden="true" className="ml-0.5 text-danger">
+                *
+              </span>
+            </legend>
             {d.lines.map((l) => {
               const on = picked[l.lineId] !== undefined;
               return (
@@ -207,15 +216,15 @@ function AdjustmentForm({ documentId, onClose }: { documentId: string; onClose: 
             <p className="text-sm text-muted">After it is approved, press <b>Save Again</b>. Nothing has been changed yet.</p>
           </div>
         )}
-        {error && <Alert tone="danger">{error}</Alert>}
+        <ErrorBanner error={error} />
       </DrawerBody>
       <DrawerFooter>
         <Button variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button onClick={() => void submit(approval?.id || undefined)} disabled={!ready} loading={save.isPending} loadingText="Saving…">
+        <SaveButton needs={needs} problem={wrongLine && `${wrongLine.l.description}: ${wrongLine.e}`} onClick={() => void submit(approval?.id || undefined)} loading={save.isPending} loadingText="Saving…">
           {approval ? 'Save Again' : isDebit ? 'Save Debit Note' : 'Save Credit Note'}
-        </Button>
+        </SaveButton>
       </DrawerFooter>
     </>
   );

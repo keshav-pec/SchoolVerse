@@ -360,7 +360,7 @@ describe('faculty academic assignments (FSM-04)', () => {
     expect(ended).toMatchObject({ status: 'COMPLETED', endReason: 'ENDED' });
 
     // A future-dated assignment is PLANNED until it starts, and can be cancelled.
-    const [planned] = (await (await assign(t, e.employeeId, [{ ...maths(t, ['B'])[0], effectiveFrom: addDays(today(), 10), effectiveTo: addDays(today(), 100) }])).body.data) as FacultyAssignmentDTO[];
+    const [planned] = (await (await assign(t, e.employeeId, [{ ...maths(t, ['B'])[0], effectiveFrom: addDays(today(), 10), effectiveTo: addDays(today(), 20) }])).body.data) as FacultyAssignmentDTO[];
     expect(planned!.status).toBe('PLANNED');
     const cancelled = (await t.agent.post(`${API}/academic-assignments/${planned!.academicAssignmentId}/cancel`).expect(200)).body.data as FacultyAssignmentDTO;
     expect(cancelled.status).toBe('CANCELLED');

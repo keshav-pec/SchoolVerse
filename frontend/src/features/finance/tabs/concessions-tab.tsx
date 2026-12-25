@@ -19,47 +19,54 @@ import { Modal } from '@/components/sv/modal';
 import { MoneyField } from '@/components/finance/money';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
 import { useAuth } from '@/lib/auth';
-import { messageFor } from '@/lib/errors';
 import { formatDateOnly } from '@/lib/format';
 import { bpsToPercentText, formatMoney, percentTextToBps } from '@/lib/money';
+import { SaveButton } from '@/components/sv/save-button';
+import { ChipPicker, FilterPills } from '@/components/sv/chips';
+import { Pager } from '@/components/sv/pager';
 import { useStudentContext } from '../../students/context';
 import { useStudentDocuments } from '../../students/lifecycle-api';
 import { FIN, financeApi, useAwards, useConcessionPolicies, useFeeHeads, useFeePlans, useFinanceMutation, useStudentAccount } from '../api';
 import { CONCESSION_TYPE_LABELS, CONCESSIONS_INTRO, TIP_CONCESSION_VS_PAYMENT, TIP_STACK } from '../help-copy';
 import { StudentPicker, type PickedStudent } from '../student-picker';
+import { ErrorBanner } from '../error-banner';
 
 const valueText = (type: ConcessionValueType, value: number) => (type === 'PERCENT' ? `${bpsToPercentText(value)}%` : `${formatMoney(value)} per fee`);
 
 export function ConcessionsTab() {
   const ctx = useStudentContext();
   const policies = useConcessionPolicies();
-  const [status, setStatus] = useState<'PENDING' | 'APPROVED' | ''>('');
-  const awards = useAwards({ status: status || undefined });
+  const [status, setStatus] = useState('');
+  const [page, setPage] = useState(1);
+  const awards = useAwards({ status: status || undefined, page });
   const suggestions = useQuery({ queryKey: [...FIN, 'suggestions', ctx.sessionId], queryFn: () => financeApi.suggestConcessions({ sessionId: ctx.sessionId }), enabled: !!ctx.sessionId });
   const [policy, setPolicy] = useState<ConcessionPolicyDTO | 'new' | null>(null);
-  const [awarding, setAwarding] = useState(false);
+  const [awarding, setAwarding] = useState<AwardStart | 'new' | null>(null);
   const [reviewing, setReviewing] = useState<ConcessionSuggestionDTO | null>(null);
   const [deciding, setDeciding] = useState<{ award: ConcessionAwardDTO; action: 'approve' | 'reject' | 'end' } | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ tone: 'success' | 'warning'; text: string } | null>(null);
+  const [awardError, setAwardError] = useState<unknown>(null);
   const awardMany = useFinanceMutation((awardsList: { studentId: string; policyId: string }[]) => financeApi.awardMany(awardsList), { quiet: true });
 
+  const pages = Math.max(1, Math.ceil((awards.data?.total ?? 0) / 25));
   const open = (suggestions.data ?? []).filter((s) => !s.alreadyAwarded);
   const siblings = open.filter((s) => s.type === 'SIBLING').length;
   const staff = open.filter((s) => s.type === 'STAFF_CHILD').length;
 
   const awardAll = async () => {
     setMessage(null);
+    setAwardError(null);
     try {
       const r = await awardMany.mutateAsync(open.map((s) => ({ studentId: s.studentId, policyId: s.policyId })));
-      setMessage(`${plural(r.done.length, 'concession')} awarded${r.skipped.length ? `. ${r.skipped.length} skipped: ${r.skipped[0]!.message}` : '.'}`);
+      setMessage({ tone: r.skipped.length ? 'warning' : 'success', text: `${plural(r.done.length, 'concession')} awarded${r.skipped.length ? `. ${r.skipped.length} skipped: ${r.skipped[0]!.message}` : '.'}` });
     } catch (e) {
-      setMessage(messageFor(e));
+      setAwardError(e);
     }
   };
 
   return (
     <div className="space-y-4">
-      <TabIntro title="Concessions" need="optional">
+      <TabIntro title="How this works" need="optional">
         {CONCESSIONS_INTRO}
       </TabIntro>
 
@@ -95,10 +102,11 @@ export function ConcessionsTab() {
             </>
           )}
           {message && (
-            <Alert tone="success" className="mt-3">
-              {message}
+            <Alert tone={message.tone} className="mt-3">
+              {message.text}
             </Alert>
           )}
+          <ErrorBanner error={awardError} className="mt-3" />
         </Card>
       </Can>
 
@@ -143,29 +151,28 @@ export function ConcessionsTab() {
       <Card>
         <CardHeader>
           <HelpHeading title="Awards" help={<p>An award gives one student a concession. A discount is not a payment. After bills are issued, an approved award makes a credit note.</p>} />
-          <div className="flex flex-wrap gap-2">
-            <ComboboxField
-              label="Show"
-              containerClassName="w-44"
-              value={status}
-              onChange={(v) => setStatus(v as typeof status)}
-              options={[
-                { value: '', label: 'All awards' },
-                { value: 'PENDING', label: 'Waiting for approval' },
-                { value: 'APPROVED', label: 'Approved' },
-              ]}
-              searchPlaceholder="Search…"
-            />
-            <Can permission="finance:concession:manage">
-              <Button className="self-end" onClick={() => setAwarding(true)}>
-                <Plus /> Add Concession
-              </Button>
-            </Can>
-          </div>
+          <Can permission="finance:concession:manage">
+            <Button onClick={() => setAwarding('new')}>
+              <Plus /> Add Concession
+            </Button>
+          </Can>
         </CardHeader>
+        <FilterPills
+          label="Show awards"
+          value={status}
+          onChange={(v) => {
+            setStatus(v);
+            setPage(1);
+          }}
+          options={[
+            { value: '', label: 'All' },
+            { value: 'PENDING', label: 'Waiting For Approval' },
+            { value: 'APPROVED', label: 'Approved' },
+          ]}
+        />
         {awards.isLoading && <Skeleton className="h-20" />}
         {awards.isError && <ErrorState error={awards.error} onRetry={() => void awards.refetch()} retrying={awards.isFetching} />}
-        {awards.data?.items.length === 0 && <p className="text-sm text-muted">No awards yet.</p>}
+        {awards.data?.items.length === 0 && <p className="mt-3 text-sm text-muted">{status ? 'No awards here.' : 'No awards yet.'}</p>}
         <ul className="divide-y divide-line" aria-label="Awards">
           {awards.data?.items.map((a) => (
             <li key={a.awardId} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm">
@@ -197,11 +204,22 @@ export function ConcessionsTab() {
             </li>
           ))}
         </ul>
+        {pages > 1 && <Pager page={page} pages={pages} onPage={setPage} />}
       </Card>
 
       <PolicyDrawer policy={policy} onClose={() => setPolicy(null)} />
-      <AwardModal open={awarding} onClose={() => setAwarding(false)} />
-      <ReviewModal suggestion={reviewing} onClose={() => setReviewing(null)} />
+      {awarding && <AwardDialog start={awarding === 'new' ? null : awarding} onClose={() => setAwarding(null)} />}
+      {reviewing && (
+        <ReviewModal
+          suggestion={reviewing}
+          needsEvidence={!!policies.data?.find((p) => p.policyId === reviewing.policyId)?.needsEvidence}
+          onEvidence={() => {
+            setAwarding({ student: { studentId: reviewing.studentId, studentName: reviewing.studentName, admissionNumber: null, className: null }, policyId: reviewing.policyId, reason: reviewing.reason });
+            setReviewing(null);
+          }}
+          onClose={() => setReviewing(null)}
+        />
+      )}
       <DecideDialog decision={deciding} onClose={() => setDeciding(null)} />
     </div>
   );
@@ -234,12 +252,14 @@ function PolicyForm({ policy, onClose }: { policy: ConcessionPolicyDTO | null; o
   const [evidence, setEvidence] = useState(policy?.needsEvidence ?? false);
   const [approval, setApproval] = useState(policy?.needsApproval ?? false);
   const [active, setActive] = useState(policy ? policy.status === 'ACTIVE' : true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const save = useFinanceMutation((body: Record<string, unknown>) => (policy ? financeApi.updateConcessionPolicy(policy.policyId, body) : financeApi.createConcessionPolicy(body)), { success: 'Rule saved.', quiet: true });
 
   const value = valueType === 'PERCENT' ? percentTextToBps(percent) : fixed;
   const capBps = cap.trim() === '' ? null : percentTextToBps(cap);
-  const ready = name.trim() !== '' && value !== null && value > 0 && (valueType !== 'PERCENT' || value <= 10_000) && (cap.trim() === '' || capBps !== null);
+  const percentError = valueType === 'PERCENT' && percent.trim() !== '' && (value === null || value <= 0 || value > 10_000) ? 'Enter a number from 0.01 to 100.' : undefined;
+  const capError = cap.trim() !== '' && (capBps === null || capBps <= 0 || capBps > 10_000) ? 'Enter a number from 0.01 to 100, or leave it empty.' : undefined;
+  const dateError = validFrom && validTo && validTo < validFrom ? 'The last day is before the first day.' : undefined;
 
   const submit = async () => {
     setError(null);
@@ -248,7 +268,7 @@ function PolicyForm({ policy, onClose }: { policy: ConcessionPolicyDTO | null; o
       await save.mutateAsync(policy ? { ...common, value, status: active ? 'ACTIVE' : 'INACTIVE' } : { ...common, type, valueType, value });
       onClose();
     } catch (e) {
-      setError(messageFor(e));
+      setError(e);
     }
   };
 
@@ -263,25 +283,11 @@ function PolicyForm({ policy, onClose }: { policy: ConcessionPolicyDTO | null; o
           </div>
         )}
         {valueType === 'PERCENT' ? (
-          <TextField label="Percentage off" required value={percent} onChange={(e) => setPercent(e.target.value)} inputMode="decimal" hint="Example: 10 for 10% off." />
+          <TextField label="Percentage off" required value={percent} onChange={(e) => setPercent(e.target.value)} inputMode="decimal" hint="Example: 10 for 10% off." error={percentError} />
         ) : (
           <MoneyField label="Amount off each fee" required value={fixed} onChange={setFixed} hint="Taken off every covered fee, every time it is billed." />
         )}
-        <fieldset className="space-y-2">
-          <legend className="text-sm font-semibold">Which fees?</legend>
-          <p className="text-[13px] text-muted">Leave all unticked to cover every fee.</p>
-          <div className="flex flex-wrap gap-2">
-            {(heads.data ?? []).filter((h) => h.status === 'ACTIVE').map((h) => {
-              const on = headIds.includes(h.feeHeadId);
-              return (
-                <label key={h.feeHeadId} className={`flex min-h-10 cursor-pointer items-center gap-2 rounded-pill border px-3 text-sm ${on ? 'border-brand bg-brand-soft font-semibold text-brand' : 'border-line bg-white'}`}>
-                  <input type="checkbox" className="sr-only" checked={on} onChange={(e) => setHeadIds(e.target.checked ? [...headIds, h.feeHeadId] : headIds.filter((i) => i !== h.feeHeadId))} />
-                  {h.name}
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
+        <ChipPicker legend="Which fees?" hint="Leave all unticked to cover every fee." options={(heads.data ?? []).filter((h) => h.status === 'ACTIVE' || headIds.includes(h.feeHeadId)).map((h) => ({ value: h.feeHeadId, label: h.name }))} value={headIds} onChange={setHeadIds} emptyText="No fee types yet. Add them in Fee Plans." />
         <ComboboxField
           label="If a student has more than one discount"
           required
@@ -291,10 +297,10 @@ function PolicyForm({ policy, onClose }: { policy: ConcessionPolicyDTO | null; o
           options={STACK_MODES.map((m) => ({ value: m, label: m === 'STACK' ? 'Add them together' : 'Only the highest wins' }))}
           searchPlaceholder="Search…"
         />
-        <TextField label="Most that can be taken off a fee (%)" value={cap} onChange={(e) => setCap(e.target.value)} inputMode="decimal" hint="Optional. Example: 50 means never more than half." />
+        <TextField label="Most that can be taken off a fee (%)" value={cap} onChange={(e) => setCap(e.target.value)} inputMode="decimal" hint="Optional. Example: 50 means never more than half." error={capError} />
         <div className="grid gap-3 sm:grid-cols-2">
           <TextField label="Starts on" type="date" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} hint="Optional." />
-          <TextField label="Ends on" type="date" value={validTo} onChange={(e) => setValidTo(e.target.value)} hint="Optional." />
+          <TextField label="Ends on" type="date" value={validTo} onChange={(e) => setValidTo(e.target.value)} hint="Optional." error={dateError} />
         </div>
         <label className="flex items-center gap-3 text-sm">
           <input type="checkbox" className="size-5 accent-[var(--color-brand)]" checked={evidence} onChange={(e) => setEvidence(e.target.checked)} /> A proof document is needed
@@ -307,15 +313,15 @@ function PolicyForm({ policy, onClose }: { policy: ConcessionPolicyDTO | null; o
             <input type="checkbox" className="size-5 accent-[var(--color-brand)]" checked={active} onChange={(e) => setActive(e.target.checked)} /> Switched on
           </label>
         )}
-        {error && <Alert tone="danger">{error}</Alert>}
+        <ErrorBanner error={error} />
       </DrawerBody>
       <DrawerFooter>
         <Button variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button disabled={!ready} loading={save.isPending} loadingText="Saving…" onClick={() => void submit()}>
+        <SaveButton needs={[!name.trim() && 'Rule name', !value && !percentError && (valueType === 'PERCENT' ? 'Percentage off' : 'Amount off each fee')]} problem={percentError ?? capError ?? dateError} loading={save.isPending} loadingText="Saving…" onClick={() => void submit()}>
           Save Rule
-        </Button>
+        </SaveButton>
       </DrawerFooter>
     </>
   );
@@ -323,99 +329,116 @@ function PolicyForm({ policy, onClose }: { policy: ConcessionPolicyDTO | null; o
 
 // ───────────────────────────────────────────────────────────── award, review, decide
 
-function AwardModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+interface AwardStart {
+  student: PickedStudent;
+  policyId: string;
+  reason: string;
+}
+
+function AwardDialog({ start, onClose }: { start: AwardStart | null; onClose: () => void }) {
+  const { can } = useAuth();
+  const policies = useConcessionPolicies();
+  const [student, setStudent] = useState<PickedStudent | null>(start?.student ?? null);
+  const [policyId, setPolicyId] = useState(start?.policyId ?? '');
+  const [reason, setReason] = useState(start?.reason ?? '');
+  const [evidenceId, setEvidenceId] = useState('');
+  const [error, setError] = useState<unknown>(null);
+  const policy = policies.data?.find((p) => p.policyId === policyId);
+  const docs = useStudentDocuments(student?.studentId, !!student && !!policy?.needsEvidence && can('student:view'));
+  const save = useFinanceMutation((body: Record<string, unknown>) => financeApi.awardConcession(body), { success: 'Concession added.', quiet: true });
+  const noRules = policies.data && !policies.data.some((p) => p.status === 'ACTIVE');
+  const submit = async () => {
+    setError(null);
+    try {
+      await save.mutateAsync({ studentId: student!.studentId, policyId, ...(reason.trim() ? { reason: reason.trim() } : {}), ...(evidenceId ? { evidenceFileId: evidenceId } : {}) });
+      onClose();
+    } catch (e) {
+      setError(e);
+    }
+  };
   return (
-    <Modal open={open} onOpenChange={(o) => !o && onClose()} title="Add a concession" description="Give one student a concession from a rule.">
-      {open && <AwardForm onClose={onClose} />}
+    <Modal
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title="Add a concession"
+      description="Give one student a concession from a rule."
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <SaveButton needs={[!student && 'Student', !policy && 'Rule', policy?.needsEvidence && !evidenceId && 'Proof document']} loading={save.isPending} loadingText="Saving…" onClick={() => void submit()}>
+            Add Concession
+          </SaveButton>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {/* A proof document belongs to one student, so changing the student or the rule clears it. */}
+        <StudentPicker value={student} onChange={(s) => { setStudent(s); setEvidenceId(''); }} />
+        <ComboboxField
+          label="Rule"
+          required
+          value={policyId}
+          onChange={(v) => { setPolicyId(v); setEvidenceId(''); }}
+          hint={noRules ? 'No rule is switched on yet. Close this and press New Rule first.' : undefined}
+          placeholder="Choose…"
+          searchPlaceholder="Search rules…"
+          options={(policies.data ?? []).filter((p) => p.status === 'ACTIVE').map((p) => ({ value: p.policyId, label: p.name, hint: valueText(p.valueType, p.value) }))}
+        />
+        {policy?.needsEvidence &&
+          (can('student:view') ? (
+            <ComboboxField
+              label="Proof document"
+              required
+              value={evidenceId}
+              onChange={setEvidenceId}
+              placeholder={student ? 'Choose a document…' : 'Choose a student first'}
+              searchPlaceholder="Search documents…"
+              options={(docs.data?.items ?? []).map((d) => ({ value: d.documentId, label: d.displayName }))}
+              hint="Upload the proof in the student’s Documents first. Then pick it here."
+            />
+          ) : (
+            <Alert tone="warning" title="This rule needs a proof document">
+              Ask the school office to upload the proof in the student’s Documents. Then you can add the concession.
+            </Alert>
+          ))}
+        <TextareaField label="Why?" value={reason} onChange={(e) => setReason(e.target.value)} hint="Optional. Example: Second child in the school." maxLength={300} />
+        <ErrorBanner error={error} />
+      </div>
     </Modal>
   );
 }
 
-function AwardForm({ onClose }: { onClose: () => void }) {
-  const { can } = useAuth();
-  const policies = useConcessionPolicies();
-  const [student, setStudent] = useState<PickedStudent | null>(null);
-  const [policyId, setPolicyId] = useState('');
-  const [reason, setReason] = useState('');
-  const [evidenceId, setEvidenceId] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const policy = policies.data?.find((p) => p.policyId === policyId);
-  const docs = useStudentDocuments(student?.studentId, !!student && !!policy?.needsEvidence && can('student:view'));
-  const save = useFinanceMutation((body: Record<string, unknown>) => financeApi.awardConcession(body), { success: 'Concession added.', quiet: true });
-  const ready = !!student && !!policy && (!policy.needsEvidence || evidenceId !== '');
+function ReviewModal({ suggestion, needsEvidence, onEvidence, onClose }: { suggestion: ConcessionSuggestionDTO; needsEvidence: boolean; onEvidence: () => void; onClose: () => void }) {
+  const [error, setError] = useState<unknown>(null);
+  const award = useFinanceMutation((s: ConcessionSuggestionDTO) => financeApi.awardConcession({ studentId: s.studentId, policyId: s.policyId, reason: s.reason }), { success: 'Concession awarded.', quiet: true });
   return (
-    <div className="space-y-4">
-      <StudentPicker value={student} onChange={setStudent} />
-      <ComboboxField
-        label="Rule"
-        required
-        value={policyId}
-        onChange={setPolicyId}
-        placeholder="Choose…"
-        searchPlaceholder="Search rules…"
-        options={(policies.data ?? []).filter((p) => p.status === 'ACTIVE').map((p) => ({ value: p.policyId, label: p.name, hint: valueText(p.valueType, p.value) }))}
-      />
-      {policy?.needsEvidence &&
-        (can('student:view') ? (
-          <ComboboxField
-            label="Proof document"
-            required
-            value={evidenceId}
-            onChange={setEvidenceId}
-            placeholder={student ? 'Choose a document…' : 'Choose a student first'}
-            searchPlaceholder="Search documents…"
-            options={(docs.data?.items ?? []).map((d) => ({ value: d.documentId, label: d.displayName }))}
-            hint="Upload the proof in the student’s Documents first. Then pick it here."
-          />
-        ) : (
-          <Alert tone="warning" title="This rule needs a proof document">
-            Ask the school office to upload the proof in the student’s Documents. Then you can add the concession.
-          </Alert>
-        ))}
-      <TextareaField label="Why?" value={reason} onChange={(e) => setReason(e.target.value)} hint="Optional. Example: Second child in the school." maxLength={300} />
-      {error && <Alert tone="danger">{error}</Alert>}
-      <div className="flex justify-end gap-2">
-        <Button variant="outline" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button
-          disabled={!ready}
-          loading={save.isPending}
-          loadingText="Saving…"
-          onClick={async () => {
-            setError(null);
-            try {
-              await save.mutateAsync({ studentId: student!.studentId, policyId, ...(reason.trim() ? { reason: reason.trim() } : {}), ...(evidenceId ? { evidenceFileId: evidenceId } : {}) });
-              onClose();
-            } catch (e) {
-              setError(messageFor(e));
-            }
-          }}
-        >
-          Add Concession
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function ReviewModal({ suggestion, onClose }: { suggestion: ConcessionSuggestionDTO | null; onClose: () => void }) {
-  const award = useFinanceMutation((s: ConcessionSuggestionDTO) => financeApi.awardConcession({ studentId: s.studentId, policyId: s.policyId, reason: s.reason }), { success: 'Concession awarded.' });
-  return (
-    <Modal open={suggestion !== null} onOpenChange={(o) => !o && onClose()} title="Review this concession" description={suggestion ? `${suggestion.studentName} · ${suggestion.policyName}` : undefined}>
-      {suggestion && (
-        <div className="space-y-4">
-          <p className="text-sm">{suggestion.reason}</p>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={onClose}>
-              Not Now
-            </Button>
-            <Button loading={award.isPending} loadingText="Awarding…" onClick={() => award.mutate(suggestion, { onSuccess: onClose })}>
+    <Modal
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title="Review this concession"
+      description={`${suggestion.studentName} · ${suggestion.policyName}`}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            Not Now
+          </Button>
+          {needsEvidence ? (
+            <Button onClick={onEvidence}>Choose The Document</Button>
+          ) : (
+            <Button loading={award.isPending} loadingText="Awarding…" onClick={() => award.mutate(suggestion, { onSuccess: onClose, onError: setError })}>
               Award Concession
             </Button>
-          </div>
-        </div>
-      )}
+          )}
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <p className="text-sm">{suggestion.reason}</p>
+        {needsEvidence && <Alert tone="info">This rule needs a proof document. Choose it in the next step.</Alert>}
+        <ErrorBanner error={error} />
+      </div>
     </Modal>
   );
 }

@@ -14,11 +14,12 @@ import { HelpHeading, TabIntro } from '@/components/sv/help';
 import { Modal } from '@/components/sv/modal';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
 import { useAuth } from '@/lib/auth';
-import { messageFor } from '@/lib/errors';
 import { bpsToPercentText, percentTextToBps } from '@/lib/money';
+import { SaveButton } from '@/components/sv/save-button';
 import { financeApi, useFinanceMutation, useLegalEntity, useTaxCodes, useTaxProfile } from '../api';
 import { SCHOOL_TAX_INTRO, TAX_CATEGORY_LABELS, TIP_TAX_CODE } from '../help-copy';
 import { GST_STATE_OPTIONS } from '../states';
+import { ErrorBanner } from '../error-banner';
 
 const FORM_LABELS: Record<LegalForm, string> = { TRUST: 'Trust', SOCIETY: 'Society', COMPANY: 'Company', PROPRIETORSHIP: 'Proprietorship', OTHER: 'Other' };
 
@@ -28,10 +29,11 @@ export function SchoolTaxTab() {
   const profile = useTaxProfile();
   return (
     <div className="space-y-4">
-      <TabIntro title="School & Tax" need="required">
+      <TabIntro title="How this works" need="required">
         {SCHOOL_TAX_INTRO}
       </TabIntro>
       {(entity.isLoading || profile.isLoading) && <Skeleton className="h-48" role="status" aria-label="Loading" />}
+      {profile.isError && <ErrorState error={profile.error} onRetry={() => void profile.refetch()} retrying={profile.isFetching} />}
       {entity.isError && <ErrorState error={entity.error} onRetry={() => void entity.refetch()} retrying={entity.isFetching} />}
       {entity.data && profile.data && <SchoolForm key={`${entity.data.name}-${profile.data.gstin ?? ''}-${profile.data.stateCode ?? ''}`} entity={entity.data} profile={profile.data} />}
       <TaxCodes />
@@ -48,7 +50,7 @@ function SchoolForm({ entity, profile }: { entity: LegalEntityDTO; profile: TaxP
   const [stateCode, setStateCode] = useState(profile.stateCode ?? entity.stateCode ?? '');
   const [gst, setGst] = useState(profile.gstRegistered);
   const [gstin, setGstin] = useState(profile.gstin ?? '');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
   const save = useFinanceMutation(
     async () => {
@@ -80,15 +82,11 @@ function SchoolForm({ entity, profile }: { entity: LegalEntityDTO; profile: TaxP
         </label>
         {gst && <TextField containerClassName="mt-3 max-w-sm" label="GSTIN" required value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} disabled={!canEdit} hint="15 letters and numbers, like 03AAAAA0000A1Z5." maxLength={15} error={fields.gstin} />}
       </div>
-      {error && (
-        <Alert tone="danger" className="mt-3">
-          {error}
-        </Alert>
-      )}
+      {error !== null && <ErrorBanner error={error} className="mt-3" />}
       <Can permission={['finance:setup:manage', 'finance:tax:manage']}>
         <div className="mt-4 flex justify-end">
-          <Button
-            disabled={name.trim() === '' || !stateCode || (gst && gstin.trim() === '')}
+          <SaveButton
+            needs={[!name.trim() && 'Legal name', !stateCode && 'State', gst && !gstin.trim() && 'GSTIN']}
             loading={save.isPending}
             loadingText="Saving…"
             onClick={async () => {
@@ -99,12 +97,12 @@ function SchoolForm({ entity, profile }: { entity: LegalEntityDTO; profile: TaxP
               } catch (e) {
                 const f = (e as { fieldErrors?: Record<string, string> }).fieldErrors ?? {};
                 setFields(f);
-                setError(Object.keys(f).length ? null : messageFor(e));
+                setError(Object.keys(f).some((k) => k !== 'pan' && k !== 'gstin') || Object.keys(f).length === 0 ? e : null);
               }
             }}
           >
             Save Changes
-          </Button>
+          </SaveButton>
         </div>
       </Can>
     </Card>
@@ -156,7 +154,7 @@ function TaxCodes() {
           </li>
         ))}
       </ul>
-      <AddTaxCode open={adding} onClose={() => setAdding(false)} />
+      {adding && <AddTaxCode onClose={() => setAdding(false)} />}
       <ConfirmDialog
         open={ending !== null}
         onOpenChange={(o) => !o && setEnding(null)}
@@ -173,50 +171,49 @@ function TaxCodes() {
   );
 }
 
-function AddTaxCode({ open, onClose }: { open: boolean; onClose: () => void }) {
+function AddTaxCode({ onClose }: { onClose: () => void }) {
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [category, setCategory] = useState<TaxCategory>('TAXABLE');
   const [rate, setRate] = useState('');
   const [hsn, setHsn] = useState('');
   const [note, setNote] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const add = useFinanceMutation((body: Record<string, unknown>) => financeApi.createTaxCode(body), { success: 'Tax code added.', quiet: true });
   const bps = category === 'TAXABLE' ? percentTextToBps(rate) : 0;
-  const ready = /^[A-Za-z0-9_]{2,24}$/.test(code.trim()) && name.trim() !== '' && bps !== null && (category !== 'TAXABLE' || bps > 0);
+  const codeError = code.trim() !== '' && !/^[A-Za-z0-9_]{2,24}$/.test(code.trim()) ? 'Use 2 to 24 letters, numbers or underscores, with no spaces.' : undefined;
+  const rateError = category === 'TAXABLE' && rate.trim() !== '' && !(bps && bps > 0 && bps <= 10_000) ? 'Enter a number above 0, such as 18.' : undefined;
   return (
-    <Modal open={open} onOpenChange={(o) => !o && onClose()} title="Add a tax code" description="Confirm the right code with your accountant.">
+    <Modal open onOpenChange={(o) => !o && onClose()} title="Add a tax code" description="Confirm the right code with your accountant.">
       <div className="space-y-3">
         <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} hint="Example: GST 12%." maxLength={100} />
-        <TextField label="Short code" required value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} hint="Capital letters, numbers or underscores. Example: GST_12." maxLength={24} />
+        <TextField label="Short code" required value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} hint="Capital letters, numbers or underscores. Example: GST_12." maxLength={24} error={codeError} />
         <ComboboxField label="Kind" required value={category} onChange={(v) => setCategory(v as TaxCategory)} options={TAX_CATEGORIES.map((c) => ({ value: c, label: TAX_CATEGORY_LABELS[c] ?? c }))} searchPlaceholder="Search…" />
-        {category === 'TAXABLE' && <TextField label="Tax rate (%)" required value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" hint="Example: 18 for 18%." />}
+        {category === 'TAXABLE' && <TextField label="Tax rate (%)" required value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" hint="Example: 18 for 18%." error={rateError} />}
         <TextField label="HSN / SAC code" value={hsn} onChange={(e) => setHsn(e.target.value)} hint="Optional." maxLength={12} />
         <TextField label="Note" value={note} onChange={(e) => setNote(e.target.value)} hint="Optional." maxLength={200} />
-        {error && <Alert tone="danger">{error}</Alert>}
+        {error !== null && <ErrorBanner error={error} />}
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button
-            disabled={!ready}
+          <SaveButton
+            needs={[!name.trim() && 'Name', !code.trim() && 'Short code', category === 'TAXABLE' && !rate.trim() && 'Tax rate (%)']}
+            problem={codeError ? `Short code: ${codeError}` : rateError ? `Tax rate: ${rateError}` : null}
             loading={add.isPending}
             loadingText="Adding…"
             onClick={async () => {
               setError(null);
               try {
                 await add.mutateAsync({ code: code.trim().toUpperCase(), name: name.trim(), category, rateBps: bps ?? 0, ...(hsn.trim() ? { hsnSac: hsn.trim() } : {}), ...(note.trim() ? { note: note.trim() } : {}) });
-                setCode('');
-                setName('');
-                setRate('');
                 onClose();
               } catch (e) {
-                setError(messageFor(e));
+                setError(e);
               }
             }}
           >
             Add Tax Code
-          </Button>
+          </SaveButton>
         </div>
       </div>
     </Modal>

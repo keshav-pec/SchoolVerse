@@ -9,10 +9,9 @@ import { ComboboxField, TextField } from '@/components/ui/field';
 import { Skeleton } from '@/components/ui/skeleton';
 import { MoneyField } from '@/components/finance/money';
 import { openPdf } from '@/features/finance/api';
-import { todayLocal } from '@/features/finance/collect/shared';
 import { api } from '@/lib/api';
 import { messageFor } from '@/lib/errors';
-import { formatDateOnly } from '@/lib/format';
+import { formatDateOnly, todayLocal } from '@/lib/format';
 import { formatMoney } from '@/lib/money';
 
 const KEY = ['parent', 'fees'] as const;

@@ -269,7 +269,15 @@ export const createFeePlanSchema = z
   .strict();
 export type CreateFeePlanData = z.output<typeof createFeePlanSchema>;
 
-export const updateFeePlanSchema = z.object({ name: requiredText('Name', 120).optional(), autoAssign: z.boolean().optional(), status: z.enum(['ACTIVE', 'ARCHIVED']).optional() }).strict();
+/** `appliesTo` can only change while no version was ever published. */
+export const updateFeePlanSchema = z.object({ name: requiredText('Name', 120).optional(), appliesTo: appliesToSchema.optional(), autoAssign: z.boolean().optional(), status: z.enum(['ACTIVE', 'ARCHIVED']).optional() }).strict();
+export type UpdateFeePlanData = z.output<typeof updateFeePlanSchema>;
+
+/** Checks a plan as it stands on the screen, without saving it. `planId` is sent for a plan that is already saved. */
+export const checkFeePlanSchema = z
+  .object({ planId: uuidSchema.optional(), sessionId: uuidSchema, appliesTo: appliesToSchema, effectiveFrom: optionalDateSchema, items: z.array(feePlanItemSchema).max(30) })
+  .strict();
+export type CheckFeePlanData = z.output<typeof checkFeePlanSchema>;
 
 export const createPlanVersionSchema = z.object({ effectiveFrom: requiredDateSchema.optional() }).strict();
 export const updatePlanVersionSchema = z.object({ effectiveFrom: requiredDateSchema.optional(), items: z.array(feePlanItemSchema).max(30).optional() }).strict();

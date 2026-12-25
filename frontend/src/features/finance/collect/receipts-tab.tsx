@@ -18,6 +18,7 @@ import { useDebouncedValue } from '@/hooks/use-debounce';
 import { messageFor } from '@/lib/errors';
 import { formatDateOnly } from '@/lib/format';
 import { formatMoney } from '@/lib/money';
+import { SaveButton } from '@/components/sv/save-button';
 import { openPdf, useFinanceMutation } from '../api';
 import { useApprovalFlow } from '../approval-flow';
 import { METHOD_LABELS, RECEIPTS_INTRO } from '../help-copy';
@@ -41,9 +42,9 @@ function CancelDialog({ receipt, onClose }: { receipt: ReceiptDTO; onClose: () =
           <Button variant="outline" onClick={onClose}>
             Keep Receipt
           </Button>
-          <Button variant="destructive" disabled={!reason.trim()} loading={run.isPending} loadingText="Cancelling…" onClick={() => void submit()}>
+          <SaveButton variant="destructive" needs={[!reason.trim() && 'Why?']} loading={run.isPending} loadingText="Cancelling…" onClick={() => void submit()}>
             {flow.label('Cancel Receipt')}
-          </Button>
+          </SaveButton>
         </>
       }
     >
@@ -78,7 +79,7 @@ export function ReceiptsTab() {
   };
   return (
     <div className="space-y-4">
-      <TabIntro title="Receipts">{RECEIPTS_INTRO}</TabIntro>
+      <TabIntro title="How this works">{RECEIPTS_INTRO}</TabIntro>
       <div className="relative max-w-md">
         <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted" aria-hidden="true" />
         <Input
@@ -96,7 +97,7 @@ export function ReceiptsTab() {
       {list.isError && <ErrorState error={list.error} onRetry={() => void list.refetch()} retrying={list.isFetching} />}
       {list.data && list.data.items.length === 0 && <EmptyState title={q ? 'No receipt matches' : 'No receipts yet'} description="A receipt is made when cash is taken, a transfer is verified or a cheque clears." />}
       {list.data && list.data.items.length > 0 && (
-        <ul className="divide-y divide-line rounded-xl border border-line bg-white" aria-label="Receipts">
+        <ul className="divide-y divide-line rounded-card border border-line bg-white shadow-card" aria-label="Receipts">
           {list.data.items.map((r) => (
             <li key={r.receiptId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm">
               <b>{r.number}</b>

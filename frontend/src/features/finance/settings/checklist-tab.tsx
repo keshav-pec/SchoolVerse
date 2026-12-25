@@ -112,7 +112,7 @@ export function ChecklistTab() {
   const rest = d?.items.filter((i) => i.status !== 'NEEDS_ATTENTION') ?? [];
   return (
     <div className="space-y-4">
-      <TabIntro title="Setup Checklist" need="required">
+      <TabIntro title="How this works" need="required">
         {CHECKLIST_INTRO}
       </TabIntro>
       {q.isLoading && <Skeleton className="h-48" role="status" aria-label="Loading" />}

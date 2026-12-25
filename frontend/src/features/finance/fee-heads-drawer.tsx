@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Pencil, Plus } from 'lucide-react';
 import { FEE_CATEGORIES, PRICE_MODES, type FeeCategory, type FeeHeadDTO, type PriceMode } from '@shared';
-import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Drawer, DrawerBody, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
@@ -11,9 +10,10 @@ import { InfoTip } from '@/components/ui/tooltip';
 import { Can } from '@/components/sv/can';
 import { ErrorState } from '@/components/sv/error-state';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
-import { messageFor } from '@/lib/errors';
+import { SaveButton } from '@/components/sv/save-button';
 import { financeApi, useChart, useFeeHeads, useFinanceMutation, useTaxCodes } from './api';
 import { FEE_CATEGORY_LABELS, TIP_FEE_HEAD, TIP_PRICE_INCLUDES_TAX, TIP_TAX_CODE } from './help-copy';
+import { ErrorBanner } from './error-banner';
 
 /** The fee types (heads) of the school, in a side drawer inside Fee Plans. Used fee types can be switched off, never deleted. */
 export function FeeHeadsDrawer({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -83,12 +83,12 @@ function HeadForm({ head, onDone }: { head: FeeHeadDTO | null; onDone: () => voi
   const [recurring, setRecurring] = useState(head?.isRecurring ?? false);
   const [optional, setOptional] = useState(head?.isOptional ?? false);
   const [active, setActive] = useState(head ? head.status === 'ACTIVE' : true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const save = useFinanceMutation((body: Record<string, unknown>) => (head ? financeApi.updateFeeHead(head.feeHeadId, body) : financeApi.createFeeHead(body)), { success: head ? 'Fee type saved.' : 'Fee type added.', quiet: true });
 
   const wanted = deposit ? 'LIABILITY' : 'INCOME';
   const accounts = (chart.data ?? []).filter((a) => a.type === wanted && a.isPostable && a.status === 'ACTIVE');
-  const ready = name.trim() !== '' && (head ? true : /^[A-Za-z0-9_]{2,20}$/.test(code.trim())) && accountId !== '' && (deposit || taxCodeId !== '');
+  const codeError = !head && code.trim() !== '' && !/^[A-Za-z0-9_]{2,20}$/.test(code.trim()) ? 'Use 2 to 20 letters or numbers, with no spaces.' : undefined;
 
   const submit = async () => {
     setError(null);
@@ -100,7 +100,7 @@ function HeadForm({ head, onDone }: { head: FeeHeadDTO | null; onDone: () => voi
       );
       onDone();
     } catch (e) {
-      setError(messageFor(e));
+      setError(e);
     }
   };
 
@@ -108,7 +108,7 @@ function HeadForm({ head, onDone }: { head: FeeHeadDTO | null; onDone: () => voi
     <>
       <DrawerBody className="space-y-4">
         <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} hint="Example: Tuition Fee." maxLength={80} />
-        {!head && <TextField label="Short code" required value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} hint="Capital letters or numbers. Example: TUITION." maxLength={20} />}
+        {!head && <TextField label="Short code" required value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} hint="Capital letters or numbers. Example: TUITION." maxLength={20} error={codeError} />}
         <ComboboxField label="Kind of fee" required value={category} onChange={(v) => setCategory(v as FeeCategory)} options={FEE_CATEGORIES.map((c) => ({ value: c, label: FEE_CATEGORY_LABELS[c] ?? c }))} searchPlaceholder="Search…" />
         {!head && (
           <label className="flex items-start gap-3 text-sm">
@@ -164,15 +164,15 @@ function HeadForm({ head, onDone }: { head: FeeHeadDTO | null; onDone: () => voi
             <input type="checkbox" className="size-5 accent-[var(--color-brand)]" checked={active} onChange={(e) => setActive(e.target.checked)} /> Switched on
           </label>
         )}
-        {error && <Alert tone="danger">{error}</Alert>}
+        <ErrorBanner error={error} />
       </DrawerBody>
       <DrawerFooter>
         <Button variant="outline" onClick={onDone}>
           Back
         </Button>
-        <Button disabled={!ready} loading={save.isPending} loadingText="Saving…" onClick={() => void submit()}>
+        <SaveButton needs={[!name.trim() && 'Name', !head && !code.trim() && 'Short code', !accountId && (deposit ? 'Where the deposit is held' : 'Income account'), !deposit && !taxCodeId && 'Tax code']} problem={codeError} loading={save.isPending} loadingText="Saving…" onClick={() => void submit()}>
           {head ? 'Save Changes' : 'Add Fee Type'}
-        </Button>
+        </SaveButton>
       </DrawerFooter>
     </>
   );

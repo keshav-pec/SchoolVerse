@@ -18,10 +18,13 @@ import { HelpHeading, TabIntro } from '@/components/sv/help';
 import { ImpactPreview } from '@/components/finance/impact-preview';
 import { Money, MoneyField } from '@/components/finance/money';
 import { formatMoney } from '@/lib/money';
+import { todayLocal } from '@/lib/format';
+import { SaveButton } from '@/components/sv/save-button';
+import { ChipPicker } from '@/components/sv/chips';
 import { useClassMaster, useClassOfferings } from '../../academic/api';
 import { useStudentContext } from '../../students/context';
 import { financeApi, useFeeHeads, useFinanceMutation, useLateFeePolicies } from '../api';
-import { ChoiceCards, todayLocal } from '../collect/shared';
+import { ChoiceCards } from '../collect/shared';
 import { ErrorBanner } from '../error-banner';
 import { LATE_FEES_INTRO, LATE_FEE_PERIOD_LABELS } from '../help-copy';
 
@@ -75,7 +78,7 @@ export function LateFeesTab() {
 
   return (
     <div className="space-y-4">
-      <TabIntro title="Late fees" need="optional">
+      <TabIntro title="How this works" need="optional">
         {LATE_FEES_INTRO}
       </TabIntro>
 
@@ -179,7 +182,8 @@ function ChargeCard({ anyOn, hasRules }: { anyOn: boolean; hasRules: boolean }) 
           <div className="flex flex-wrap items-end gap-3">
             <TextField label="Count up to" required type="date" containerClassName="w-48" value={asOf} onChange={(e) => { setAsOf(e.target.value); setPreview(null); setDone(null); }} />
             <Can permission="finance:billing:create">
-              <Button
+              <SaveButton
+                needs={[!asOf && 'Count up to']}
                 variant="secondary"
                 loading={look.isPending}
                 loadingText="Checking…"
@@ -194,7 +198,7 @@ function ChargeCard({ anyOn, hasRules }: { anyOn: boolean; hasRules: boolean }) 
                 }}
               >
                 <SearchCheck /> Check Who Gets One
-              </Button>
+              </SaveButton>
             </Can>
           </div>
           <p className="mt-1 text-[13px] text-muted">{ctx.location?.displayName ?? 'This campus'}. Only bills that are still unpaid after their due date.</p>
@@ -213,9 +217,7 @@ function ChargeCard({ anyOn, hasRules }: { anyOn: boolean; hasRules: boolean }) 
                   {preview.items.length > fresh.length && <span className="text-muted"> {preview.items.length - fresh.length} already have one.</span>}
                 </p>
                 <Can permission="finance:billing:approve" fallback={<p className="text-[13px] text-muted">Only an approver can charge late fees.</p>}>
-                  <Button disabled={fresh.length === 0} onClick={() => setConfirming(true)}>
-                    {`Charge ${fresh.length} Late Fee${fresh.length === 1 ? '' : 's'}`}
-                  </Button>
+                  {fresh.length > 0 && <Button onClick={() => setConfirming(true)}>{`Charge ${fresh.length} Late Fee${fresh.length === 1 ? '' : 's'}`}</Button>}
                 </Can>
               </div>
               {preview.items.length > 0 && (
@@ -294,12 +296,16 @@ function RuleForm({ target, onClose }: { target: LateFeePolicyDTO | 'new' | 'com
   const [period, setPeriod] = useState<LateFeePeriod>(start.period);
   const [grace, setGrace] = useState(String(start.graceDays));
   const [cap, setCap] = useState<number | null>(start.capPaise);
-  const [campus, setCampus] = useState(start.locationIds[0] ?? '');
+  const [campusIds, setCampusIds] = useState<string[]>(start.locationIds);
   const [classIds, setClassIds] = useState<string[]>(start.classIds);
   const [headId, setHeadId] = useState(start.feeHeadId);
   const [more, setMore] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const offerings = useClassOfferings(ctx.sessionId, campus || ctx.locationId);
+  const offerings = useClassOfferings(ctx.sessionId, campusIds[0] ?? ctx.locationId);
+  const master = useClassMaster();
+  const offered = (offerings.data ?? []).map((o) => ({ value: o.classId, label: o.displayName }));
+  // A class the rule already covers stays visible even when this campus does not offer it, so nothing is ticked out of sight.
+  const classOptions = [...offered, ...start.classIds.filter((id) => !offered.some((o) => o.value === id)).map((id) => ({ value: id, label: master.data?.find((c) => c.classId === id)?.canonicalName ?? 'A class' }))];
 
   const choices = useMemo(() => (heads.data ?? []).filter((h) => h.status === 'ACTIVE' && !h.isRefundableDeposit), [heads.data]);
   const fallbackHead = choices.find((h) => h.category === 'LATE_FEE')?.feeHeadId ?? '';
@@ -307,13 +313,14 @@ function RuleForm({ target, onClose }: { target: LateFeePolicyDTO | 'new' | 'com
   const showHead = more || !fallbackHead;
 
   const value = kind === 'FIXED' ? (fixed ?? 0) : Math.round(Number(percent || 0) * 100);
-  const graceDays = Math.max(0, Math.min(90, Math.floor(Number(grace || 0))));
+  const graceError = /^\d+$/.test(grace.trim()) && Number(grace) <= 90 ? undefined : 'Enter a whole number from 0 to 90.';
+  const graceDays = graceError ? 0 : Number(grace);
+  const percentError = kind === 'PERCENT' && percent !== '' && (value <= 0 || value > 10_000) ? 'Enter a number from 0.01 to 100.' : undefined;
   const rule: Rule = { kind, period, value, graceDays, capPaise: period === 'ONCE' ? null : cap };
-  const valid = name.trim() !== '' && value > 0 && (kind === 'FIXED' || value <= 10_000) && feeHeadId !== '';
 
   const save = useFinanceMutation(
     () => {
-      const body = { name: name.trim(), feeHeadId, kind, period, value, graceDays, capPaise: rule.capPaise, locationIds: campus ? [campus] : [], classIds };
+      const body = { name: name.trim(), feeHeadId, kind, period, value, graceDays, capPaise: rule.capPaise, locationIds: campusIds, classIds };
       return typeof target === 'string' ? financeApi.createLateFeePolicy(body) : financeApi.updateLateFeePolicy(target.policyId, body);
     },
     { quiet: true, success: (r) => `“${r.name}” is saved.` },
@@ -340,7 +347,7 @@ function RuleForm({ target, onClose }: { target: LateFeePolicyDTO | 'new' | 'com
           {kind === 'FIXED' ? (
             <MoneyField label="Amount" required value={fixed} onChange={setFixed} />
           ) : (
-            <TextField label="Percent" required type="number" min={0.01} max={100} step={0.01} value={percent} onChange={(e) => setPercent(e.target.value)} hint="Example: 2 means 2% of what is unpaid." />
+            <TextField label="Percent" required type="number" min={0.01} max={100} step={0.01} value={percent} onChange={(e) => setPercent(e.target.value)} hint="Example: 2 means 2% of what is unpaid." error={percentError} />
           )}
         </div>
         <ComboboxField
@@ -351,34 +358,11 @@ function RuleForm({ target, onClose }: { target: LateFeePolicyDTO | 'new' | 'com
           options={(['ONCE', 'PER_DAY', 'PER_MONTH'] as const).map((p) => ({ value: p, label: LATE_FEE_PERIOD_LABELS[p] }))}
           searchPlaceholder="Search…"
         />
-        <TextField label="Days of grace" required type="number" min={0} max={90} value={grace} onChange={(e) => setGrace(e.target.value)} hint="Days after the due date before the late fee starts. 0 means the very next day." />
+        <TextField label="Days of grace" required type="number" min={0} max={90} value={grace} onChange={(e) => setGrace(e.target.value)} hint="Days after the due date before the late fee starts. 0 means the very next day." error={graceError} />
         {period !== 'ONCE' && <MoneyField label="Most it can reach" value={cap} onChange={setCap} hint="Optional. The late fee on one bill never goes above this." />}
 
-        <ComboboxField
-          label="Campus"
-          value={campus}
-          onChange={(v) => {
-            setCampus(v);
-            setClassIds([]);
-          }}
-          options={[{ value: '', label: 'All campuses' }, ...ctx.locations.map((l) => ({ value: l.locationId, label: l.displayName }))]}
-          searchPlaceholder="Search campuses…"
-        />
-        <fieldset className="space-y-2">
-          <legend className="text-sm font-semibold">Which classes?</legend>
-          <p className="text-[13px] text-muted">Leave all unticked for every class.</p>
-          <div className="flex flex-wrap gap-2">
-            {(offerings.data ?? []).map((o) => {
-              const on = classIds.includes(o.classId);
-              return (
-                <label key={o.classOfferingId} className={`flex min-h-10 cursor-pointer items-center gap-2 rounded-pill border px-3 text-sm ${on ? 'border-brand bg-brand-soft font-semibold text-brand' : 'border-line bg-white'}`}>
-                  <input type="checkbox" className="sr-only" checked={on} onChange={(e) => setClassIds(e.target.checked ? [...classIds, o.classId] : classIds.filter((c) => c !== o.classId))} />
-                  {o.displayName}
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
+        <ChipPicker legend="Which campuses?" hint="Leave all unticked for every campus." options={ctx.locations.map((l) => ({ value: l.locationId, label: l.displayName }))} value={campusIds} onChange={setCampusIds} />
+        <ChipPicker legend="Which classes?" hint="Leave all unticked for every class." options={classOptions} value={classIds} onChange={setClassIds} emptyText="No classes this year yet. Add them in Academic Setup." />
 
         {fallbackHead && (
           <Button size="sm" variant="ghost" className="-ml-2" aria-expanded={more} onClick={() => setMore((v) => !v)}>
@@ -410,8 +394,9 @@ function RuleForm({ target, onClose }: { target: LateFeePolicyDTO | 'new' | 'com
         <Button variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button
-          disabled={!valid}
+        <SaveButton
+          needs={[!name.trim() && 'Rule name', value <= 0 && !percentError && (kind === 'FIXED' ? 'Amount' : 'Percent'), !feeHeadId && 'Counted as']}
+          problem={percentError ?? graceError}
           loading={save.isPending}
           loadingText="Saving…"
           onClick={async () => {
@@ -425,7 +410,7 @@ function RuleForm({ target, onClose }: { target: LateFeePolicyDTO | 'new' | 'com
           }}
         >
           Save Rule
-        </Button>
+        </SaveButton>
       </DrawerFooter>
     </>
   );

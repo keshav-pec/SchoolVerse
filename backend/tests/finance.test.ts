@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import mongoose from 'mongoose';
-import { FINANCE_BUNDLE_PERMISSIONS, FINANCE_DATA_CLASSIFICATION, FINANCE_DTO_ALLOWED_CLASSES, type AccountDTO, type AdjustmentResultDTO, type ApprovalRequestDTO, type AssignmentRecommendationDTO, type BalanceExplanationDTO, type ConcessionAwardDTO, type ConcessionPolicyDTO, type ConcessionSuggestionDTO, type FamilyDTO, type FinanceReadinessDTO, type LateFeePolicyDTO, type LateFeePreviewDTO, type OutstandingDTO, type ParentFeeSummaryDTO, type ParentStudentFeesDTO, type UpcomingDTO, type BankAccountDTO, type BillingCommitDTO, type BillingRowDTO, type BillingRunDTO, type BillingValidationDTO, type BulkAssignResultDTO, type FeeDocumentDTO, type FeeDocumentListDTO, type FeeHeadDTO, type FeePlanDTO, type FinancialYearDTO, type JournalDetailDTO, type PlanValidationDTO, type StudentAccountDTO, type StudentAccountListDTO, type FinancePulseDTO, type TrialBalanceDTO } from '@shared';
+import { FINANCE_BUNDLE_PERMISSIONS, FINANCE_DATA_CLASSIFICATION, FINANCE_DTO_ALLOWED_CLASSES, type AccountDTO, type AdjustmentResultDTO, type ApprovalRequestDTO, type AssignmentRecommendationDTO, type BalanceExplanationDTO, type ConcessionAwardDTO, type ConcessionPolicyDTO, type ConcessionSuggestionDTO, type FamilyDTO, type FinanceReadinessDTO, type LateFeePolicyDTO, type LateFeePreviewDTO, type OutstandingDTO, type ParentFeeSummaryDTO, type ParentStudentFeesDTO, type UpcomingDTO, type BankAccountDTO, type BillingCommitDTO, type BillingRowDTO, type BillingRunDTO, type BillingValidationDTO, type BulkAssignResultDTO, type FeeDocumentDTO, type FeeDocumentListDTO, type FeeHeadDTO, type FeePlanDTO, type FinancialYearDTO, type JournalDetailDTO, type PlanCheckDTO, type PlanValidationDTO, type StudentAccountDTO, type StudentAccountListDTO, type FinancePulseDTO, type TrialBalanceDTO } from '@shared';
 import { AuditEvent } from '../src/modules/audit/audit.model';
 import { AccessGrant, AccountingPeriod, ApprovalPolicy, ApprovalRequest, BankAccount, CashAccount, ChartAccount, FinanceAudit, FinanceCounter, FinancialYear, JournalEntry, JournalLine, LegalEntity, TaxCode } from '../src/modules/finance/core/models';
 import { calculateTax } from '../src/modules/finance/tax/tax';
@@ -414,7 +414,7 @@ describe('fee heads and plans (FEE-01 to 03)', () => {
     expect(check.problems.map((p) => p.code)).toEqual(['NO_ITEMS']);
     await patch(t, `/fee-plan-versions/${v1.versionId}`, { items: [t.item(noTax, 500, 'MONTHLY')] }).expect(200);
     check = data(await post(t, `/fee-plan-versions/${v1.versionId}/validate`).expect(200)) as PlanValidationDTO;
-    expect(check.problems[0]).toMatchObject({ code: 'TAX_CODE_MISSING', message: 'Library Fee has no tax setting. Add a tax code to this fee head.' });
+    expect(check.problems[0]).toMatchObject({ code: 'TAX_CODE_MISSING', message: 'Library Fee has no tax setting. Add a tax code to this fee type.' });
     expectError(await post(t, `/fee-plan-versions/${v1.versionId}/publish`), 400, 'VALIDATION_FAILED');
     await patch(t, `/fee-plan-versions/${v1.versionId}`, { effectiveFrom: '2030-01-01', items: [t.item(t.heads.tuition, 100, 'MONTHLY')] }).expect(200);
     check = data(await post(t, `/fee-plan-versions/${v1.versionId}/validate`).expect(200)) as PlanValidationDTO;
@@ -429,6 +429,57 @@ describe('fee heads and plans (FEE-01 to 03)', () => {
     expectError(await post(t, `/fee-plan-versions/${clash.latestVersion!.versionId}/publish`), 409, 'PLAN_CONFLICT');
     const other = await created<FeePlanDTO>(await post(t, '/fee-plans', t.planBody({ name: 'Chandigarh VIII', appliesTo: { locationIds: [t.chd.locationId], classIds: [t.classId] } })));
     expect(data(await post(t, `/fee-plan-versions/${other.latestVersion!.versionId}/publish`).expect(200)) as FeePlanDTO).toMatchObject({ publishedVersion: { state: 'PUBLISHED' } });
+  });
+
+  it('QA FEE-02: a plan can be checked before it is saved: every problem at once, the line it is on, and only the students it fits', async () => {
+    const t = await feeSchool();
+    const [newKid, oldKid] = [await enrolled(t), await enrolled(t)];
+    await StudentEnrollment.updateOne({ tenantId: t.tenantId, studentId: oldKid.studentId }, { $set: { enrollmentType: 'CONTINUING' } });
+    const noTax = await created<FeeHeadDTO>(await post(t, '/fee-heads', { code: 'LIB', name: 'Library Fee', incomeAccountId: t.accounts['4600']!.accountId }));
+    const before = await FeePlan.countDocuments({ tenantId: t.tenantId });
+    const check = async (over: Record<string, unknown> = {}) =>
+      data(await post(t, '/fee-plans/check', { sessionId: t.sessionId, appliesTo: { locationIds: [t.moh.locationId], classIds: [t.classId] }, items: [t.item(t.heads.tuition, 100, 'MONTHLY')], ...over }).expect(200)) as PlanCheckDTO;
+    const bad = await check({ effectiveFrom: '2030-01-01', items: [t.item(t.heads.tuition, 100, 'MONTHLY'), t.item(noTax, 500, 'MONTHLY'), t.item(noTax, 300, 'YEARLY')] });
+    expect(bad.ok).toBe(false);
+    expect(bad.problems.map((p) => [p.code, p.itemIndex])).toEqual([['TAX_CODE_MISSING', 1], ['DATES_OUTSIDE_SESSION', undefined], ['PLAN_CONFLICT', undefined]]);
+    await patch(t, `/fee-plans/${t.plan.planId}`, { status: 'ARCHIVED' }).expect(200);
+    expect(await check()).toMatchObject({ ok: true, problems: [], impact: { students: 2, expectedPaise: 2 * money(100) * 12 } });
+    expect((await check({ appliesTo: { locationIds: [t.moh.locationId], classIds: [t.classId], studentType: 'NEW' } })).impact.students).toBe(1);
+    expect(newKid.studentId).not.toBe(oldKid.studentId);
+    expect(await FeePlan.countDocuments({ tenantId: t.tenantId })).toBe(before); // a check saves nothing
+  });
+
+  it('QA FEE-02: a draft can move to other classes to settle a conflict; a published plan cannot, and an archived one comes back only when nothing clashes', async () => {
+    const t = await feeSchool();
+    const clash = await created<FeePlanDTO>(await post(t, '/fee-plans', t.planBody({ name: 'Copy of Class VIII' })));
+    const publishUrl = `/fee-plan-versions/${clash.latestVersion!.versionId}/publish`;
+    expectError(await post(t, publishUrl), 409, 'PLAN_CONFLICT');
+    const elsewhere = { locationIds: [t.chd.locationId], classIds: [t.classId], studentType: 'ALL' };
+    expect(data(await patch(t, `/fee-plans/${clash.planId}`, { appliesTo: elsewhere }).expect(200))).toMatchObject({ appliesTo: elsewhere });
+    await post(t, publishUrl).expect(200);
+    expectError(await patch(t, `/fee-plans/${clash.planId}`, { appliesTo: { ...elsewhere, classIds: [] } }), 400, 'VALIDATION_FAILED');
+
+    await patch(t, `/fee-plans/${t.plan.planId}`, { status: 'ARCHIVED' }).expect(200);
+    const instead = await created<FeePlanDTO>(await post(t, '/fee-plans', t.planBody({ name: 'New Class VIII' })));
+    await post(t, `/fee-plan-versions/${instead.latestVersion!.versionId}/publish`).expect(200);
+    expectError(await patch(t, `/fee-plans/${t.plan.planId}`, { status: 'ACTIVE' }), 409, 'PLAN_CONFLICT');
+    await patch(t, `/fee-plans/${instead.planId}`, { status: 'ARCHIVED' }).expect(200);
+    await patch(t, `/fee-plans/${t.plan.planId}`, { status: 'ACTIVE' }).expect(200);
+    const draft = await created<FeePlanDTO>(await post(t, '/fee-plans', t.planBody({ name: 'Put away' })));
+    await patch(t, `/fee-plans/${draft.planId}`, { status: 'ARCHIVED' }).expect(200);
+    expectError(await post(t, `/fee-plan-versions/${draft.latestVersion!.versionId}/publish`), 409, 'CONFLICT');
+  });
+
+  it('QA FEE-02: a new version always starts after the running one, even when the running one has not started yet', async () => {
+    const t = await feeSchool();
+    await FeePlanVersion.updateOne({ tenantId: t.tenantId, _id: t.planVersionId }, { $set: { effectiveFrom: '2027-03-01' } });
+    const next = data(await post(t, `/fee-plans/${t.plan.planId}/versions`).expect(201)) as FeePlanDTO;
+    expect(next.latestVersion).toMatchObject({ versionNo: 2, effectiveFrom: '2027-03-02' });
+    const url = `/fee-plan-versions/${next.latestVersion!.versionId}`;
+    await patch(t, url, { effectiveFrom: '2027-02-01' }).expect(200);
+    const check = data(await post(t, `${url}/validate`).expect(200)) as PlanValidationDTO;
+    expect(check.problems).toEqual([expect.objectContaining({ code: 'START_NOT_AFTER_CURRENT', message: expect.stringContaining('1 Mar 2027') })]);
+    expectError(await post(t, `${url}/publish`), 400, 'VALIDATION_FAILED');
   });
 
   it('QA FEE-02: a published version is frozen; a price change is a new version that supersedes it, and old bills keep their price', async () => {

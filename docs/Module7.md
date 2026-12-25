@@ -196,3 +196,34 @@ Fixes and tidy-ups before the product demo. No feature was removed; a few rarely
   - Empty supervisor cards are hidden, and the fee-plan cards are tighter.
 - **Clean seed** (`npm run seed`): see `DEMO_DATA.md`. The default (test and e2e) seed keeps its deliberate exceptions.
 
+### Publish-first and consistency pass (2026-12-25)
+
+**Fee plans: publish right away.** A plan no longer has to be saved as a draft before it can be published.
+
+- **Publish** checks the plan as it stands on the screen, shows how many students it covers and the money expected, and publishes after a confirm. Any later edit throws the old check away, so the prices published are always the prices on the screen.
+- When something is wrong, the pop-up "This plan cannot be published yet" lists it in words, with **Save As Draft**, **Fix It Now** and **Open Fee Types** (when a fee type needs a tax code). Nothing is saved until the person chooses.
+- Closing with unsaved changes asks first.
+- **Classes** can be changed until the first version is published.
+- **Archive Plan** and **Bring Back**: archived plans sit behind "Show Archived Plans (N)". Bringing one back is refused (`PLAN_CONFLICT`) when another plan now covers the same students, and an archived plan cannot be published.
+- A new version of a plan that starts today or later begins the day after it (it used to be refused every time).
+
+| Route | What it does |
+|---|---|
+| `POST /finance/fee-plans/check` (`finance:fee_plan:manage`) | Checks a plan that may not be saved yet. Saves nothing. Returns `{ ok, problems: [{ code, message, itemIndex? }], impact: { students, expectedPaise } }`. |
+| `PATCH /finance/fee-plans/:id` | Now also takes `appliesTo` (only before the first publish) and brings an archived plan back. |
+
+**The same behaviour on every finance screen:**
+
+- **`SaveButton`** (`components/sv/save-button.tsx`): the main button of a form is never grey. Pressing it says "Still needed: Amount, Category." (`needs`) or what is wrong (`problem`), and sends nothing.
+- **`ChipPicker`** (tick several) and **`FilterPills`** (pick one view), in `components/sv/chips.tsx`.
+- **`ReasonDialog`** (`components/finance/reason-dialog.tsx`): every "say why" pop-up.
+- `todayLocal()` and `formatMonth()` in `lib/format.ts` replace the copies in each screen.
+- Every list shows an error with a Retry, not an empty list. Errors shown in a form are not repeated in a toast.
+- Changing the campus or school year starts the screen fresh, so nothing typed for one campus is saved to another.
+
+**Edge cases now handled:**
+
+- **Expenses:** a receipt photo that fails to upload is said out loud and can be sent again. A GST % that is not a number is refused (it counted as 0).
+- **Vendors:** lines can be removed. A payment above what is left, or a due date before the bill date, is stopped on the screen.
+- **Payroll:** assigning many salaries carries on past one failure and lists who failed. Days that are not numbers are refused (they were saved as 0). Repayments cannot exceed what is left. Cancel Run asks first.
+- **Books and settings:** Lock For Good and switching an account off ask first. "To" before "From" is explained.

@@ -17,15 +17,16 @@ import { ImpactPreview } from '@/components/finance/impact-preview';
 import { Money, MoneyField } from '@/components/finance/money';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
 import { useAuth } from '@/lib/auth';
-import { formatDateOnly } from '@/lib/format';
+import { formatDateOnly, todayLocal } from '@/lib/format';
 import { formatMoney } from '@/lib/money';
-import { cn } from '@/lib/utils';
+import { SaveButton } from '@/components/sv/save-button';
+import { ReasonDialog } from '@/components/finance/reason-dialog';
+import { FilterPills } from '@/components/sv/chips';
 import { useBankAccounts, useCashAccounts, useFinanceMutation, useStudentAccount } from '../api';
 import { ErrorBanner } from '../error-banner';
 import { REFUNDS_INTRO } from '../help-copy';
 import { collectApi, useRefundable, useRefunds } from '../ops-api';
 import { StudentPicker, type PickedStudent } from '../student-picker';
-import { todayLocal } from './shared';
 
 const STATE_LABEL: Record<string, string> = { ELIGIBLE: 'Waiting for Approval', REQUESTED: 'Requested', APPROVED: 'Approved · Not Paid Yet', PAID: 'Paid', REJECTED: 'Rejected' };
 
@@ -68,7 +69,7 @@ function RefundForm({ onClose, studentId }: { onClose: () => void; studentId?: s
   return (
     <>
       <DrawerBody className="space-y-4">
-        {!studentId && <StudentPicker value={picked} onChange={setPicked} label="Which student?" />}
+        {!studentId && <StudentPicker value={picked} onChange={(s) => { setPicked(s); setAmount(null); }} label="Which student?" />}
         {studentId && student && (
           <p className="rounded-xl bg-canvas px-4 py-3 text-sm">
             <b>{student.studentName}</b> · {student.className ?? 'No class'}
@@ -95,20 +96,22 @@ function RefundForm({ onClose, studentId }: { onClose: () => void; studentId?: s
             )}
           </>
         )}
+        {refundable.isError && <ErrorState error={refundable.error} onRetry={() => void refundable.refetch()} retrying={refundable.isFetching} />}
         {save.error && <ErrorBanner error={save.error} />}
       </DrawerBody>
       <DrawerFooter>
         <Button variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button
-          disabled={!student || !amount || tooMuch || !reason.trim()}
+        <SaveButton
+          needs={max > 0 || !student ? [!student && 'Which student?', !!student && !amount && 'Amount to refund', !!student && !reason.trim() && 'Why?'] : []}
+          problem={student && refundable.data && max === 0 ? 'There is no money to give back for this student.' : tooMuch ? `The most you can refund is ${formatMoney(max)}.` : null}
           loading={save.isPending}
           loadingText="Saving…"
           onClick={() => save.mutate({ studentId: student!.studentId, amountPaise: amount, reason: reason.trim() }, { onSuccess: setSaved })}
         >
           Ask For Refund
-        </Button>
+        </SaveButton>
       </DrawerFooter>
     </>
   );
@@ -122,7 +125,7 @@ function DisburseDialog({ refund, onClose }: { refund: RefundDTO; onClose: () =>
   const [reference, setReference] = useState('');
   const [paidOn, setPaidOn] = useState(todayLocal());
   const [note, setNote] = useState('');
-  const run = useFinanceMutation((body: Record<string, unknown>) => collectApi.disburseRefund(refund.refundId, body), { success: `Refund ${refund.number} is recorded as paid.` });
+  const run = useFinanceMutation((body: Record<string, unknown>) => collectApi.disburseRefund(refund.refundId, body), { success: `Refund ${refund.number} is recorded as paid.`, quiet: true });
   const [kind, id] = from.split(':') as ['bank' | 'cash' | '', string];
   const options = [
     ...(banks.data ?? []).filter((b) => b.status === 'ACTIVE').map((b) => ({ value: `bank:${b.bankAccountId}`, label: b.label, hint: b.accountNumberMasked })),
@@ -139,8 +142,8 @@ function DisburseDialog({ refund, onClose }: { refund: RefundDTO; onClose: () =>
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button
-            disabled={!from || (kind === 'bank' && !reference.trim())}
+          <SaveButton
+            needs={[!from && 'Paid from', kind === 'bank' && !reference.trim() && 'Bank reference (UTR)', !paidOn && 'Paid on']}
             loading={run.isPending}
             loadingText="Saving…"
             onClick={() =>
@@ -151,7 +154,7 @@ function DisburseDialog({ refund, onClose }: { refund: RefundDTO; onClose: () =>
             }
           >
             Record Payment
-          </Button>
+          </SaveButton>
         </>
       }
     >
@@ -167,11 +170,11 @@ function DisburseDialog({ refund, onClose }: { refund: RefundDTO; onClose: () =>
 }
 
 const FILTERS = [
-  { id: '', label: 'All' },
-  { id: 'ELIGIBLE', label: 'Waiting for Approval' },
-  { id: 'APPROVED', label: 'Approved' },
-  { id: 'PAID', label: 'Paid' },
-  { id: 'REJECTED', label: 'Rejected' },
+  { value: '', label: 'All' },
+  { value: 'ELIGIBLE', label: 'Waiting for Approval' },
+  { value: 'APPROVED', label: 'Approved' },
+  { value: 'PAID', label: 'Paid' },
+  { value: 'REJECTED', label: 'Rejected' },
 ] as const;
 
 export function RefundsTab() {
@@ -182,28 +185,22 @@ export function RefundsTab() {
   const [newOpen, setNewOpen] = useState(false);
   const [paying, setPaying] = useState<RefundDTO | null>(null);
   const [rejecting, setRejecting] = useState<RefundDTO | null>(null);
-  const [reason, setReason] = useState('');
   const approve = useFinanceMutation((id: string) => collectApi.approveRefund(id), { success: 'Approved. Now pay it from the bank, then record the payment.' });
-  const reject = useFinanceMutation((v: { id: string; reason: string }) => collectApi.rejectRefund(v.id, v.reason), { success: 'Refund rejected.' });
+  const reject = useFinanceMutation((v: { id: string; reason: string }) => collectApi.rejectRefund(v.id, v.reason), { success: 'Refund rejected.', quiet: true });
   const pages = Math.max(1, Math.ceil((list.data?.total ?? 0) / 25));
   return (
     <section className="space-y-3" aria-label="Refunds">
       <HelpHeading title="Refunds" help={REFUNDS_INTRO} helpLabel="About refunds" className="text-base font-bold" />
       <div className="flex flex-wrap items-center gap-2">
-        {FILTERS.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            aria-pressed={state === f.id}
-            onClick={() => {
-              setState(f.id);
-              setPage(1);
-            }}
-            className={cn('rounded-lg border px-3 py-1.5 text-sm font-semibold', state === f.id ? 'border-brand bg-brand text-white' : 'border-line bg-white hover:border-brand/40')}
-          >
-            {f.label}
-          </button>
-        ))}
+        <FilterPills
+          label="Refund state"
+          options={FILTERS}
+          value={state}
+          onChange={(v) => {
+            setState(v);
+            setPage(1);
+          }}
+        />
         <Can permission="finance:refund:request">
           <Button size="sm" className="ml-auto" onClick={() => setNewOpen(true)}>
             <Plus /> New Refund
@@ -212,9 +209,9 @@ export function RefundsTab() {
       </div>
       {list.isLoading && <Skeleton className="h-32" />}
       {list.isError && <ErrorState error={list.error} onRetry={() => void list.refetch()} retrying={list.isFetching} />}
-      {list.data && list.data.items.length === 0 && <EmptyState title="No refunds" description="A refund gives back an unused advance or a refundable deposit." />}
+      {list.data && list.data.items.length === 0 && <EmptyState title={state ? 'No refunds here' : 'No refunds yet'} description="A refund gives back an unused advance or a refundable deposit." />}
       {list.data && list.data.items.length > 0 && (
-        <ul className="divide-y divide-line rounded-xl border border-line bg-white" aria-label="Refunds">
+        <ul className="divide-y divide-line rounded-card border border-line bg-white shadow-card" aria-label="Refunds">
           {list.data.items.map((r) => (
             <li key={r.refundId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm">
               <b>{r.number}</b>
@@ -250,40 +247,14 @@ export function RefundsTab() {
       <RefundDrawer open={newOpen} onClose={() => setNewOpen(false)} />
       {paying && <DisburseDialog refund={paying} onClose={() => setPaying(null)} />}
       {rejecting && (
-        <Modal
-          open
-          onOpenChange={(o) => !o && setRejecting(null)}
+        <ReasonDialog
           title={`Reject refund ${rejecting.number}`}
           description="The money stays held for the student."
-          footer={
-            <>
-              <Button variant="outline" onClick={() => setRejecting(null)}>
-                Cancel
-              </Button>
-              <Button
-                variant="destructive"
-                disabled={!reason.trim()}
-                loading={reject.isPending}
-                loadingText="Rejecting…"
-                onClick={() =>
-                  reject.mutate(
-                    { id: rejecting.refundId, reason: reason.trim() },
-                    {
-                      onSuccess: () => {
-                        setRejecting(null);
-                        setReason('');
-                      },
-                    },
-                  )
-                }
-              >
-                Reject
-              </Button>
-            </>
-          }
-        >
-          <TextareaField label="Why?" required value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} />
-        </Modal>
+          confirmLabel="Reject"
+          loadingLabel="Rejecting…"
+          onConfirm={(reason) => reject.mutateAsync({ id: rejecting.refundId, reason })}
+          onClose={() => setRejecting(null)}
+        />
       )}
     </section>
   );

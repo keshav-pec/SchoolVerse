@@ -8,13 +8,13 @@ import { TextareaField } from '@/components/ui/field';
 import { Modal } from '@/components/sv/modal';
 import { Money } from '@/components/finance/money';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
-import { formatDateOnly } from '@/lib/format';
+import { formatDateOnly, todayLocal } from '@/lib/format';
 import { formatMoney } from '@/lib/money';
+import { SaveButton } from '@/components/sv/save-button';
 import { useFinanceMutation } from '../api';
 import { useApprovalFlow } from '../approval-flow';
 import { ErrorBanner } from '../error-banner';
 import { bankApi } from '../ops-api';
-import { todayLocal } from '../collect/shared';
 
 export type ExceptionItem = ReconExceptionsDTO['groups'][number]['items'][number];
 
@@ -66,10 +66,10 @@ export function Inspector({ item, bankAccountId, onClose }: { item: ExceptionIte
   const [ignoring, setIgnoring] = useState(false);
   const [reason, setReason] = useState('');
   const flow = useApprovalFlow();
-  const confirm = useFinanceMutation((v: { matchId: string; verify: boolean }) => bankApi.confirm(v.matchId, v.verify ? { verify: true, seenOn: todayLocal() } : {}), { success: 'Matched.' });
+  const confirm = useFinanceMutation((v: { matchId: string; verify: boolean }) => bankApi.confirm(v.matchId, v.verify ? { verify: true, seenOn: todayLocal() } : {}), { success: 'Matched.', quiet: true });
   const pick = useFinanceMutation((v: { target: MatchCandidateDTO; approvalId?: string }) => bankApi.manualMatch({ bankAccountId, lineIds: [line.lineId], targets: [{ type: v.target.type, id: v.target.id }], reason: 'Picked in the inspector', ...(v.approvalId ? { approvalId: v.approvalId } : {}) }), { quiet: true, success: 'Matched.' });
-  const charge = useFinanceMutation(() => bankApi.bankCharge(line.lineId), { success: 'Recorded as a bank charge.' });
-  const interest = useFinanceMutation(() => bankApi.interest(line.lineId), { success: 'Recorded as bank interest.' });
+  const charge = useFinanceMutation(() => bankApi.bankCharge(line.lineId), { success: 'Recorded as a bank charge.', quiet: true });
+  const interest = useFinanceMutation(() => bankApi.interest(line.lineId), { success: 'Recorded as bank interest.', quiet: true });
   const ignore = useFinanceMutation((approvalId: string | undefined) => bankApi.ignore(line.lineId, { reason: reason.trim(), ...(approvalId ? { approvalId } : {}) }), { quiet: true, success: 'The line is set aside.' });
   const done = (p: Promise<unknown>) => p.then(onClose, () => undefined);
   const amount = lineAmount(line);
@@ -132,7 +132,7 @@ export function Inspector({ item, bankAccountId, onClose }: { item: ExceptionIte
 
         {others.length > 0 && (
           <section aria-label="Other records" className="space-y-2">
-            <h3 className="text-sm font-bold">{match ? 'Pick Another' : 'Records that could match'}</h3>
+            <h3 className="text-sm font-bold">{match ? 'Pick another' : 'Records that could match'}</h3>
             {others.map((c) => (
               <Candidate
                 key={c.id}
@@ -166,9 +166,9 @@ export function Inspector({ item, bankAccountId, onClose }: { item: ExceptionIte
           <section aria-label="Ignore this line" className="space-y-2 rounded-xl border border-line p-3">
             <TextareaField label="Why can this line be set aside?" required value={reason} onChange={(e) => setReason(e.target.value)} hint="Example: Bank reversed the same amount the next day." maxLength={300} />
             {flow.banner}
-            <Button size="sm" variant="destructive" disabled={!reason.trim()} loading={ignore.isPending} loadingText="Saving…" onClick={() => void flow.run((approvalId) => ignore.mutateAsync(approvalId)).then((r) => r && onClose())}>
+            <SaveButton size="sm" variant="destructive" noteClassName="sm:mr-0" needs={[!reason.trim() && 'Why can this line be set aside?']} loading={ignore.isPending} loadingText="Saving…" onClick={() => void flow.run((approvalId) => ignore.mutateAsync(approvalId)).then((r) => r && onClose())}>
               {flow.label('Ignore Line')}
-            </Button>
+            </SaveButton>
           </section>
         )}
         {flow.errorBox}

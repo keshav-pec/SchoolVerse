@@ -12,11 +12,12 @@ import { TabIntro } from '@/components/sv/help';
 import { Money } from '@/components/finance/money';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
 import { messageFor } from '@/lib/errors';
+import { formatMonth } from '@/lib/format';
 import { openPdf, useFinanceMutation } from '../api';
 import { PAYSLIPS_INTRO } from '../help-copy';
 import { payApi, usePayslips } from '../ops-api';
 import { PayslipLines } from './payslip-lines';
-import { MonthPicker, monthName, useCampusRuns, usePayrollMonth } from './shared';
+import { MonthPicker, useCampusRuns, usePayrollMonth } from './shared';
 
 /** Payslips: published explicitly. Bank numbers never appear here. */
 export function PayslipsTab() {
@@ -40,7 +41,7 @@ export function PayslipsTab() {
   };
   return (
     <div className="space-y-4">
-      <TabIntro title="Payslips">{PAYSLIPS_INTRO}</TabIntro>
+      <TabIntro title="How this works">{PAYSLIPS_INTRO}</TabIntro>
       <div className="flex flex-wrap items-center gap-2">
         <MonthPicker />
         <Can permission="payroll:run:prepare">
@@ -53,9 +54,9 @@ export function PayslipsTab() {
       </div>
       {slips.isLoading && <Skeleton className="h-32" />}
       {slips.isError && <ErrorState error={slips.error} onRetry={() => void slips.refetch()} retrying={slips.isFetching} />}
-      {slips.data && slips.data.length === 0 && <EmptyState title={`No payslips for ${monthName(month)}`} description="Payslips are made when a payroll run is finalised." />}
+      {slips.data && slips.data.length === 0 && <EmptyState title={`No payslips for ${formatMonth(month)}`} description="Payslips are made when a payroll run is finalised." />}
       {slips.data && slips.data.length > 0 && (
-        <ul className="divide-y divide-line rounded-xl border border-line bg-white" aria-label="Payslips">
+        <ul className="divide-y divide-line rounded-card border border-line bg-white shadow-card" aria-label="Payslips">
           {slips.data.map((p) => (
             <li key={p.payslipId} className="px-4 py-3 text-sm">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

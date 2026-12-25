@@ -13,14 +13,17 @@ import { Modal } from '@/components/sv/modal';
 import { Money, MoneyField } from '@/components/finance/money';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
 import { useAuth } from '@/lib/auth';
-import { formatDateOnly } from '@/lib/format';
+import { formatDateOnly, todayLocal } from '@/lib/format';
 import { bpsToPercentText, formatMoney, percentTextToBps } from '@/lib/money';
+import { SaveButton } from '@/components/sv/save-button';
+import { ErrorState } from '@/components/sv/error-state';
+import { messageFor } from '@/lib/errors';
 import { FIN, useFinanceMutation } from '../api';
 import { useApprovalFlow } from '../approval-flow';
 import { ErrorBanner } from '../error-banner';
 import { COMPONENT_CALC_LABELS, COMPONENT_TYPE_LABELS, SALARY_SETUP_INTRO, TIP_STATUTORY } from '../help-copy';
 import { payApi, useCompensations, useComponents, useRevisions, useRules, useStructures } from '../ops-api';
-import { todayLocal } from '../collect/shared';
+import { toast } from 'sonner';
 
 const RULE_NAMES: Record<string, string> = { PF: 'Provident Fund (PF)', ESI: 'ESI', PT: 'Professional Tax' };
 const num = (v: unknown) => (typeof v === 'number' ? v : null);
@@ -55,7 +58,9 @@ function RulesCard() {
           </span>
         </Alert>
       )}
-      {rules.isLoading ? (
+      {rules.isError ? (
+        <ErrorState error={rules.error} onRetry={() => void rules.refetch()} retrying={rules.isFetching} />
+      ) : rules.isLoading ? (
         <Skeleton className="h-16" />
       ) : (
         <ul className="divide-y divide-line text-sm" aria-label="Rules">
@@ -89,8 +94,10 @@ function StructureDialog({ components, onClose }: { components: SalaryComponentD
   const [name, setName] = useState('');
   const [from, setFrom] = useState(todayLocal().slice(0, 8) + '01');
   const [items, setItems] = useState<Record<string, { amount: number | null; rate: string }>>(() => Object.fromEntries(components.filter((c) => c.code === 'BASIC').map((c) => [c.componentId, { amount: null, rate: '' }])));
-  const save = useFinanceMutation((body: Record<string, unknown>) => payApi.createStructure(body), { success: 'Structure saved. A person with approval rights approves it next.' });
+  const save = useFinanceMutation((body: Record<string, unknown>) => payApi.createStructure(body), { success: 'Structure saved. A person with approval rights approves it next.', quiet: true });
   const active = components.filter((c) => c.status === 'ACTIVE');
+  // A percent that is empty or not a number would quietly pay 0.
+  const badRate = active.find((c) => items[c.componentId] !== undefined && c.calc !== 'FIXED' && !percentTextToBps(items[c.componentId]!.rate));
   const body = {
     name: name.trim(),
     effectiveFrom: from,
@@ -111,9 +118,9 @@ function StructureDialog({ components, onClose }: { components: SalaryComponentD
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={!name.trim() || body.items.length === 0} loading={save.isPending} loadingText="Saving…" onClick={() => save.mutate(body, { onSuccess: onClose })}>
+          <SaveButton needs={[!name.trim() && 'Name', !from && 'Starts from', body.items.length === 0 && 'A salary part (tick at least one)']} problem={badRate && `Type a percent for ${badRate.name}, such as 40.`} loading={save.isPending} loadingText="Saving…" onClick={() => save.mutate(body, { onSuccess: onClose })}>
             Save Structure
-          </Button>
+          </SaveButton>
         </>
       }
     >
@@ -165,12 +172,14 @@ function StructuresCard() {
       <CardHeader>
         <HelpHeading title="Salary structures" help={<p>A structure lists the salary parts and how each is worked out. A change makes a new version; old payslips keep the old one.</p>} />
         <Can permission="payroll:structure:manage">
-          <Button size="sm" variant="outline" onClick={() => setAdding(true)} disabled={!components.data}>
+          <Button size="sm" variant="outline" loading={components.isLoading} loadingText="Loading…" onClick={() => setAdding(true)}>
             <Plus /> New Structure
           </Button>
         </Can>
       </CardHeader>
-      {structures.isLoading ? (
+      {structures.isError ? (
+        <ErrorState error={structures.error} onRetry={() => void structures.refetch()} retrying={structures.isFetching} />
+      ) : structures.isLoading ? (
         <Skeleton className="h-16" />
       ) : (structures.data?.length ?? 0) === 0 ? (
         <p className="text-sm text-muted">No structure yet. Add one, such as “Basic + 40% HRA”.</p>
@@ -185,7 +194,7 @@ function StructuresCard() {
               {s.latestVersion && <FinanceStatusPill status={s.latestVersion.state} />}
               {s.latestVersion?.state === 'DRAFT' && (
                 <Can permission="payroll:run:approve">
-                  <Button size="sm" variant="outline" loading={approve.isPending} loadingText="Saving…" onClick={() => approve.mutate(s.latestVersion!.versionId)} aria-label={`Approve ${s.name}`}>
+                  <Button size="sm" variant="outline" loading={approve.isPending && approve.variables === s.latestVersion.versionId} loadingText="Saving…" onClick={() => approve.mutate(s.latestVersion!.versionId)} aria-label={`Approve ${s.name}`}>
                     Approve
                   </Button>
                 </Can>
@@ -206,19 +215,30 @@ function SuggestDialog({ onClose }: { onClose: () => void }) {
   const [basics, setBasics] = useState<Record<string, number | null>>({});
   const [chosen, setChosen] = useState<Record<string, string>>({});
   const [from, setFrom] = useState(todayLocal().slice(0, 8) + '01');
-  const [done, setDone] = useState(0);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [failed, setFailed] = useState<{ name: string; message: string }[]>([]);
   const assign = useFinanceMutation((body: Record<string, unknown>) => payApi.assign(body), { quiet: true });
   const approved = (structures.data ?? []).filter((s) => s.latestVersion?.state === 'APPROVED');
   const rows = suggest.data?.items ?? [];
   const ready = rows.filter((r) => (chosen[r.employeeId] ?? r.suggestedStructureVersionId) && basics[r.employeeId]);
   const assignAll = async () => {
-    let n = 0;
-    for (const r of ready) {
-      await assign.mutateAsync({ employeeId: r.employeeId, structureVersionId: chosen[r.employeeId] ?? r.suggestedStructureVersionId, basicPaise: basics[r.employeeId], effectiveFrom: from, mode: 'MONTHLY' });
-      n += 1;
-      setDone(n);
+    // One person's problem never stops the others: everyone is tried, and whoever failed stays in the list with the reason.
+    const todo = ready;
+    const problems: { name: string; message: string }[] = [];
+    setFailed([]);
+    for (const [i, r] of todo.entries()) {
+      setProgress({ done: i, total: todo.length });
+      try {
+        await assign.mutateAsync({ employeeId: r.employeeId, structureVersionId: chosen[r.employeeId] ?? r.suggestedStructureVersionId, basicPaise: basics[r.employeeId], effectiveFrom: from, mode: 'MONTHLY' });
+      } catch (e) {
+        problems.push({ name: r.employeeName, message: messageFor(e) });
+      }
     }
-    onClose();
+    setProgress(null);
+    const saved = todo.length - problems.length;
+    if (saved > 0) toast.success(`${saved} ${saved === 1 ? 'salary' : 'salaries'} assigned.`);
+    if (problems.length === 0) onClose();
+    else setFailed(problems);
   };
   return (
     <Modal
@@ -232,9 +252,9 @@ function SuggestDialog({ onClose }: { onClose: () => void }) {
           <Button variant="outline" onClick={onClose}>
             Close
           </Button>
-          <Button disabled={ready.length === 0} loading={assign.isPending} loadingText={`Assigning ${done + 1} of ${ready.length}…`} onClick={() => void assignAll()}>
+          <SaveButton needs={[!from && 'Salary starts from']} problem={ready.length === 0 && (rows.length === 0 ? 'Everyone has a salary already.' : 'Choose a structure and type a monthly Basic for at least one person.')} loading={progress !== null} loadingText={progress ? `Assigning ${progress.done + 1} of ${progress.total}…` : 'Assigning…'} onClick={() => void assignAll()}>
             Assign {ready.length} {ready.length === 1 ? 'Salary' : 'Salaries'}
-          </Button>
+          </SaveButton>
         </>
       }
     >
@@ -242,7 +262,17 @@ function SuggestDialog({ onClose }: { onClose: () => void }) {
         <TextField label="Salary starts from" type="date" required value={from} onChange={(e) => setFrom(e.target.value)} containerClassName="w-56" />
         {suggest.isLoading && <Skeleton className="h-24" />}
         {suggest.error && <ErrorBanner error={suggest.error} />}
-        {assign.error && <ErrorBanner error={assign.error} />}
+        {failed.length > 0 && (
+          <Alert tone="danger" title={`${failed.length} could not be assigned`}>
+            <ul className="list-disc pl-5" aria-label="Salaries not assigned">
+              {failed.map((f) => (
+                <li key={f.name}>
+                  <b>{f.name}</b>: {f.message}
+                </li>
+              ))}
+            </ul>
+          </Alert>
+        )}
         {suggest.data && rows.length === 0 && <p className="text-sm text-success">Everyone has a salary.</p>}
         {approved.length === 0 && rows.length > 0 && <Alert tone="warning">No approved structure yet. Add a structure and approve it first.</Alert>}
         <ul className="divide-y divide-line" aria-label="People without a salary">
@@ -291,14 +321,14 @@ function RevisionDialog({ onClose }: { onClose: () => void }) {
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={!employeeId || !basic || !reason.trim()} loading={save.isPending} loadingText="Saving…" onClick={() => void flow.run((id) => save.mutateAsync(id)).then((r) => r && onClose())}>
+          <SaveButton needs={[!employeeId && 'Who?', !basic && 'New monthly Basic', !date && 'Starts from', !reason.trim() && 'Why?']} problem={!!current && basic === current.basicPaise && 'The new Basic is the same as the old one.'} loading={save.isPending} loadingText="Saving…" onClick={() => void flow.run((id) => save.mutateAsync(id)).then((r) => r && onClose())}>
             {flow.label('Save Pay Change')}
-          </Button>
+          </SaveButton>
         </>
       }
     >
       <div className="space-y-3">
-        <ComboboxField label="Who?" required value={employeeId} onChange={setEmployeeId} placeholder="Choose…" searchPlaceholder="Search people…" options={[...new Map((comp.data ?? []).map((c) => [c.employeeId, { value: c.employeeId, label: c.employeeName, hint: c.employeeCode }])).values()]} />
+        <ComboboxField label="Who?" required value={employeeId} onChange={setEmployeeId} placeholder="Choose…" searchPlaceholder="Search people…" options={[...new Map((comp.data ?? []).filter((c) => !c.effectiveTo).map((c) => [c.employeeId, { value: c.employeeId, label: c.employeeName, hint: c.employeeCode }])).values()]} />
         {current && <p className="text-sm text-muted">Basic now: {formatMoney(current.basicPaise)} a month ({current.structureName}).</p>}
         <div className="grid gap-3 sm:grid-cols-2">
           <MoneyField label="New monthly Basic" required value={basic} onChange={setBasic} />
@@ -352,7 +382,9 @@ function PeopleCard() {
           </span>
         </Can>
       </CardHeader>
-      {comp.isLoading ? (
+      {comp.isError ? (
+        <ErrorState error={comp.error} onRetry={() => void comp.refetch()} retrying={comp.isFetching} />
+      ) : comp.isLoading ? (
         <Skeleton className="h-16" />
       ) : current.length === 0 ? (
         <p className="text-sm text-muted">Nobody has a salary yet. Press Assign Salaries.</p>
@@ -386,7 +418,7 @@ function ComponentsCard() {
   const components = useComponents();
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ code: '', name: '', type: 'EARNING', calc: 'FIXED' });
-  const save = useFinanceMutation((body: Record<string, unknown>) => payApi.createComponent(body), { success: 'Salary part added.' });
+  const save = useFinanceMutation((body: Record<string, unknown>) => payApi.createComponent(body), { success: 'Salary part added.', quiet: true });
   return (
     <Card aria-label="Salary parts">
       <CardHeader>
@@ -404,9 +436,9 @@ function ComponentsCard() {
           <ComboboxField label="Kind" required value={form.type} onChange={(v) => setForm({ ...form, type: v })} searchPlaceholder="Search…" options={Object.entries(COMPONENT_TYPE_LABELS).map(([value, label]) => ({ value, label }))} />
           <ComboboxField label="Worked out as" required value={form.calc} onChange={(v) => setForm({ ...form, calc: v })} searchPlaceholder="Search…" options={Object.entries(COMPONENT_CALC_LABELS).map(([value, label]) => ({ value, label }))} />
           <div className="sm:col-span-4">
-            <Button size="sm" disabled={!form.code || !form.name.trim()} loading={save.isPending} loadingText="Saving…" onClick={() => save.mutate(form, { onSuccess: () => setAdding(false) })}>
+            <SaveButton size="sm" noteClassName="sm:mr-0" needs={[!form.code.trim() && 'Code', !form.name.trim() && 'Name']} loading={save.isPending} loadingText="Saving…" onClick={() => save.mutate(form, { onSuccess: () => { setAdding(false); setForm({ code: '', name: '', type: 'EARNING', calc: 'FIXED' }); } })}>
               Save Part
-            </Button>
+            </SaveButton>
             {save.error && <ErrorBanner error={save.error} className="mt-2" />}
           </div>
         </div>
@@ -425,7 +457,7 @@ function ComponentsCard() {
 export function SetupTab() {
   return (
     <div className="space-y-4">
-      <TabIntro title="Salary Setup" need="required">
+      <TabIntro title="How this works" need="required">
         {SALARY_SETUP_INTRO}
       </TabIntro>
       <RulesCard />

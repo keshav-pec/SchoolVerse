@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import type { FeePlanItemDTO, StudentAccountDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardHeader } from '@/components/ui/card';
 import { Drawer, DrawerBody, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
 import { TextareaField } from '@/components/ui/field';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -20,8 +20,9 @@ import { FinanceStatusPill } from '@/components/finance/status-pill';
 import { BackLink } from '@/components/sv/back-link';
 import { StatTile } from '@/components/sv/stat-tile';
 import { messageFor } from '@/lib/errors';
-import { formatDateOnly } from '@/lib/format';
+import { formatDateOnly, formatMonth } from '@/lib/format';
 import { formatMoney } from '@/lib/money';
+import { SaveButton } from '@/components/sv/save-button';
 import { AdjustmentDrawer } from './adjustment-drawer';
 import { ClaimDrawer, RemindersDrawer } from './collect/drawers';
 import { RefundDrawer } from './collect/refunds-tab';
@@ -47,7 +48,7 @@ function MoneyActions({ studentId, studentName }: { studentId: string; studentNa
           </Link>
         </Button>
         <Button size="sm" variant="outline" onClick={() => setClaim(true)}>
-          Report Claim
+          Report A Payment
         </Button>
       </Can>
       <Can permission="finance:refund:request">
@@ -104,14 +105,17 @@ function FeeOptionsDrawer({ account, open, onOpenChange }: { account: StudentAcc
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button
-            disabled={!a || optional.length === 0 || reason.trim() === '' || chosen === null}
-            loading={save.isPending}
-            loadingText="Saving…"
-            onClick={() => save.mutate({ optionalItemIds: current, reason: reason.trim() }, { onSuccess: () => onOpenChange(false) })}
-          >
-            Save Options
-          </Button>
+          {a && optional.length > 0 && (
+            <SaveButton
+              needs={[!reason.trim() && 'Why are you changing this?']}
+              problem={(chosen === null || [...chosen].sort().join() === [...a.optionalItemIds].sort().join()) && 'Nothing has changed yet. Tick or untick a fee first.'}
+              loading={save.isPending}
+              loadingText="Saving…"
+              onClick={() => save.mutate({ optionalItemIds: current, reason: reason.trim() }, { onSuccess: () => onOpenChange(false) })}
+            >
+              Save Options
+            </SaveButton>
+          )}
         </DrawerFooter>
       </DrawerContent>
     </Drawer>
@@ -172,29 +176,27 @@ export function StudentAccountPage() {
 
       {!a.assignment && (
         <Alert tone="warning" title="This student has no fee plan">
-          Bills cannot be made until a plan is assigned. Go to Student Fees → Fee Plans and assign the class.
+          Bills cannot be made until a plan is assigned.{' '}
+          <Link to="/finance/fees?tab=plans" className="font-semibold text-brand underline-offset-4 hover:underline">
+            Open Fee Plans
+          </Link>
         </Alert>
       )}
 
+      <MoneyActions studentId={a.studentId} studentName={a.studentName} />
+
       <section aria-label="Amounts on this account" className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-        <Amount label="Billed" paise={a.billedPaise} note="posted · all bills issued" />
-        <Amount label="Concession" paise={a.concessionPaise} note="posted · discounts already taken off" />
-        <Amount label="Tax" paise={a.taxPaise} note="posted · GST inside the bills" />
-        <Amount label="Paid" paise={a.paidPaise} note="posted · money received" tone="success" />
-        <Amount label="Outstanding" paise={a.outstandingPaise} note="posted · still to pay" tip={TIP_OUTSTANDING} tone="danger" />
-        <Amount label="Overdue" paise={a.overduePaise} note="posted · past the due date" tone="danger" />
+        <Amount label="Outstanding" paise={a.outstandingPaise} note="still to pay" tip={TIP_OUTSTANDING} tone="danger" />
+        <Amount label="Billed" paise={a.billedPaise} note="all bills so far" />
+        <Amount label="Concession" paise={a.concessionPaise} note="discounts already taken off" />
+        <Amount label="Tax" paise={a.taxPaise} note="GST inside the bills" />
+        <Amount label="Paid" paise={a.paidPaise} note="money received" tone="success" />
+        <Amount label="Overdue" paise={a.overduePaise} note="past the due date" tone="danger" />
       </section>
       <section aria-label="Held and expected amounts" className="grid gap-3 sm:grid-cols-2">
-        <Amount label="Advance held" paise={a.advancePaise} note="posted · money held, not income" tip={TIP_ADVANCE} />
-        <Amount label="Expected later" paise={a.expectedLaterPaise} note="expected later · not counted as owed" tip={TIP_EXPECTED_LATER} />
+        <Amount label="Advance held" paise={a.advancePaise} note="money held, not income" tip={TIP_ADVANCE} />
+        <Amount label="Expected later" paise={a.expectedLaterPaise} note="future bills, not counted as owed" tip={TIP_EXPECTED_LATER} />
       </section>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Money</CardTitle>
-        </CardHeader>
-        <MoneyActions studentId={a.studentId} studentName={a.studentName} />
-      </Card>
 
       <Card>
         <CardHeader>
@@ -202,6 +204,8 @@ export function StudentAccountPage() {
         </CardHeader>
         {bills.isLoading ? (
           <Skeleton className="h-24" />
+        ) : bills.isError ? (
+          <ErrorState error={bills.error} onRetry={() => void bills.refetch()} retrying={bills.isFetching} />
         ) : (bills.data?.items.length ?? 0) === 0 ? (
           <EmptyState title="No bills yet" description="Bills appear here after the monthly bill run is issued." />
         ) : (
@@ -238,6 +242,8 @@ export function StudentAccountPage() {
         </CardHeader>
         {ledger.isLoading ? (
           <Skeleton className="h-24" />
+        ) : ledger.isError ? (
+          <ErrorState error={ledger.error} onRetry={() => void ledger.refetch()} retrying={ledger.isFetching} />
         ) : (ledger.data?.length ?? 0) === 0 ? (
           <p className="text-sm text-muted">Nothing has happened on this account yet.</p>
         ) : (
@@ -265,13 +271,15 @@ export function StudentAccountPage() {
         </CardHeader>
         {upcoming.isLoading ? (
           <Skeleton className="h-16" />
+        ) : upcoming.isError ? (
+          <ErrorState error={upcoming.error} onRetry={() => void upcoming.refetch()} retrying={upcoming.isFetching} />
         ) : (upcoming.data?.items.length ?? 0) === 0 ? (
           <p className="text-sm text-muted">No future bills are planned for this student.</p>
         ) : (
           <ul className="divide-y divide-line text-sm" aria-label="Expected later">
             {upcoming.data!.items.map((u) => (
               <li key={u.periodKey} className="flex flex-wrap items-center gap-x-3 py-2">
-                <b>{u.periodKey}</b>
+                <b>{formatMonth(u.periodKey)}</b>
                 <span className="text-muted">due {formatDateOnly(u.dueDate)}</span>
                 <span className="min-w-0 flex-1 text-muted">{u.lines.map((l) => l.description).join(', ')}</span>
                 <Money paise={u.totalPaise} />

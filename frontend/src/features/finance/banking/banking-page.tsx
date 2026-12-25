@@ -5,7 +5,7 @@ import type { MatchDTO } from '@shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
 import { Combobox } from '@/components/ui/combobox';
-import { TextField, TextareaField } from '@/components/ui/field';
+import { TextField } from '@/components/ui/field';
 import { Skeleton } from '@/components/ui/skeleton';
 import { InfoTip } from '@/components/ui/tooltip';
 import { CsvFileField } from '@/components/sv/csv-import';
@@ -17,6 +17,8 @@ import { PageHeader } from '@/components/sv/page-header';
 import { Money } from '@/components/finance/money';
 import { formatDateOnly } from '@/lib/format';
 import { formatMoney } from '@/lib/money';
+import { ReasonDialog } from '@/components/finance/reason-dialog';
+import { SaveButton } from '@/components/sv/save-button';
 import { useBankAccounts, useFinanceMutation } from '../api';
 import { ErrorBanner } from '../error-banner';
 import { BANKING_INTRO, TIP_RECONCILE, TIP_TIMING_DIFFERENCE } from '../help-copy';
@@ -30,6 +32,7 @@ function ImportDialog({ bankAccountId, onClose }: { bankAccountId: string; onClo
   const [opening, setOpening] = useState('');
   const [closing, setClosing] = useState('');
   const run = useFinanceMutation((form: FormData) => bankApi.importStatement(bankAccountId, form), { quiet: true });
+  const bad = (v: string) => v.trim() !== '' && !/^-?[\d,]+(\.\d{1,2})?$/.test(v.trim());
   const submit = () => {
     if (!file) return;
     const form = new FormData();
@@ -49,17 +52,17 @@ function ImportDialog({ bankAccountId, onClose }: { bankAccountId: string; onClo
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={!file} loading={run.isPending} loadingText="Importing…" onClick={submit}>
+          <SaveButton needs={[!file && 'The CSV file']} problem={(bad(opening) || bad(closing)) && 'Type the balances as numbers, such as 125000.50.'} loading={run.isPending} loadingText="Importing…" onClick={submit}>
             Import Statement
-          </Button>
+          </SaveButton>
         </>
       }
     >
       <div className="space-y-3">
         <CsvFileField id="statement-file" hint="Most bank formats work: the date, description, reference and amount columns are found by their names." onFile={setFile} />
         <div className="grid gap-3 sm:grid-cols-2">
-          <TextField label="Opening balance" value={opening} onChange={(e) => setOpening(e.target.value)} hint="Optional. Used to check the file adds up." inputMode="decimal" />
-          <TextField label="Closing balance" value={closing} onChange={(e) => setClosing(e.target.value)} hint="Optional." inputMode="decimal" />
+          <TextField label="Opening balance" value={opening} onChange={(e) => setOpening(e.target.value)} hint="Optional. Used to check the file adds up." inputMode="decimal" error={bad(opening) ? 'Type a number.' : undefined} />
+          <TextField label="Closing balance" value={closing} onChange={(e) => setClosing(e.target.value)} hint="Optional." inputMode="decimal" error={bad(closing) ? 'Type a number.' : undefined} />
         </div>
         <p className="text-[13px] text-muted">The same file twice is safe: lines already imported are skipped.</p>
         {run.error && <ErrorBanner error={run.error} />}
@@ -69,28 +72,8 @@ function ImportDialog({ bankAccountId, onClose }: { bankAccountId: string; onClo
 }
 
 function UndoDialog({ match, onClose }: { match: MatchDTO; onClose: () => void }) {
-  const [reason, setReason] = useState('');
-  const run = useFinanceMutation((r: string) => bankApi.reverse(match.matchId, r), { success: 'Undone. The line is back in the list.' });
-  return (
-    <Modal
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title="Undo this match"
-      description="The bank line goes back to the exception list. Nothing else changes."
-      footer={
-        <>
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="destructive" disabled={!reason.trim()} loading={run.isPending} loadingText="Undoing…" onClick={() => run.mutate(reason.trim(), { onSuccess: onClose })}>
-            Undo Match
-          </Button>
-        </>
-      }
-    >
-      <TextareaField label="Why?" required value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} />
-    </Modal>
-  );
+  const run = useFinanceMutation((r: string) => bankApi.reverse(match.matchId, r), { success: 'Undone. The line is back in the list.', quiet: true });
+  return <ReasonDialog title="Undo this match" description="The bank line goes back to the list of lines to check. Nothing else changes." confirmLabel="Undo Match" loadingLabel="Undoing…" onConfirm={run.mutateAsync} onClose={onClose} />;
 }
 
 /** The books-vs-bank statement, ready to print: each part of the difference with what it is. */

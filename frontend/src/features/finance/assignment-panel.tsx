@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CircleCheck, Users } from 'lucide-react';
-import type { AssignmentRowDTO, BulkAssignResultDTO } from '@shared';
+import { plural, type AssignmentRowDTO, type BulkAssignResultDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -12,11 +12,11 @@ import { ErrorState } from '@/components/sv/error-state';
 import { HelpHeading } from '@/components/sv/help';
 import { ExceptionHeader } from '@/components/finance/exception-header';
 import { Money } from '@/components/finance/money';
-import { messageFor } from '@/lib/errors';
 import { useClassOfferings } from '../academic/api';
 import { useStudentContext } from '../students/context';
 import { FIN, financeApi, useFinanceMutation } from './api';
 import { REASON_TEXT } from './help-copy';
+import { ErrorBanner } from './error-banner';
 
 /**
  * Smart assignment: "Class VIII: 164 eligible · 157 ready · 7 need review", with one button that assigns every ready student.
@@ -35,7 +35,7 @@ export function AssignmentPanel({ onlyWhenNeeded = false }: { onlyWhenNeeded?: b
     enabled: !!ctx.sessionId && !!ctx.locationId,
   });
   const assign = useFinanceMutation((items?: { studentId: string; planVersionId?: string }[]) => financeApi.bulkAssign({ ...params, ...(items ? { items } : {}) }), { quiet: true });
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
   const data = rec.data;
   const className = classId ? (offerings.data?.find((o) => o.classId === classId)?.displayName ?? 'This class') : 'All classes';
@@ -47,7 +47,7 @@ export function AssignmentPanel({ onlyWhenNeeded = false }: { onlyWhenNeeded?: b
       const res = await assign.mutateAsync(items);
       setResult(res);
     } catch (e) {
-      setError(messageFor(e));
+      setError(e);
     }
   };
 
@@ -100,15 +100,17 @@ export function AssignmentPanel({ onlyWhenNeeded = false }: { onlyWhenNeeded?: b
             totalPaise={data.expectedPaise}
             action={
               <Can permission="finance:fee_plan:manage">
-                <Button onClick={() => void run()} disabled={data.totals.ready === 0} loading={assign.isPending} loadingText="Assigning…">
-                  <Users /> {`Assign ${data.totals.ready} ${data.totals.ready === 1 ? 'Student' : 'Students'}`}
-                </Button>
+                {data.totals.ready > 0 && (
+                  <Button onClick={() => void run()} loading={assign.isPending} loadingText="Assigning…">
+                    <Users /> {`Assign ${data.totals.ready} ${data.totals.ready === 1 ? 'Student' : 'Students'}`}
+                  </Button>
+                )}
               </Can>
             }
           />
-          {error && <Alert tone="danger">{error}</Alert>}
+          <ErrorBanner error={error} />
           {result && (
-            <Alert tone={result.skipped ? 'warning' : 'success'} title={`Done ${result.done}${result.skipped ? `. ${result.skipped} need your decision` : ''}`}>
+            <Alert tone={result.skipped ? 'warning' : 'success'} title={`${plural(result.done, 'student')} put on a plan${result.skipped ? `. ${result.skipped} need your decision` : ''}`}>
               <span className="flex items-start gap-1.5">
                 <CircleCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
                 Expected this year from the new assignments: <Money paise={result.expectedPaise} strong />.

@@ -36,7 +36,7 @@ export function YearsTab() {
   const value = code || suggestion;
   return (
     <div className="space-y-4">
-      <TabIntro title="Years and accounts" need="required">
+      <TabIntro title="How this works" need="required">
         {YEARS_INTRO}
       </TabIntro>
       <Can permission="finance:setup:manage">

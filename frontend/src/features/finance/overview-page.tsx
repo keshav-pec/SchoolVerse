@@ -10,13 +10,13 @@ import { TabIntro } from '@/components/sv/help';
 import { PageHeader } from '@/components/sv/page-header';
 import { StatTile } from '@/components/sv/stat-tile';
 import { formatMoney } from '@/lib/money';
+import { formatMonth } from '@/lib/format';
 import { useStudentContext } from '../students/context';
 import { useOutstanding, usePulse, useReadiness } from './api';
 import { FinanceToDo } from './attention-page';
 import { OVERVIEW_INTRO } from './help-copy';
 import { useFinanceOverview } from './ops-api';
 
-const monthLabel = (key: string) => new Date(`${key}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 /** Numbers most people look at less often, folded away. Each one only for people allowed to see it (the API sends `null` otherwise). */
 function MoreNumbers() {
@@ -105,7 +105,7 @@ export function FinanceOverviewPage() {
               {today.data?.collectionsTodayPaise != null && <StatTile label="Collected today" value={formatMoney(today.data.collectionsTodayPaise)} hint="Money received and checked" />}
               <StatTile label="Still to collect" value={formatMoney(aging.data?.totalPaise ?? 0)} hint="Unpaid, from all bills" to="/finance/fees?tab=accounts" />
               <StatTile label="Overdue" value={formatMoney(overdue)} hint="Past the due date" tone="danger" highlight={overdue > 0} to="/finance/fees?tab=accounts" />
-              <StatTile label="Billed this month" value={formatMoney(pulse.data?.billedPaise ?? 0)} hint={`${pulse.data ? monthLabel(pulse.data.month) : ''} · ${pulse.data?.billCount ?? 0} bills`} />
+              <StatTile label="Billed this month" value={formatMoney(pulse.data?.billedPaise ?? 0)} hint={`${pulse.data ? formatMonth(pulse.data.month) : ''} · ${pulse.data?.billCount ?? 0} bills`} />
             </>
           )}
         </div>

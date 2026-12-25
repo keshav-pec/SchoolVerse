@@ -13,7 +13,7 @@ import { Student, StudentEnrollment, type StudentEnrollmentDoc } from '../../stu
 import { auditFinance, assertInScope, assertLocationAccess, emitFinance, financeCtx, financeScope, type FinanceCtx } from '../core/context';
 import { LegalEntity } from '../core/models';
 import { studentLabels } from '../core/people';
-import { yearlyTotal } from './plan.service';
+import { studentTypeOf, yearlyTotal } from './plan.service';
 import { FeePlan, FeePlanItem, FeePlanVersion, StudentFeeAssignment, type FeePlanDoc, type FeePlanItemDoc, type FeePlanVersionDoc, type StudentFeeAssignmentDoc } from './models';
 
 /**
@@ -34,9 +34,6 @@ export async function publishedPlans(f: FinanceCtx, sessionId: string, db?: Clie
   const byPlan = new Map(versions.map((v) => [v.planId, v]));
   return plans.flatMap((plan) => (byPlan.has(plan._id) ? [{ plan, version: byPlan.get(plan._id)! }] : []));
 }
-
-/** NEW means joining the school this session; EXISTING means continuing. */
-export const studentTypeOf = (type: StudentEnrollmentDoc['enrollmentType']): Exclude<FeeStudentType, 'ALL'> => (['NEW_ADMISSION', 'TRANSFER_IN', 'READMISSION'].includes(type) ? 'NEW' : 'EXISTING');
 
 export interface Fit {
   status: 'READY' | 'NO_PLAN' | 'PLAN_CONFLICT';

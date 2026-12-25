@@ -189,7 +189,7 @@ describe('finance settings (FIN-01 to 07, TAX-01 to 03, FUX-01)', () => {
     expect(within(done).getAllByRole('listitem')).toHaveLength(2);
     expect(within(done).queryByRole('link')).toBeNull();
     // the intro says what is required and what can be skipped
-    expect(screen.getByLabelText('About Setup Checklist')).toHaveTextContent(/GST is optional/i);
+    expect(screen.getByRole('complementary', { name: 'How this works' })).toHaveTextContent(/GST is optional/i);
   });
 
   it('(TAX-02) tax codes are marked "example only" and the help says tuition is usually exempt but to ask the accountant', async () => {
@@ -222,7 +222,10 @@ describe('finance settings (FIN-01 to 07, TAX-01 to 03, FUX-01)', () => {
     expect(screen.queryByText('123456781234')).toBeNull();
     await user.click(screen.getByRole('button', { name: /show the full number/i }));
     const ask = screen.getByRole('button', { name: 'Show Number' });
-    expect(ask).toBeDisabled();
+    // never grey: pressing it says what is missing, and nothing is asked for
+    await user.click(ask);
+    expect(screen.getByRole('alert')).toHaveTextContent('Still needed: Why do you need to see it?');
+    expect(mock.callsTo('/reveal', 'POST')).toHaveLength(0);
     await user.type(screen.getByLabelText(/why do you need to see it/i), 'Checking the cheque book');
     await user.click(ask);
     expect(await screen.findByTestId('revealed-number')).toHaveTextContent('123456781234');
@@ -280,7 +283,7 @@ describe('fee plans and smart assignment (FEE-01 to 04, FUX-05)', () => {
     });
     expect(await screen.findByText(/All classes: 164 students/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Assign 157 Students' }));
-    expect(await screen.findByText(/done 157\. 7 need your decision/i)).toBeInTheDocument();
+    expect(await screen.findByText(/157 students put on a plan\. 7 need your decision/i)).toBeInTheDocument();
     expect(mock.callsTo('/fee-plan-assignments/bulk', 'POST')[0]!.body).toEqual({ sessionId: SESSION_ID, locationId: LOCATION_ID });
   });
 
@@ -313,40 +316,107 @@ describe('fee plans and smart assignment (FEE-01 to 04, FUX-05)', () => {
     expect(screen.queryByText('Neha Rao')).toBeNull();
   });
 
-  it('(FEE-02) the plan builder checks a draft in plain words, then Publish shows how many students it will apply to and the expected money', async () => {
-    const user = userEvent.setup();
-    let ok = false;
-    const mock = renderFinance('/finance/fees?tab=plans', {
-      [`GET ${F}/fee-plans`]: { data: [] },
-      [`POST ${F}/fee-plan-assignments/recommend`]: { data: recommendation() },
-      [`GET ${F}/fee-heads`]: { data: [{ feeHeadId: HEAD_ID, code: 'TUITION', name: 'Tuition Fee', category: 'TUITION', incomeAccountId: 'a1', incomeAccountName: 'Tuition Income', taxCodeId: null, taxCodeName: null, priceMode: 'EXCLUSIVE', isRecurring: true, isOptional: false, isRefundableDeposit: false, status: 'ACTIVE', inUse: false }] },
-      [`POST ${F}/fee-plans`]: { status: 201, data: plan() },
-      [`PATCH ${F}/fee-plan-versions/${VERSION_ID}`]: { data: plan() },
-      [`POST ${F}/fee-plan-versions/${VERSION_ID}/validate`]: () => ({
-        data: ok ? { versionId: VERSION_ID, ok: true, problems: [], impact: { students: 164, expectedPaise: 412_000_000 } } : { versionId: VERSION_ID, ok: false, problems: [{ code: 'TAX_CODE_MISSING', message: 'Tuition Fee has no tax setting. Add a tax code to this fee head.' }], impact: { students: 164, expectedPaise: 412_000_000 } },
-      }),
-      [`POST ${F}/fee-plan-versions/${VERSION_ID}/publish`]: { data: plan({ publishedVersion: version({ state: 'PUBLISHED' }) }) },
-    });
+  const headDto = (over = {}) => ({ feeHeadId: HEAD_ID, code: 'TUITION', name: 'Tuition Fee', category: 'TUITION', incomeAccountId: 'a1', incomeAccountName: 'Tuition Income', taxCodeId: null, taxCodeName: null, priceMode: 'EXCLUSIVE', isRecurring: true, isOptional: false, isRefundableDeposit: false, status: 'ACTIVE', inUse: false, ...over });
+  const builderHandlers = (check: () => unknown, plans: FeePlanDTO[] = []): Handlers => ({
+    [`GET ${F}/fee-plans`]: { data: plans },
+    [`POST ${F}/fee-plan-assignments/recommend`]: { data: recommendation() },
+    [`GET ${F}/fee-heads`]: { data: [headDto()] },
+    [`GET ${F}/chart-of-accounts`]: { data: [] },
+    [`GET ${F}/tax-codes`]: { data: [] },
+    [`POST ${F}/fee-plans/check`]: () => ({ data: check() }),
+    [`POST ${F}/fee-plans`]: { status: 201, data: plan() },
+    [`PATCH ${F}/fee-plans/${PLAN_ID}`]: { data: plan() },
+    [`PATCH ${F}/fee-plan-versions/${VERSION_ID}`]: { data: plan() },
+    [`POST ${F}/fee-plan-versions/${VERSION_ID}/publish`]: { data: plan({ publishedVersion: version({ state: 'PUBLISHED' }) }) },
+  });
+  const impact = { students: 164, expectedPaise: 412_000_000 };
+  const allFine = () => ({ ok: true, problems: [], impact });
+  const noTax = () => ({ ok: false, problems: [{ code: 'TAX_CODE_MISSING', itemIndex: 0, message: 'Tuition Fee has no tax setting. Add a tax code to this fee type.' }], impact });
+  const fillPlan = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.click((await screen.findAllByRole('button', { name: /new fee plan/i }))[0]!);
     await user.type(await screen.findByRole('textbox', { name: /plan name/i }), 'Class VIII 2026-27');
     await pickOption(user, screen.getByRole('combobox', { name: /fee type/i }), /^Tuition Fee/);
     await user.type(screen.getByRole('textbox', { name: /^amount/i }), '4000');
-    await user.click(screen.getByRole('button', { name: 'Save Draft' }));
-    // the check is a list of problems in plain words, and Publish stays off
-    const checks = await screen.findByRole('region', { name: 'Plan checks' });
-    expect(within(checks).getByText(/tuition fee has no tax setting/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Publish…' })).toBeDisabled();
-    expect(mock.callsTo('/finance/fee-plans', 'POST')[0]!.body).toMatchObject({ name: 'Class VIII 2026-27', sessionId: SESSION_ID, items: [{ feeHeadId: HEAD_ID, amountPaise: 400_000, frequency: 'MONTHLY' }] });
+  };
+  const plansMade = (mock: ReturnType<typeof renderFinance>) => mock.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/fee-plans'));
+  const itemsSent = (body: unknown) => (body as { items: { amountPaise: number }[] }).items.map((i) => i.amountPaise);
 
-    ok = true;
-    await user.click(screen.getByRole('button', { name: 'Save Draft' }));
-    expect(await within(await screen.findByRole('region', { name: 'Plan checks' })).findByText(/no problems found/i)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Publish…' }));
-    const dialog = await screen.findByRole('alertdialog');
+  it('(FEE-02) a new plan can be published right away, with no draft first: check, see the effect, confirm', async () => {
+    const user = userEvent.setup();
+    const mock = renderFinance('/finance/fees?tab=plans', builderHandlers(allFine));
+    await fillPlan(user);
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Publish this plan?' });
     expect(within(dialog).getByText('164')).toBeInTheDocument();
     expect(within(dialog).getByText('₹41.2 lakh')).toBeInTheDocument();
+    expect(plansMade(mock)).toHaveLength(0); // looking saves nothing
     await user.click(within(dialog).getByRole('button', { name: 'Publish Plan' }));
     await waitFor(() => expect(mock.callsTo('/publish', 'POST')).toHaveLength(1));
+    expect(plansMade(mock)[0]!.body).toMatchObject({ name: 'Class VIII 2026-27', sessionId: SESSION_ID, items: [{ feeHeadId: HEAD_ID, amountPaise: 400_000, frequency: 'MONTHLY' }] });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('(FEE-02) problems come in a pop-up with a way to fix them, and Save As Draft keeps the work', async () => {
+    const user = userEvent.setup();
+    const mock = renderFinance('/finance/fees?tab=plans', builderHandlers(noTax));
+    await fillPlan(user);
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    const popup = await screen.findByRole('dialog', { name: 'This plan cannot be published yet' });
+    expect(within(popup).getByText(/tuition fee has no tax setting/i)).toBeInTheDocument();
+    expect(within(popup).getByRole('button', { name: 'Open Fee Types' })).toBeInTheDocument();
+    await user.click(within(popup).getByRole('button', { name: 'Save As Draft' }));
+    await waitFor(() => expect(plansMade(mock)).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(mock.callsTo('/publish', 'POST')).toHaveLength(0);
+  });
+
+  it('(FEE-02) Publish on an unfinished plan lists what is missing and marks the fields, without calling the server', async () => {
+    const user = userEvent.setup();
+    const mock = renderFinance('/finance/fees?tab=plans', builderHandlers(allFine));
+    await user.click((await screen.findAllByRole('button', { name: /new fee plan/i }))[0]!);
+    await pickOption(user, await screen.findByRole('combobox', { name: /fee type/i }), /^Tuition Fee/);
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    const popup = await screen.findByRole('dialog', { name: 'This plan cannot be published yet' });
+    const list = within(popup).getByRole('list', { name: 'What to fix' });
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Give the plan a name.', 'Fee line 1: Enter an amount above ₹0.']);
+    expect(within(popup).getByText(/saved as “Untitled fee plan”/)).toBeInTheDocument();
+    await user.click(within(popup).getByRole('button', { name: 'Fix It Now' }));
+    expect(screen.getByRole('textbox', { name: /plan name/i })).toBeInvalid();
+    expect(screen.getByRole('textbox', { name: /^amount/i })).toBeInvalid();
+    expect(mock.callsTo('/check', 'POST')).toHaveLength(0);
+  });
+
+  it('(FEE-02) prices changed after a check are checked again, and the new prices are the ones published', async () => {
+    const user = userEvent.setup();
+    const mock = renderFinance('/finance/fees?tab=plans', builderHandlers(allFine, [plan()]));
+    await user.click(await screen.findByRole('button', { name: 'Open Class VIII 2026-27' }));
+    await user.click(await screen.findByRole('button', { name: 'Publish' }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+    const amount = screen.getByRole('textbox', { name: /^amount/i });
+    await user.clear(amount);
+    await user.type(amount, '4500');
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Publish Plan' }));
+    await waitFor(() => expect(mock.callsTo('/publish', 'POST')).toHaveLength(1));
+    expect(mock.callsTo('/check', 'POST').map((c) => itemsSent(c.body))).toEqual([[400_000], [450_000]]);
+    expect(itemsSent(mock.callsTo(`/fee-plan-versions/${VERSION_ID}`, 'PATCH')[0]!.body)).toEqual([450_000]);
+  });
+
+  it('(FEE-02) closing with unsaved changes asks first; an untouched plan just closes', async () => {
+    const user = userEvent.setup();
+    const mock = renderFinance('/finance/fees?tab=plans', builderHandlers(allFine));
+    await user.click((await screen.findAllByRole('button', { name: /new fee plan/i }))[0]!);
+    await user.click(await screen.findByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await fillPlan(user);
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    const ask = await screen.findByRole('dialog', { name: 'Save your changes?' });
+    await user.click(within(ask).getByRole('button', { name: 'Keep Editing' }));
+    expect(screen.getByRole('textbox', { name: /plan name/i })).toHaveValue('Class VIII 2026-27');
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Save your changes?' })).getByRole('button', { name: 'Don’t Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(plansMade(mock)).toHaveLength(0);
   });
 
   it('(FEE-02) a published plan opens read-only with New Version, and has no Save button', async () => {
@@ -524,7 +594,7 @@ describe('student account, explanation and family (FEE-12 to 14, FUX-07, 08)', (
     expect(screen.queryByRole('button', { name: /(edit|change|set|adjust) (the )?(balance|outstanding)/i })).toBeNull();
     // the money actions are switched on (Part 4): Collect opens Take Payment for this student
     expect(screen.getByRole('link', { name: 'Collect' })).toHaveAttribute('href', `/finance/collect?tab=take&student=${STUDENT_ID}`);
-    for (const label of ['Report Claim', 'Refund', 'Send Reminder']) expect(screen.getByRole('button', { name: label })).toBeEnabled();
+    for (const label of ['Report A Payment', 'Refund', 'Send Reminder']) expect(screen.getByRole('button', { name: label })).toBeEnabled();
     expect(screen.queryByText(/coming soon/i)).toBeNull();
   });
 
@@ -706,7 +776,7 @@ describe('simpler finance pages (old addresses still work)', () => {
     const tabs = screen.getByRole('tablist', { name: 'Reports and books sections' });
     expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Reports', 'GST', 'Month Close', 'Books']);
     expect(within(tabs).getByRole('tab', { name: 'Books' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('radio', { name: 'Entries' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('button', { name: 'Entries' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('(FIN-SIMPLE) Finance Settings has five tabs; Years & Accounts holds both, and the old Years address lands there', async () => {
@@ -719,6 +789,22 @@ describe('simpler finance pages (old addresses still work)', () => {
 });
 
 // ───────────────────────────────────────────────────────────── overview
+
+describe('changing campus (FUX-02)', () => {
+  it('(FUX-02) a screen starts fresh for the new campus, so nothing typed for one campus is saved to another', async () => {
+    const user = userEvent.setup();
+    const second = { ...masterLocation, locationId: 'e9e9e9e9-0000-4000-8000-000000000009', displayName: 'Kharar Campus', isPrimary: false };
+    const mock = renderFinance('/finance/fees?tab=accounts', {
+      [`GET ${API}/master/locations`]: { data: [masterLocation, second] },
+      [`GET ${F}/accounts`]: { data: accountsEmpty },
+      [`GET ${F}/outstanding`]: { data: emptyAging },
+    });
+    await user.type(await screen.findByRole('textbox', { name: 'Search students' }), 'Arjun');
+    await pickOption(user, screen.getByRole('combobox', { name: /campus|location/i }), /Kharar Campus/);
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Search students' })).toHaveValue(''));
+    await waitFor(() => expect(mock.calls.some((c) => JSON.stringify(c).includes(second.locationId))).toBe(true));
+  });
+});
 
 describe('overview (FUX-02)', () => {
   it('(FUX-02) shows the money tiles, the to-do list (once Needs Attention) and what is left of the setup, each with a fix link', async () => {
@@ -893,7 +979,7 @@ describe('Take Payment (FUX-06, COL-02, COL-03)', () => {
 
   it('(FUX-06) shows the live breakdown, oldest bill first, the advance note, and "wait for verification" for UPI', async () => {
     const user = userEvent.setup();
-    renderOps(`/finance/collect?tab=take&student=${STUDENT_ID}`, takeHandlers());
+    const mock = renderOps(`/finance/collect?tab=take&student=${STUDENT_ID}`, takeHandlers());
     const bills = await screen.findByRole('list', { name: 'Open bills' });
     expect(within(bills).getAllByRole('listitem')[0]).toHaveTextContent('BILL/2026-27/000001');
     const box = screen.getByRole('textbox', { name: /amount received/i });
@@ -907,7 +993,9 @@ describe('Take Payment (FUX-06, COL-02, COL-03)', () => {
     expect(screen.getByText(/this will wait for verification/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save And Verify' })).toBeInTheDocument();
     // a bank payment needs its reference before it can be saved
-    expect(screen.getByRole('button', { name: 'Save Payment' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Save Payment' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/still needed: .*(reference|utr)/i);
+    expect(mock.callsTo('/finance/collections', 'POST')).toHaveLength(0);
   });
 
   it('(COL-02) a double click saves once, and the result card shows the receipt with Print, Share and Next Payment', async () => {
@@ -923,10 +1011,13 @@ describe('Take Payment (FUX-06, COL-02, COL-03)', () => {
   });
 
   it('(COL-06) cash with no open shift shows the Open Shift step right there, and Save Payment waits for it', async () => {
-    renderOps(`/finance/collect?tab=take&student=${STUDENT_ID}`, takeHandlers({ [`GET ${F}/cashier-shifts/mine`]: { data: null } }));
+    const user = userEvent.setup();
+    const mock = renderOps(`/finance/collect?tab=take&student=${STUDENT_ID}`, takeHandlers({ [`GET ${F}/cashier-shifts/mine`]: { data: null } }));
     expect(await screen.findByRole('region', { name: 'Open your shift' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open Shift' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save Payment' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Save Payment' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/shift/i);
+    expect(mock.callsTo('/finance/collections', 'POST')).toHaveLength(0);
   });
 });
 
@@ -968,7 +1059,8 @@ describe('verification, cheques and refunds (COL-04, 07, 10)', () => {
   });
 
   it('(COL-10) New Refund shows how much can be refunded and why, before anything is asked', async () => {
-    mockApi('SCHOOL_ADMIN', {
+    const user = userEvent.setup();
+    const mock = mockApi('SCHOOL_ADMIN', {
       [`GET ${F}/students/${STUDENT_ID}/account`]: { data: { studentId: STUDENT_ID, studentName: 'Riya Sharma', admissionNumber: 'GPS/1', className: 'VIII-A', locationId: LOCATION_ID, billedPaise: 0, concessionPaise: 0, taxPaise: 0, creditedPaise: 0, paidPaise: 0, outstandingPaise: 0, overduePaise: 0, advancePaise: 150_000, expectedLaterPaise: 0, assignment: null } },
       [`GET ${F}/refundable`]: { data: { studentId: STUDENT_ID, advancePaise: 150_000, depositPaise: 0, outstandingPaise: 0, openRefundsPaise: 0, refundablePaise: 150_000, sentence: 'The school holds ₹1,500 as an advance and nothing is owed.' } },
     });
@@ -979,7 +1071,9 @@ describe('verification, cheques and refunds (COL-04, 07, 10)', () => {
     );
     expect(await screen.findByText('Can refund up to ₹1,500')).toBeInTheDocument();
     expect(screen.getByText(/holds ₹1,500 as an advance/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Ask For Refund' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Ask For Refund' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Still needed:/);
+    expect(mock.callsTo('/refunds', 'POST')).toHaveLength(0);
   });
 });
 
@@ -1045,6 +1139,38 @@ describe('payroll (FUX-11, 12, PAY-10)', () => {
     expect(ready).not.toHaveAttribute('open');
     // exception first: the Needs action card comes before the folded Ready list
     expect(needs.compareDocumentPosition(ready) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('(FUX-11) Cancel Run asks first, and says nobody has been paid', async () => {
+    const user = userEvent.setup();
+    const mock = renderOps('/finance/payroll?tab=runs', { [`GET ${P}/runs`]: { data: { items: [run({ state: 'CALCULATED' })], total: 1, page: 1, pageSize: 24 } }, [`GET ${P}/runs/${PAY_RUN_ID}/exceptions`]: { data: { runId: PAY_RUN_ID, blockers: 0, items: [] } }, [`POST ${P}/runs/${PAY_RUN_ID}/cancel`]: { data: run({ state: 'CANCELLED' }) } });
+    await user.click(await screen.findByRole('button', { name: 'Cancel Run' }));
+    const ask = await screen.findByRole('alertdialog');
+    expect(ask).toHaveTextContent(/nobody has been paid/i);
+    expect(mock.callsTo('/cancel', 'POST')).toHaveLength(0);
+    await user.click(within(ask).getByRole('button', { name: 'Cancel This Run' }));
+    await waitFor(() => expect(mock.callsTo('/cancel', 'POST')).toHaveLength(1));
+  });
+
+  it('(PAY-04) days that are not a number are never saved as 0: the row says what to change', async () => {
+    const user = userEvent.setup();
+    const mock = renderOps('/finance/payroll?tab=inputs&month=2026-11', {
+      [`GET ${P}/runs`]: { data: { items: [], total: 0, page: 1, pageSize: 24 } },
+      [`GET ${P}/inputs`]: { data: [{ inputId: 'in1', employeeId: 'e1', employeeName: 'Gurpreet Kaur', employeeCode: 'FAC-001', month: '2026-11', workingDays: 26, paidLeaveDays: 0, lopDays: 0, unitsWorked: null, extras: [], source: 'MANUAL' }] },
+      [`GET ${P}/employee-assignments`]: { data: [] },
+      [`PUT ${P}/inputs`]: { data: {} },
+    });
+    const lop = await screen.findByRole('textbox', { name: 'Unpaid leave for Gurpreet Kaur' });
+    await user.clear(lop);
+    await user.type(lop, 'two');
+    expect(screen.getByRole('alert')).toHaveTextContent('Check unpaid leave: use 0 to 31, such as 1 or 0.5.');
+    await user.click(screen.getByRole('button', { name: 'Save days for Gurpreet Kaur' }));
+    expect(mock.calls.filter((c) => c.method !== 'GET')).toHaveLength(0);
+    await user.clear(lop);
+    await user.type(lop, '2');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Save days for Gurpreet Kaur' }));
+    await waitFor(() => expect(mock.calls.find((c) => c.method !== 'GET')?.body).toMatchObject({ employeeId: 'e1', lopDays: 2 }));
   });
 
   it('(PAY-10) the Finalize confirm shows the journal effect in rupees and says it cannot be edited later', async () => {
@@ -1113,6 +1239,29 @@ describe('expenses, close and reports (FIN-13, FIN-15, FUX-13, TAX-06)', () => {
     expect(mock.callsTo('/finance/expenses', 'POST')[0]!.body).toMatchObject({ categoryId: 'cat1', taxableValuePaise: 3_000_000, locationId: LOCATION_ID, paymentMode: 'BANK', bankAccountId: BANK_ID, gstRateBps: 0, description: 'Utilities' });
   });
 
+  it('(FIN-13) an expense whose receipt photo fails to upload is still saved, and the page says so with a way to send it again', async () => {
+    const user = userEvent.setup();
+    let tries = 0;
+    const saved = { expenseId: 'x2', number: 'EXP/2026-27/000002', state: 'POSTED', categoryId: 'cat1', categoryName: 'Utilities', vendorId: null, vendorName: null, locationId: LOCATION_ID, date: '2026-11-20', description: 'Utilities', taxableValuePaise: 50_000, taxPaise: 0, totalPaise: 50_000, paymentMode: 'BANK', needsApproval: false, approved: true, waitingForItc: false, hasEvidence: false, journalId: 'j1', createdByName: 'Test User', taxLines: [], createdAt: '2026-11-20T00:00:00.000Z' };
+    const mock = renderOps('/finance/expenses', {
+      ...spend,
+      [`POST ${F}/expenses`]: { status: 201, data: saved },
+      [`POST ${F}/expenses/x2/evidence`]: () => (++tries === 1 ? { status: 413, error: { code: 'FILE_TOO_LARGE', message: 'This file is too big.' } } : { data: { ...saved, hasEvidence: true } }),
+    });
+    const panel = await screen.findByRole('region', { name: 'Add expense' });
+    await user.click(within(panel).getByRole('button', { name: 'Save Expense' }));
+    expect(within(panel).getByRole('alert')).toHaveTextContent('Still needed: Amount, Category.');
+    await user.type(within(panel).getByRole('textbox', { name: /^amount/i }), '500');
+    await pickOption(user, within(panel).getByRole('combobox', { name: /^category/i }), /utilities/i);
+    await user.upload(within(panel).getByLabelText('Receipt photo'), new File(['x'], 'bill.png', { type: 'image/png' }));
+    await user.click(within(panel).getByRole('button', { name: 'Save Expense' }));
+    expect(await screen.findByText('The receipt photo did not upload')).toBeInTheDocument();
+    expect(screen.getByText('EXP/2026-27/000002 is booked')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Send The Photo Again' }));
+    await waitFor(() => expect(screen.queryByText('The receipt photo did not upload')).toBeNull());
+    expect(mock.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/finance/expenses'))).toHaveLength(1); // one expense, however often the photo is sent
+  });
+
   it('(TAX-06) tax shows only for a taxable purchase, with the three ITC choices and the help card', async () => {
     const user = userEvent.setup();
     renderOps('/finance/expenses', spend);
@@ -1133,13 +1282,27 @@ describe('expenses, close and reports (FIN-13, FIN-15, FUX-13, TAX-06)', () => {
         { key: 'OLD_CLAIMS', title: 'Old payment reports', level: 'WARNING', count: 1, sentence: '1 report is older than 7 days.', fix: null },
       ],
     };
-    renderOps('/finance/accounting?tab=close', { [`GET ${F}/close-readiness`]: { data: readiness } });
+    const user = userEvent.setup();
+    const mock = renderOps('/finance/accounting?tab=close', { [`GET ${F}/close-readiness`]: { data: readiness } });
     expect(await screen.findByTestId('close-headline')).toHaveTextContent('October close: 3 bank items = 3 need attention.');
     const checks = screen.getByRole('list', { name: 'Close checks' });
     expect(within(checks).getByText('Must fix')).toBeInTheDocument();
     expect(within(checks).getByText('Can accept')).toBeInTheDocument();
     expect(within(checks).getByRole('link', { name: 'Fix' })).toHaveAttribute('href', '/finance/banking');
-    expect(screen.getByRole('button', { name: /close period/i })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: /close period/i }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Fix the “Must fix” items above first.');
+    expect(mock.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+  });
+
+  it('(FUX-13) locking a month for good is asked twice, because nobody can undo it', async () => {
+    const user = userEvent.setup();
+    const readiness: CloseReadinessDTO = { periodId: 'p6', periodCode: '2026-10', state: 'CLOSED', blockers: 0, warnings: 0, canClose: false, closedByName: 'Admin', closedAt: null, headline: 'October is closed.', checks: [] };
+    const mock = renderOps('/finance/accounting?tab=close', { [`GET ${F}/close-readiness`]: { data: readiness } });
+    await user.click(await screen.findByRole('button', { name: 'Reopen This Month' }));
+    await user.click(screen.getByRole('button', { name: 'Lock For Good' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Lock October 2026 for good?' });
+    await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    expect(mock.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
   });
 
   it('(FUX-13) a month that has not ended yet cannot be closed: the page says why instead of showing Close Period', async () => {

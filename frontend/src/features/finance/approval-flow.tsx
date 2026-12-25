@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { Alert } from '@/components/ui/alert';
 import { ApprovalBanner } from '@/components/finance/approval-banner';
 import { ApiError } from '@/lib/api';
-import { messageFor } from '@/lib/errors';
+import { ErrorBanner } from './error-banner';
 
 /**
  * The "needs a second person" pattern, shared by every screen that may answer `APPROVAL_REQUIRED` (cancel a receipt, return a
@@ -16,7 +15,7 @@ import { messageFor } from '@/lib/errors';
 export function useApprovalFlow() {
   const [approvalId, setApprovalId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
   /** Runs the change. Returns the result, or `null` when it is waiting for approval or failed (the banner or error says which). */
   async function run<R>(send: (approvalId: string | undefined) => Promise<R>): Promise<R | null> {
@@ -31,7 +30,7 @@ export function useApprovalFlow() {
         const id = (e.details as { approvalId?: string } | undefined)?.approvalId ?? null;
         setApprovalId(id);
         setMessage(e.message);
-      } else setError(messageFor(e));
+      } else setError(e);
       return null;
     }
   }
@@ -42,9 +41,10 @@ export function useApprovalFlow() {
     setError(null);
   };
 
-  const banner = approvalId ? <ApprovalBanner approval={{ summary: message ?? 'This needs a second person to say yes.', requestedByName: null, decision: 'PENDING', decisionReason: null }} /> : null;
+  const waiting = message !== null;
+  const banner = waiting ? <ApprovalBanner approval={{ summary: message || 'This needs a second person to say yes.', requestedByName: null, decision: 'PENDING', decisionReason: null }} /> : null;
   /** The button word after the first try: "Cancel Receipt" becomes "Cancel Receipt Again" once the approver has decided. */
-  const label = (base: string) => (approvalId ? `${base} Again` : base);
-  const errorBox = error ? <Alert tone="danger">{error}</Alert> : null;
-  return { approvalId, waiting: approvalId !== null, banner, error, errorBox, setError, run, reset, label };
+  const label = (base: string) => (waiting ? `${base} Again` : base);
+  const errorBox = error ? <ErrorBanner error={error} /> : null;
+  return { approvalId, waiting, banner, errorBox, run, reset, label };
 }

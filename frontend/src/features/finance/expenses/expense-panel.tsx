@@ -9,9 +9,12 @@ import { ComboboxField, TextField } from '@/components/ui/field';
 import { InfoTip } from '@/components/ui/tooltip';
 import { MoneyField } from '@/components/finance/money';
 import { formatMoney, percentTextToBps } from '@/lib/money';
+import { todayLocal } from '@/lib/format';
+import { SaveButton } from '@/components/sv/save-button';
+import { messageFor } from '@/lib/errors';
 import { useStudentContext } from '../../students/context';
 import { useBankAccounts, useCashAccounts, useFinanceMutation } from '../api';
-import { ChoiceCards, todayLocal } from '../collect/shared';
+import { ChoiceCards } from '../collect/shared';
 import { ErrorBanner } from '../error-banner';
 import { EXPENSE_MODE_LABELS, TIP_ITC } from '../help-copy';
 import { spendApi, useExpenseCategories, useVendors } from '../ops-api';
@@ -33,30 +36,42 @@ export function ExpensePanel() {
   const [date, setDate] = useState(todayLocal());
   const [vendorId, setVendorId] = useState('');
   const [description, setDescription] = useState('');
-  const [mode, setMode] = useState<'BANK' | 'CASH' | 'UNPAID'>('BANK');
+  const [mode, setMode] = useState<'BANK' | 'CASH'>('BANK');
   const [from, setFrom] = useState('');
   const [gst, setGst] = useState(false);
   const [rate, setRate] = useState('18');
   const [itc, setItc] = useState<Itc>('NEEDS_REVIEW');
   const [photo, setPhoto] = useState<File | null>(null);
   const [saved, setSaved] = useState<ExpenseDTO | null>(null);
-  const save = useFinanceMutation(async (body: Record<string, unknown>) => {
-    const e = await spendApi.createExpense(body);
-    if (photo) {
+  const [photoError, setPhotoError] = useState<unknown>(null);
+  const save = useFinanceMutation((body: Record<string, unknown>) => spendApi.createExpense(body), { quiet: true });
+  const attach = useFinanceMutation(
+    (v: { expenseId: string; file: File }) => {
       const form = new FormData();
-      form.append('file', photo);
-      return spendApi.attachEvidence(e.expenseId, form).catch(() => e);
+      form.append('file', v.file);
+      return spendApi.attachEvidence(v.expenseId, form);
+    },
+    { quiet: true },
+  );
+  /** The expense is saved by now. A photo that fails to upload is said out loud, with a way to send it again. */
+  const sendPhoto = async (expense: ExpenseDTO, file: File) => {
+    setPhotoError(null);
+    try {
+      setSaved(await attach.mutateAsync({ expenseId: expense.expenseId, file }));
+    } catch (e) {
+      setPhotoError(e);
     }
-    return e;
-  }, { quiet: true });
+  };
 
   const category = categories.data?.find((c) => c.categoryId === categoryId);
   const activeBanks = (banks.data ?? []).filter((b) => b.status === 'ACTIVE');
   const activeCash = (cash.data ?? []).filter((c) => c.status === 'ACTIVE');
   const account = from || (mode === 'BANK' ? activeBanks.find((b) => b.purpose === 'OPERATING')?.bankAccountId ?? activeBanks[0]?.bankAccountId : activeCash[0]?.cashAccountId) || '';
-  const bps = gst ? percentTextToBps(rate) ?? 0 : 0;
+  const typedBps = percentTextToBps(rate);
+  const rateError = gst && (typedBps === null || typedBps < 0 || typedBps > 10_000) ? 'Enter a number, such as 18.' : undefined;
+  const bps = gst && !rateError ? (typedBps ?? 0) : 0;
   const taxPaise = amount ? Math.round((amount * bps) / 10000) : 0;
-  const ready = !!amount && !!categoryId && !!date && !!ctx.locationId && (mode !== 'UNPAID' || !!vendorId) && (mode !== 'BANK' || !!account);
+  const noAccount = mode === 'BANK' ? banks.data && activeBanks.length === 0 : cash.data && activeCash.length === 0;
 
   const reset = () => {
     setSaved(null);
@@ -65,6 +80,8 @@ export function ExpensePanel() {
     setVendorId('');
     setGst(false);
     setPhoto(null);
+    setPhotoError(null);
+    setItc('NEEDS_REVIEW');
   };
   const submit = () =>
     save.mutate(
@@ -76,11 +93,16 @@ export function ExpensePanel() {
         ...(vendorId ? { vendorId } : {}),
         locationId: ctx.locationId,
         paymentMode: mode,
-        ...(mode === 'BANK' ? { bankAccountId: account } : mode === 'CASH' && account ? { cashAccountId: account } : {}),
+        ...(mode === 'BANK' ? { bankAccountId: account } : { cashAccountId: account }),
         gstRateBps: bps,
         ...(gst ? { itcStatus: itc } : {}),
       },
-      { onSuccess: setSaved },
+      {
+        onSuccess: (e) => {
+          setSaved(e);
+          if (photo) void sendPhoto(e, photo);
+        },
+      },
     );
 
   if (saved)
@@ -103,7 +125,16 @@ export function ExpensePanel() {
             </span>
           </Alert>
         )}
-        <Button className="mt-3" onClick={reset}>
+        {attach.isPending && <p className="mt-2 text-sm text-muted">Uploading the receipt photo…</p>}
+        {photoError !== null && photo && (
+          <Alert tone="warning" className="mt-2" title="The receipt photo did not upload">
+            The expense is saved without it. {messageFor(photoError)}{' '}
+            <button type="button" className="font-semibold text-brand underline-offset-4 hover:underline" onClick={() => void sendPhoto(saved, photo)}>
+              Send The Photo Again
+            </button>
+          </Alert>
+        )}
+        <Button className="mt-3" disabled={attach.isPending} onClick={reset}>
           Add Another
         </Button>
       </Card>
@@ -112,7 +143,7 @@ export function ExpensePanel() {
   return (
     <Card aria-label="Add expense">
       <CardHeader>
-        <CardTitle>Add Expense</CardTitle>
+        <CardTitle>Add an expense</CardTitle>
       </CardHeader>
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-3">
@@ -127,7 +158,7 @@ export function ExpensePanel() {
             options={(categories.data ?? []).filter((c) => c.status === 'ACTIVE').map((c) => ({ value: c.categoryId, label: c.name, hint: c.accountName ?? undefined }))}
           />
           <TextField label="Date" type="date" required value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value)} />
-          <ComboboxField label="Vendor" required={mode === 'UNPAID'} value={vendorId} onChange={setVendorId} placeholder="No vendor" searchPlaceholder="Search vendors…" options={[{ value: '', label: 'No vendor' }, ...(vendors.data ?? []).filter((v) => v.status === 'ACTIVE').map((v) => ({ value: v.vendorId, label: v.name, hint: v.gstin ?? undefined }))]} hint={mode === 'UNPAID' ? 'Needed when it is not paid yet.' : 'Optional.'} />
+          <ComboboxField label="Vendor" value={vendorId} onChange={setVendorId} placeholder="No vendor" searchPlaceholder="Search vendors…" options={[{ value: '', label: 'No vendor' }, ...(vendors.data ?? []).filter((v) => v.status === 'ACTIVE').map((v) => ({ value: v.vendorId, label: v.name, hint: v.gstin ?? undefined }))]} hint="Optional." />
           <TextField label="What for?" value={description} onChange={(e) => setDescription(e.target.value)} hint="Optional. Example: Electricity bill October." maxLength={150} />
           <div className="space-y-1.5">
             <label htmlFor="expense-photo" className="text-sm font-semibold text-ink">
@@ -137,7 +168,7 @@ export function ExpensePanel() {
             <p className="text-[13px] text-muted">Optional. A photo of the bill or receipt.</p>
           </div>
         </div>
-        <ChoiceCards<'BANK' | 'CASH' | 'UNPAID'>
+        <ChoiceCards<'BANK' | 'CASH'>
           label="How was it paid?"
           value={mode}
           onChange={(m) => {
@@ -155,7 +186,14 @@ export function ExpensePanel() {
           </Link>{' '}
           instead, so it can be paid when it is due.
         </p>
-        {mode !== 'UNPAID' && (
+        {noAccount ? (
+          <Alert tone="warning">
+            There is no {mode === 'BANK' ? 'bank account' : 'cash box'} yet.{' '}
+            <Link to="/finance/settings?tab=bank" className="font-semibold text-brand underline-offset-4 hover:underline">
+              Open Bank & Cash
+            </Link>
+          </Alert>
+        ) : (
           <ComboboxField
             label={mode === 'BANK' ? 'Bank account' : 'Cash box'}
             required
@@ -173,7 +211,7 @@ export function ExpensePanel() {
         {gst && (
           <section aria-label="GST on this purchase" className="space-y-3 rounded-xl border border-line p-3">
             <div className="flex flex-wrap items-end gap-3">
-              <TextField label="GST rate %" required value={rate} onChange={(e) => setRate(e.target.value)} containerClassName="w-28" inputMode="decimal" />
+              <TextField label="GST rate %" required value={rate} onChange={(e) => setRate(e.target.value)} containerClassName="w-40" inputMode="decimal" error={rateError} />
               <p className="pb-2 text-sm">
                 GST {formatMoney(taxPaise)} · total {formatMoney((amount ?? 0) + taxPaise)}
               </p>
@@ -196,9 +234,18 @@ export function ExpensePanel() {
         )}
         {!ctx.locationId && <Alert tone="warning">Choose a campus in the bar at the top first.</Alert>}
         {save.error && <ErrorBanner error={save.error} />}
-        <Button disabled={!ready} loading={save.isPending} loadingText="Saving…" onClick={submit}>
-          Save Expense
-        </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <SaveButton
+            noteClassName="sm:mr-0"
+            needs={[!amount && 'Amount', !categoryId && 'Category', !date && 'Date', !ctx.locationId && 'A campus', !account && (mode === 'BANK' ? 'Bank account' : 'Cash box')]}
+            problem={rateError ? `GST rate: ${rateError}` : date > todayLocal() ? 'The date is in the future.' : null}
+            loading={save.isPending}
+            loadingText="Saving…"
+            onClick={submit}
+          >
+            Save Expense
+          </SaveButton>
+        </div>
       </div>
     </Card>
   );

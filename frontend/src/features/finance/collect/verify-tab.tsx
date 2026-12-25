@@ -14,13 +14,15 @@ import { TabIntro } from '@/components/sv/help';
 import { Modal } from '@/components/sv/modal';
 import { Money, MoneyField } from '@/components/finance/money';
 import { messageFor } from '@/lib/errors';
-import { formatDateOnly } from '@/lib/format';
+import { formatDateOnly, todayLocal } from '@/lib/format';
 import { formatMoney } from '@/lib/money';
+import { SaveButton } from '@/components/sv/save-button';
+import { ReasonDialog } from '@/components/finance/reason-dialog';
 import { useBankAccounts, useFinanceMutation } from '../api';
 import { ErrorBanner } from '../error-banner';
 import { FLAG_LABELS, METHOD_LABELS, TIP_CLAIM_VS_COLLECTION, TIP_VERIFY, VERIFY_INTRO } from '../help-copy';
 import { collectApi, openBlob, useVerificationQueue } from '../ops-api';
-import { PaymentResultCard, todayLocal } from './shared';
+import { PaymentResultCard } from './shared';
 
 const verifyCall = (item: VerificationItemDTO, body: Record<string, unknown>) => (item.kind === 'CLAIM' ? collectApi.verifyClaim(item.id, body) : collectApi.verify(item.id, body));
 const rejectCall = (item: VerificationItemDTO, reason: string): Promise<unknown> => (item.kind === 'CLAIM' ? collectApi.rejectClaim(item.id, reason) : collectApi.reject(item.id, reason));
@@ -61,9 +63,9 @@ function VerifyDialog({ item, mismatch, onClose, onDone }: { item: VerificationI
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={!seen || !seenOn} loading={run.isPending} loadingText="Saving…" onClick={() => void submit()}>
+          <SaveButton needs={[!seen && 'Amount seen in the bank', !seenOn && 'Seen on']} loading={run.isPending} loadingText="Saving…" onClick={() => void submit()}>
             {differs ? `Verify ${seen ? formatMoney(seen) : ''}` : 'Verify'}
-          </Button>
+          </SaveButton>
         </>
       }
     >
@@ -73,7 +75,7 @@ function VerifyDialog({ item, mismatch, onClose, onDone }: { item: VerificationI
           <MoneyField label="Amount seen in the bank" value={seen} onChange={setSeen} required labelAside={<InfoTip label="About verify">{TIP_VERIFY}</InfoTip>} />
           <TextField label="Seen on" type="date" required value={seenOn} max={todayLocal()} onChange={(e) => setSeenOn(e.target.value)} />
         </div>
-        {differs && <Alert tone="warning">Reported {formatMoney(item.amountPaise)}, seen {formatMoney(seen!)}. Only {formatMoney(seen!)} will be received.</Alert>}
+        {differs && !!seen && <Alert tone="warning">Reported {formatMoney(item.amountPaise)}, seen {formatMoney(seen)}. Only {formatMoney(seen)} will be received.</Alert>}
         <ComboboxField label="Bank account" value={bankId} onChange={setBankId} placeholder="The usual fees account" searchPlaceholder="Search accounts…" options={(banks.data ?? []).filter((b) => b.status === 'ACTIVE').map((b) => ({ value: b.bankAccountId, label: b.label, hint: b.accountNumberMasked }))} hint="Optional." />
         {item.suggestion && (
           <label className="flex items-start gap-2 rounded-xl border border-line px-3 py-2 text-sm">
@@ -86,47 +88,6 @@ function VerifyDialog({ item, mismatch, onClose, onDone }: { item: VerificationI
         <TextareaField label="Note" value={note} onChange={(e) => setNote(e.target.value)} hint="Optional. Example: Seen in the bank app at 11 am." maxLength={300} />
         {error !== null && <ErrorBanner error={error} />}
       </div>
-    </Modal>
-  );
-}
-
-function RejectDialog({ item, onClose }: { item: VerificationItemDTO; onClose: () => void }) {
-  const [reason, setReason] = useState('');
-  const run = useFinanceMutation((r: string) => rejectCall(item, r), { quiet: true });
-  const [error, setError] = useState<unknown>(null);
-  return (
-    <Modal
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title="Reject this payment report"
-      description="Nothing is received and no bill changes. The family sees the reason."
-      footer={
-        <>
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            variant="destructive"
-            disabled={!reason.trim()}
-            loading={run.isPending}
-            loadingText="Rejecting…"
-            onClick={() =>
-              run.mutate(reason.trim(), {
-                onSuccess: () => {
-                  toast.success('Rejected. Nothing was received.');
-                  onClose();
-                },
-                onError: setError,
-              })
-            }
-          >
-            Reject
-          </Button>
-        </>
-      }
-    >
-      <TextareaField label="Why?" required value={reason} onChange={(e) => setReason(e.target.value)} hint="Example: No such payment in the bank on that date." maxLength={300} />
-      {error !== null && <ErrorBanner error={error} className="mt-3" />}
     </Modal>
   );
 }
@@ -145,7 +106,7 @@ function QueueRow({ item, onVerify, onMismatch, onReject, onFast, fastBusy }: { 
     }
   };
   return (
-    <li className="space-y-2 rounded-xl border border-line bg-white px-4 py-3" aria-label={`${item.students.map((s) => s.studentName).join(' and ')} ${formatMoney(item.amountPaise)}`}>
+    <li className="space-y-2 rounded-card border border-line bg-white px-4 py-3 shadow-card" aria-label={`${item.students.map((s) => s.studentName).join(' and ')} ${formatMoney(item.amountPaise)}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <Money paise={item.amountPaise} strong className="text-lg" />
         <b>{item.students.map((s) => s.studentName).join(', ')}</b>
@@ -201,6 +162,8 @@ export function VerifyTab() {
   const [fastId, setFastId] = useState<string | null>(null);
   const fast = useFinanceMutation((item: VerificationItemDTO) => verifyCall(item, { amountSeenPaise: item.amountPaise, evidence: { seenOn: todayLocal(), statementLineId: item.suggestion!.lineId }, bankAccountId: item.suggestion!.bankAccountId }), { quiet: true });
 
+  const reject = useFinanceMutation((v: { item: VerificationItemDTO; reason: string }) => rejectCall(v.item, v.reason), { quiet: true, success: 'Rejected. Nothing was received.' });
+
   const runFast = (item: VerificationItemDTO) => {
     setFastId(item.id);
     fast.mutate(item, { onSuccess: setDone, onError: (e) => toast.error(messageFor(e)), onSettled: () => setFastId(null) });
@@ -208,7 +171,7 @@ export function VerifyTab() {
 
   return (
     <div className="space-y-4">
-      <TabIntro title="To check">{VERIFY_INTRO}</TabIntro>
+      <TabIntro title="How this works">{VERIFY_INTRO}</TabIntro>
       {done && (
         <div className="space-y-2">
           <PaymentResultCard result={done} />
@@ -255,7 +218,17 @@ export function VerifyTab() {
           }}
         />
       )}
-      {dialog?.mode === 'reject' && <RejectDialog item={dialog.item} onClose={() => setDialog(null)} />}
+      {dialog?.mode === 'reject' && (
+        <ReasonDialog
+          title="Reject this payment report"
+          description="Nothing is received and no bill changes. The family sees the reason."
+          hint="Example: No such payment in the bank on that date."
+          confirmLabel="Reject"
+          loadingLabel="Rejecting…"
+          onConfirm={(reason) => reject.mutateAsync({ item: dialog.item, reason })}
+          onClose={() => setDialog(null)}
+        />
+      )}
     </div>
   );
 }

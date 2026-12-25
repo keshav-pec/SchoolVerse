@@ -13,33 +13,14 @@ import { HelpHeading, TabIntro } from '@/components/sv/help';
 import { Modal } from '@/components/sv/modal';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
 import { ApiError } from '@/lib/api';
-import { messageFor } from '@/lib/errors';
+import { SaveButton } from '@/components/sv/save-button';
+import { ChipPicker } from '@/components/sv/chips';
 import { useActiveLocations } from '../../academic/api';
 import { financeApi, useBankAccounts, useCashAccounts, useFinanceMutation } from '../api';
 import { BANK_INTRO, BANK_PURPOSE_LABELS } from '../help-copy';
+import { ErrorBanner } from '../error-banner';
 
 const campusNames = (ids: string[], locations: MasterLocationDTO[]) => (ids.length === 0 ? 'Every campus' : ids.map((id) => locations.find((l) => l.locationId === id)?.displayName ?? 'A campus').join(', '));
-
-/** Campus chips: leave all unticked for "every campus". */
-function CampusChips({ value, onChange, locations }: { value: string[]; onChange: (ids: string[]) => void; locations: MasterLocationDTO[] }) {
-  return (
-    <fieldset className="space-y-2">
-      <legend className="text-sm font-semibold">Which campuses use it?</legend>
-      <p className="text-[13px] text-muted">Leave all unticked for every campus.</p>
-      <div className="flex flex-wrap gap-2">
-        {locations.map((l) => {
-          const on = value.includes(l.locationId);
-          return (
-            <label key={l.locationId} className={`flex min-h-10 cursor-pointer items-center gap-2 rounded-pill border px-3 text-sm ${on ? 'border-brand bg-brand-soft font-semibold text-brand' : 'border-line bg-white'}`}>
-              <input type="checkbox" className="sr-only" checked={on} onChange={(e) => onChange(e.target.checked ? [...value, l.locationId] : value.filter((i) => i !== l.locationId))} />
-              {l.displayName}
-            </label>
-          );
-        })}
-      </div>
-    </fieldset>
-  );
-}
 
 /** Bank & Cash: the school's bank accounts and cash boxes. The full account number stays hidden. */
 export function BankTab() {
@@ -53,7 +34,7 @@ export function BankTab() {
 
   return (
     <div className="space-y-4">
-      <TabIntro title="Bank & Cash" need="required">
+      <TabIntro title="How this works" need="required">
         {BANK_INTRO}
       </TabIntro>
       <Card>
@@ -115,6 +96,8 @@ export function BankTab() {
             </Button>
           </Can>
         </CardHeader>
+        {cash.isLoading && <Skeleton className="h-16" />}
+        {cash.isError && <ErrorState error={cash.error} onRetry={() => void cash.refetch()} retrying={cash.isFetching} />}
         {cash.data?.length === 0 && <p className="text-sm text-muted">No cash box yet.</p>}
         <ul className="divide-y divide-line text-sm" aria-label="Cash boxes">
           {cash.data?.map((c) => (
@@ -171,7 +154,8 @@ function BankForm({ bank, onClose, locations }: { bank: BankAccountDTO | null; o
     },
     { success: bank ? 'Bank account saved.' : 'Bank account added.', quiet: true },
   );
-  const ready = label.trim() !== '' && bankName.trim() !== '' && (bank ? true : /^\d{6,20}$/.test(number.trim()) && ifsc.trim() !== '');
+  const numberError = number.trim() !== '' && !/^\d{6,20}$/.test(number.trim()) ? 'Use 6 to 20 digits.' : undefined;
+  const ifscError = ifsc.trim() !== '' && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc.trim()) ? 'It has 11 letters and numbers, like SBIN0001234.' : undefined;
 
   return (
     <div className="space-y-3">
@@ -189,10 +173,11 @@ function BankForm({ bank, onClose, locations }: { bank: BankAccountDTO | null; o
           autoComplete="off"
           hint={bank ? 'Leave empty to keep the same number. Changing it needs approval.' : '6 to 20 digits.'}
           maxLength={20}
+          error={number.trim().length >= 6 || /\D/.test(number) ? numberError : undefined}
         />
-        <TextField label="IFSC" required={!bank} value={ifsc} onChange={(e) => setIfsc(e.target.value.toUpperCase())} hint={bank ? 'Changing the IFSC needs approval.' : 'Example: SBIN0001234.'} maxLength={11} />
+        <TextField label="IFSC" required value={ifsc} onChange={(e) => setIfsc(e.target.value.toUpperCase())} hint={bank ? 'Changing the IFSC needs approval.' : 'Example: SBIN0001234.'} maxLength={11} error={ifsc.trim().length === 11 ? ifscError : undefined} />
       </div>
-      <CampusChips value={campuses} onChange={setCampuses} locations={locations} />
+      <ChipPicker legend="Which campuses use it?" hint="Leave all unticked for every campus." options={locations.map((l) => ({ value: l.locationId, label: l.displayName }))} value={campuses} onChange={setCampuses} />
       {bank && (
         <label className="flex items-center gap-3 text-sm">
           <input type="checkbox" className="size-5 accent-[var(--color-brand)]" checked={active} onChange={(e) => setActive(e.target.checked)} /> Switched on
@@ -203,14 +188,15 @@ function BankForm({ bank, onClose, locations }: { bank: BankAccountDTO | null; o
           The other details were saved. The account number or IFSC will change after a second person approves it in Settings → Approvals.
         </Alert>
       )}
-      {!waiting && !!error && <Alert tone="danger">{messageFor(error)}</Alert>}
+      {!waiting && !!error && <ErrorBanner error={error} />}
       <div className="flex justify-end gap-2">
         <Button variant="outline" onClick={onClose}>
           {waiting ? 'Close' : 'Cancel'}
         </Button>
         {!waiting && (
-          <Button
-            disabled={!ready}
+          <SaveButton
+            needs={[!label.trim() && 'Name for this account', !bankName.trim() && 'Bank', !bank && !number.trim() && 'Account number', !ifsc.trim() && 'IFSC']}
+            problem={numberError ? `Account number: ${numberError}` : ifscError ? `IFSC: ${ifscError}` : null}
             loading={save.isPending}
             loadingText="Saving…"
             onClick={async () => {
@@ -225,7 +211,7 @@ function BankForm({ bank, onClose, locations }: { bank: BankAccountDTO | null; o
             }}
           >
             {bank ? 'Save Changes' : 'Add Bank Account'}
-          </Button>
+          </SaveButton>
         )}
       </div>
     </div>
@@ -236,7 +222,7 @@ function BankForm({ bank, onClose, locations }: { bank: BankAccountDTO | null; o
 function RevealModal({ bank, onClose }: { bank: BankAccountDTO | null; onClose: () => void }) {
   const [reason, setReason] = useState('');
   const [number, setNumber] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const reveal = useFinanceMutation((v: { id: string; reason: string }) => financeApi.revealBank(v.id, v.reason), { quiet: true });
   const close = () => {
     setReason('');
@@ -259,13 +245,13 @@ function RevealModal({ bank, onClose }: { bank: BankAccountDTO | null; onClose: 
       ) : (
         <div className="space-y-3">
           <TextareaField label="Why do you need to see it?" required value={reason} onChange={(e) => setReason(e.target.value)} hint="The reason is written in the school’s record." maxLength={300} />
-          {error && <Alert tone="danger">{error}</Alert>}
+          {error !== null && <ErrorBanner error={error} />}
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={close}>
               Cancel
             </Button>
-            <Button
-              disabled={reason.trim() === ''}
+            <SaveButton
+              needs={[!reason.trim() && 'Why do you need to see it?']}
               loading={reveal.isPending}
               loadingText="Opening…"
               onClick={async () => {
@@ -273,12 +259,12 @@ function RevealModal({ bank, onClose }: { bank: BankAccountDTO | null; onClose: 
                 try {
                   setNumber((await reveal.mutateAsync({ id: bank!.bankAccountId, reason: reason.trim() })).accountNumber);
                 } catch (e) {
-                  setError(messageFor(e));
+                  setError(e);
                 }
               }}
             >
               Show Number
-            </Button>
+            </SaveButton>
           </div>
         </div>
       )}
@@ -298,24 +284,24 @@ function CashForm({ cash, onClose, locations }: { cash: CashAccountDTO | null; o
   const [label, setLabel] = useState(cash?.label ?? '');
   const [campuses, setCampuses] = useState<string[]>(cash?.locationIds ?? []);
   const [active, setActive] = useState(cash ? cash.status === 'ACTIVE' : true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const save = useFinanceMutation(() => (cash ? financeApi.updateCash(cash.cashAccountId, { label: label.trim(), locationIds: campuses, status: active ? 'ACTIVE' : 'INACTIVE' }) : financeApi.createCash({ label: label.trim(), locationIds: campuses })), { success: 'Cash box saved.', quiet: true });
   return (
     <div className="space-y-3">
       <TextField label="Name" required value={label} onChange={(e) => setLabel(e.target.value)} hint="Example: Front office cash." maxLength={80} />
-      <CampusChips value={campuses} onChange={setCampuses} locations={locations} />
+      <ChipPicker legend="Which campuses use it?" hint="Leave all unticked for every campus." options={locations.map((l) => ({ value: l.locationId, label: l.displayName }))} value={campuses} onChange={setCampuses} />
       {cash && (
         <label className="flex items-center gap-3 text-sm">
           <input type="checkbox" className="size-5 accent-[var(--color-brand)]" checked={active} onChange={(e) => setActive(e.target.checked)} /> Switched on
         </label>
       )}
-      {error && <Alert tone="danger">{error}</Alert>}
+      {error !== null && <ErrorBanner error={error} />}
       <div className="flex justify-end gap-2">
         <Button variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button
-          disabled={label.trim() === ''}
+        <SaveButton
+          needs={[!label.trim() && 'Name']}
           loading={save.isPending}
           loadingText="Saving…"
           onClick={async () => {
@@ -324,12 +310,12 @@ function CashForm({ cash, onClose, locations }: { cash: CashAccountDTO | null; o
               await save.mutateAsync();
               onClose();
             } catch (e) {
-              setError(messageFor(e));
+              setError(e);
             }
           }}
         >
           Save Cash Box
-        </Button>
+        </SaveButton>
       </div>
     </div>
   );

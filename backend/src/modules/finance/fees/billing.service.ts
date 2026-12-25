@@ -13,7 +13,8 @@ import { formatMoney } from '../core/money';
 import { studentLabels } from '../core/people';
 import { issueDocument } from './documents';
 import { awardActiveOn, buildBill, loadAwards, loadEngine, type Engine, type StudentAward } from './engine';
-import { planFor, publishedPlans, studentTypeOf } from './assignment.service';
+import { planFor, publishedPlans } from './assignment.service';
+import { studentTypeOf } from './plan.service';
 import { BillingRun, BillingRunRow, FeeDocument, StudentFeeAssignment, type BillingRunDoc, type BillingRunRowDoc, type FeeDocumentDoc, type StudentFeeAssignmentDoc } from './models';
 import { sessionMonths } from './schedule';
 

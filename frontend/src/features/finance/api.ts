@@ -34,6 +34,7 @@ import type {
   OutstandingDTO,
   ParentFeeSummaryDTO,
   ParentStudentFeesDTO,
+  PlanCheckDTO,
   PlanValidationDTO,
   RevealedBankNumberDTO,
   StudentAccountDTO,
@@ -185,6 +186,8 @@ export const financeApi = {
   createFeeHead: (body: Record<string, unknown>) => api.post<FeeHeadDTO>('/finance/fee-heads', body),
   updateFeeHead: (id: string, body: Record<string, unknown>) => api.patch<FeeHeadDTO>(`/finance/fee-heads/${id}`, body),
   createPlan: (body: Record<string, unknown>) => api.post<FeePlanDTO>('/finance/fee-plans', body),
+  /** Checks a plan that is still on the screen. Nothing is saved. */
+  checkPlan: (body: Record<string, unknown>) => api.post<PlanCheckDTO>('/finance/fee-plans/check', body),
   updatePlan: (id: string, body: Record<string, unknown>) => api.patch<FeePlanDTO>(`/finance/fee-plans/${id}`, body),
   createVersion: (planId: string, body: Record<string, unknown> = {}) => api.post<FeePlanDTO>(`/finance/fee-plans/${planId}/versions`, body),
   updateVersion: (versionId: string, body: Record<string, unknown>) => api.patch<FeePlanDTO>(`/finance/fee-plan-versions/${versionId}`, body),

@@ -1,5 +1,5 @@
 import { useState, type ComponentType, type ReactNode } from 'react';
-import { CircleCheck, Download, Hourglass, Printer, Share2 } from 'lucide-react';
+import { CircleCheck, Hourglass, Printer, Share2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { CollectionResultDTO } from '@shared';
 import { Button } from '@/components/ui/button';
@@ -7,11 +7,9 @@ import { Money } from '@/components/finance/money';
 import { messageFor } from '@/lib/errors';
 import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/utils';
+import { formatDateOnly } from '@/lib/format';
 import { openPdf } from '../api';
 import { METHOD_LABELS } from '../help-copy';
-
-/** Today in the school's own time, as `YYYY-MM-DD`. */
-export const todayLocal = () => new Date().toLocaleDateString('en-CA');
 
 /** A row of big tap targets for a pick-one choice that has only a few options (payment method, ITC decision). */
 export function ChoiceCards<T extends string>({
@@ -73,7 +71,7 @@ export function PaymentResultCard({ result, onNext }: { result: CollectionResult
   };
   const share = async () => {
     const text = r
-      ? `Receipt ${r.number}: ${formatMoney(r.amountPaise)} received on ${r.receivedOn} by ${METHOD_LABELS[r.method] ?? r.method}.`
+      ? `Receipt ${r.number}: ${formatMoney(r.amountPaise)} received on ${formatDateOnly(r.receivedOn)} by ${METHOD_LABELS[r.method] ?? r.method}.`
       : `Payment ${c.provisionalNumber ?? ''} of ${formatMoney(c.amountPaise)} is recorded and waits for the school to check it.`;
     try {
       if (navigator.share) await navigator.share({ text });
@@ -95,7 +93,7 @@ export function PaymentResultCard({ result, onNext }: { result: CollectionResult
         {result.repeated && <b>This payment was already saved. Nothing was added twice. </b>}
         <Money paise={c.amountPaise} strong /> by {METHOD_LABELS[c.method] ?? c.method}
         {c.students.length ? ` for ${c.students.map((s) => s.studentName).join(' and ')}` : ''}.{' '}
-        {r ? 'The bills are paid.' : c.method === 'CHEQUE' ? 'A receipt is made only after the cheque clears.' : 'This will wait for verification. The receipt comes after the money is checked in the bank.'}
+        {r ? (r.lines.length ? 'It is taken off the bills below.' : '') : c.method === 'CHEQUE' ? 'A receipt is made only after the cheque clears.' : 'This will wait for verification. The receipt comes after the money is checked in the bank.'}
         {r && r.advancePaise > 0 && <> {formatMoney(r.advancePaise)} is kept as an advance.</>}
       </p>
       {r && r.lines.length > 0 && (
@@ -112,14 +110,9 @@ export function PaymentResultCard({ result, onNext }: { result: CollectionResult
       )}
       <div className="mt-3 flex flex-wrap gap-2">
         {r && (
-          <>
-            <Button size="sm" variant="outline" onClick={() => void open()} loading={busy} loadingText="Opening…">
-              <Printer /> Print
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => void open()} disabled={busy}>
-              <Download /> Download
-            </Button>
-          </>
+          <Button size="sm" variant="outline" onClick={() => void open()} loading={busy} loadingText="Opening…">
+            <Printer /> Print
+          </Button>
         )}
         <Button size="sm" variant="outline" onClick={() => void share()}>
           <Share2 /> Share

@@ -11,26 +11,26 @@ import { Modal } from '@/components/sv/modal';
 import { Pager } from '@/components/sv/pager';
 import { Money, MoneyField } from '@/components/finance/money';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
-import { formatDateOnly } from '@/lib/format';
+import { formatDateOnly, todayLocal } from '@/lib/format';
 import { formatMoney } from '@/lib/money';
-import { cn } from '@/lib/utils';
+import { SaveButton } from '@/components/sv/save-button';
+import { FilterPills } from '@/components/sv/chips';
 import { useFinanceMutation } from '../api';
 import { useApprovalFlow } from '../approval-flow';
 import { ErrorBanner } from '../error-banner';
 import { CHEQUES_INTRO } from '../help-copy';
 import { collectApi, useCollections } from '../ops-api';
-import { todayLocal } from './shared';
 
 const STATES = [
-  { id: 'RECEIVED', label: 'Received' },
-  { id: 'DEPOSITED', label: 'Deposited' },
-  { id: 'CLEARED', label: 'Cleared' },
-  { id: 'RETURNED', label: 'Returned' },
+  { value: 'RECEIVED', label: 'Received' },
+  { value: 'DEPOSITED', label: 'Deposited' },
+  { value: 'CLEARED', label: 'Cleared' },
+  { value: 'RETURNED', label: 'Returned' },
 ] as const;
 
 function ClearDialog({ cheque, onClose }: { cheque: CollectionDTO; onClose: () => void }) {
   const [date, setDate] = useState(todayLocal());
-  const run = useFinanceMutation(() => collectApi.clear(cheque.collectionId, { clearedOn: date }), { success: (r) => (r.receipt ? `Cleared. Receipt ${r.receipt.number} is issued.` : 'Cleared.') });
+  const run = useFinanceMutation(() => collectApi.clear(cheque.collectionId, { clearedOn: date }), { quiet: true, success: (r) => (r.receipt ? `Cleared. Receipt ${r.receipt.number} is issued.` : 'Cleared.') });
   return (
     <Modal
       open
@@ -42,9 +42,9 @@ function ClearDialog({ cheque, onClose }: { cheque: CollectionDTO; onClose: () =
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button loading={run.isPending} loadingText="Saving…" disabled={!date} onClick={() => run.mutate(undefined, { onSuccess: onClose })}>
+          <SaveButton needs={[!date && 'Cleared on']} loading={run.isPending} loadingText="Saving…" onClick={() => run.mutate(undefined, { onSuccess: onClose })}>
             Mark Cleared
-          </Button>
+          </SaveButton>
         </>
       }
     >
@@ -77,9 +77,9 @@ function ReturnDialog({ cheque, onClose }: { cheque: CollectionDTO; onClose: () 
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="destructive" disabled={!reason.trim()} loading={run.isPending} loadingText="Saving…" onClick={() => void submit()}>
+          <SaveButton variant="destructive" needs={[!reason.trim() && 'Why did the bank return it?']} loading={run.isPending} loadingText="Saving…" onClick={() => void submit()}>
             {flow.label('Mark Returned')}
-          </Button>
+          </SaveButton>
         </>
       }
     >
@@ -95,7 +95,7 @@ function ReturnDialog({ cheque, onClose }: { cheque: CollectionDTO; onClose: () 
 
 /** Cheques by state, with Deposit, Clear and Return. A receipt is made only after a cheque clears. */
 export function ChequesTab() {
-  const [state, setState] = useState<(typeof STATES)[number]['id']>('RECEIVED');
+  const [state, setState] = useState<string>('RECEIVED');
   const [page, setPage] = useState(1);
   const list = useCollections({ method: 'CHEQUE', status: state, page });
   const [clearing, setClearing] = useState<CollectionDTO | null>(null);
@@ -106,28 +106,20 @@ export function ChequesTab() {
   return (
     <section className="space-y-3" aria-label="Cheques">
       <HelpHeading title="Cheques" help={CHEQUES_INTRO} helpLabel="About cheques" className="text-base font-bold" />
-      <div role="tablist" aria-label="Cheque state" className="flex flex-wrap gap-2">
-        {STATES.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            role="tab"
-            aria-selected={state === s.id}
-            onClick={() => {
-              setState(s.id);
-              setPage(1);
-            }}
-            className={cn('rounded-lg border px-3 py-1.5 text-sm font-semibold', state === s.id ? 'border-brand bg-brand text-white' : 'border-line bg-white hover:border-brand/40')}
-          >
-            {s.label}
-          </button>
-        ))}
-      </div>
+      <FilterPills
+        label="Cheque state"
+        options={STATES}
+        value={state}
+        onChange={(v) => {
+          setState(v);
+          setPage(1);
+        }}
+      />
       {list.isLoading && <Skeleton className="h-32" />}
       {list.isError && <ErrorState error={list.error} onRetry={() => void list.refetch()} retrying={list.isFetching} />}
       {list.data && list.data.items.length === 0 && <EmptyState title="No cheques here" description="Cheques taken at the counter appear here until they clear." />}
       {list.data && list.data.items.length > 0 && (
-        <ul className="divide-y divide-line rounded-xl border border-line bg-white" aria-label="Cheques">
+        <ul className="divide-y divide-line rounded-card border border-line bg-white shadow-card" aria-label="Cheques">
           {list.data.items.map((c) => (
             <li key={c.collectionId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm">
               <Money paise={c.amountPaise} strong />

@@ -4,6 +4,7 @@ import { CalendarRange } from 'lucide-react';
 import type { FinancialYearDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Combobox } from '@/components/ui/combobox';
+import { todayLocal } from '@/lib/format';
 import { ContextBar } from '../students/students-layout';
 import { StudentContextProvider, useStudentContext } from '../students/context';
 import { useFinancialYears } from './api';
@@ -20,7 +21,7 @@ interface YearValue {
 const Ctx = createContext<YearValue | null>(null);
 
 function pickYear(years: FinancialYearDTO[], stored: string | null): FinancialYearDTO | undefined {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayLocal();
   return years.find((y) => y.financialYearId === stored) ?? years.find((y) => y.startDate <= today && y.endDate >= today) ?? years[years.length - 1];
 }
 
@@ -72,6 +73,26 @@ function NoCampus() {
 }
 
 /**
+ * Changes when the person picks another campus or school year (not while the first one loads). Used as a `key`, so a bill run, a ticked
+ * bill or a preview that belongs to the old campus can never be sent for the new one.
+ */
+function useCampusKey(): number {
+  const { sessionId, locationId } = useStudentContext();
+  const now = sessionId && locationId ? `${sessionId}/${locationId}` : null;
+  const [seen, setSeen] = useState(now);
+  const [count, setCount] = useState(0);
+  if (now && now !== seen) {
+    setSeen(now);
+    if (seen) setCount(count + 1);
+  }
+  return count;
+}
+
+function Screen() {
+  return <Outlet key={useCampusKey()} />;
+}
+
+/**
  * Wraps the Finance screens with “2026-27 · Mohali Campus · FY 2026-27”. Nobody picks the campus or the year again inside a form:
  * the school year and campus are the same bar the Students and Campus screens use.
  */
@@ -81,7 +102,7 @@ export function FinanceLayout() {
       <FinanceYearProvider>
         <ContextBar extra={<YearPicker />} />
         <NoCampus />
-        <Outlet />
+        <Screen />
       </FinanceYearProvider>
     </StudentContextProvider>
   );
