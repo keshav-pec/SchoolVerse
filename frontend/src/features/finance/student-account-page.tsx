@@ -2,10 +2,11 @@ import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { BellRing, BookOpenCheck, Download, FilePlus2, IndianRupee, SlidersHorizontal } from 'lucide-react';
 import { toast } from 'sonner';
-import type { FeePlanItemDTO, StudentAccountDTO } from '@shared';
+import type { StudentAccountDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
+import { Combobox } from '@/components/ui/combobox';
 import { Drawer, DrawerBody, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
 import { TextareaField } from '@/components/ui/field';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -72,12 +73,17 @@ function MoneyActions({ studentId, studentName }: { studentId: string; studentNa
 function FeeOptionsDrawer({ account, open, onOpenChange }: { account: StudentAccountDTO; open: boolean; onOpenChange: (o: boolean) => void }) {
   const a = account.assignment;
   const plans = useFeePlans(a?.sessionId);
-  const version = plans.data?.flatMap((p) => [p.publishedVersion, p.latestVersion]).find((v) => v?.versionId === a?.planVersionId) ?? null;
-  const optional: FeePlanItemDTO[] = version?.items.filter((i) => i.isOptional) ?? [];
-  const [chosen, setChosen] = useState<string[] | null>(null);
+  // The student may have joined on an older version. The fees and prices shown are those of the version in use now.
+  const optional = plans.data?.find((p) => p.versions.some((v) => v.versionId === a?.planVersionId))?.publishedVersion?.items.filter((i) => i.isOptional) ?? [];
+  /** Fee type → the chosen tier (`null` when the fee has no tiers, or the tier is still to pick). */
+  const before: Record<string, string | null> = Object.fromEntries((a?.optionalFees ?? []).map((x) => [x.feeHeadId, x.tierKey]));
+  const [chosen, setChosen] = useState<Record<string, string | null> | null>(null);
   const [reason, setReason] = useState('');
   const save = useFinanceMutation((body: Record<string, unknown>) => financeApi.updateAssignment(account.studentId, body), { success: 'Fee options saved.' });
-  const current = chosen ?? a?.optionalItemIds ?? [];
+  const current = chosen ?? before;
+  const ticked = optional.filter((i) => i.feeHeadId in current);
+  const text = (m: Record<string, string | null>) => JSON.stringify(Object.entries(m).sort(([x], [y]) => x.localeCompare(y)));
+  const noTier = ticked.filter((i) => i.tiers.length > 0 && !i.tiers.some((t) => t.key === current[i.feeHeadId]));
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent title="Fee options" description="Extra fees this student pays, such as Transport.">
@@ -85,19 +91,27 @@ function FeeOptionsDrawer({ account, open, onOpenChange }: { account: StudentAcc
           {!a && <Alert tone="warning" title="No fee plan yet">This student has no fee plan, so there are no options. Assign a plan first from the Fee Plans tab.</Alert>}
           {a && optional.length === 0 && <p className="text-sm text-muted">The plan “{a.planName}” has no optional fees.</p>}
           {optional.map((i) => (
-            <label key={i.itemId} className="flex items-center gap-3 rounded-xl border border-line px-3 py-2.5 text-sm">
-              <input
-                type="checkbox"
-                className="size-5 accent-[var(--color-brand)]"
-                checked={current.includes(i.itemId)}
-                onChange={(e) => setChosen(e.target.checked ? [...current, i.itemId] : current.filter((x) => x !== i.itemId))}
-              />
-              <span className="min-w-0 flex-1">
-                {i.feeHeadName}
-                <span className="block text-[13px] text-muted">{FREQUENCY_LABELS[i.frequency]}</span>
-              </span>
-              <Money paise={i.amountPaise} strong />
-            </label>
+            <div key={i.itemId} className="space-y-2 rounded-xl border border-line px-3 py-2.5">
+              <label className="flex items-center gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-5 accent-[var(--color-brand)]"
+                  checked={i.feeHeadId in current}
+                  onChange={(e) => {
+                    const { [i.feeHeadId]: _gone, ...rest } = current;
+                    setChosen(e.target.checked ? { ...rest, [i.feeHeadId]: before[i.feeHeadId] ?? null } : rest);
+                  }}
+                />
+                <span className="min-w-0 flex-1">
+                  {i.feeHeadName}
+                  <span className="block text-[13px] text-muted">{FREQUENCY_LABELS[i.frequency]}</span>
+                </span>
+                {i.tiers.length === 0 && <Money paise={i.amountPaise} strong />}
+              </label>
+              {i.tiers.length > 0 && i.feeHeadId in current && (
+                <Combobox aria-label={`Tier for ${i.feeHeadName}`} value={current[i.feeHeadId] ?? ''} onChange={(key) => setChosen({ ...current, [i.feeHeadId]: key })} placeholder="Choose a tier…" searchPlaceholder="Search tiers…" options={i.tiers.map((t) => ({ value: t.key, label: t.name, hint: formatMoney(t.amountPaise) }))} />
+              )}
+            </div>
           ))}
           {a && optional.length > 0 && <TextareaField label="Why are you changing this?" required value={reason} onChange={(e) => setReason(e.target.value)} hint="Example: Parent asked for the school bus." maxLength={300} />}
         </DrawerBody>
@@ -107,11 +121,11 @@ function FeeOptionsDrawer({ account, open, onOpenChange }: { account: StudentAcc
           </Button>
           {a && optional.length > 0 && (
             <SaveButton
-              needs={[!reason.trim() && 'Why are you changing this?']}
-              problem={(chosen === null || [...chosen].sort().join() === [...a.optionalItemIds].sort().join()) && 'Nothing has changed yet. Tick or untick a fee first.'}
+              needs={[...noTier.map((i) => `Tier for ${i.feeHeadName}`), !reason.trim() && 'Why are you changing this?']}
+              problem={text(current) === text(before) && 'Nothing has changed yet. Tick or untick a fee first.'}
               loading={save.isPending}
               loadingText="Saving…"
-              onClick={() => save.mutate({ optionalItemIds: current, reason: reason.trim() }, { onSuccess: () => onOpenChange(false) })}
+              onClick={() => save.mutate({ optionalItemIds: ticked.map((i) => i.itemId), tierChoices: ticked.filter((i) => i.tiers.length > 0).map((i) => ({ itemId: i.itemId, tierKey: current[i.feeHeadId] })), reason: reason.trim() }, { onSuccess: () => onOpenChange(false) })}
             >
               Save Options
             </SaveButton>

@@ -3,13 +3,13 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, type Mock } from 'vitest';
 import { Route, Routes } from 'react-router';
-import { bundlePermissions, type AssignmentRecommendationDTO, type BalanceExplanationDTO, type BillingRunDTO, type FeePlanDTO, type FeePlanVersionDTO, type FinanceBundle, type FinanceReadinessDTO, type OutstandingDTO, type ParentStudentFeesDTO, type SessionDTO, type StudentAccountDTO, type BankAccountDTO, type ClaimDTO, type CloseReadinessDTO, type CollectionDTO, type CollectionResultDTO, type PayrollRunDTO, type PayslipDTO, type ReconExceptionsDTO, type ReportDTO, type VerificationItemDTO } from '@shared';
+import { bundlePermissions, type AssignmentRecommendationDTO, type BalanceExplanationDTO, type BillingRunDTO, type FeePlanDTO, type FeePlanVersionDTO, type FinanceBundle, type FinanceReadinessDTO, type OptionalFeesDTO, type OutstandingDTO, type ParentStudentFeesDTO, type SessionDTO, type StudentAccountDTO, type BankAccountDTO, type ClaimDTO, type CloseReadinessDTO, type CollectionDTO, type CollectionResultDTO, type PayrollRunDTO, type PayslipDTO, type ReconExceptionsDTO, type ReportDTO, type VerificationItemDTO } from '@shared';
 import { MoneyField } from '@/components/finance/money';
 import { bpsToPercentText, formatMoney, formatMoneyShort, paiseToText, percentTextToBps, toPaise } from '@/lib/money';
 import { academicSession, classOffering, LOCATION_ID, masterLocation, SESSION_ID, STUDENT_ID, sessionFor } from '@/test/fixtures';
 import { API, Ready, mockApi, pickOption, renderWithApp, type Handlers } from '@/test/utils';
 import { ParentFeesPage } from '../../parent/parent-fees-page';
-import { FinanceLayout } from '../context';
+import { FinanceLayout, sessionForYear } from '../context';
 import { FeesPage } from '../fees-page';
 import { FinanceOverviewPage } from '../overview-page';
 import { FinanceSettingsPage } from '../settings-page';
@@ -20,7 +20,7 @@ import { AccountingPage } from '../accounting/accounting-page';
 import { BankingPage } from '../banking/banking-page';
 import { CollectPage } from '../collect/collect-page';
 import { RefundDrawer } from '../collect/refunds-tab';
-import { breakdown } from '../collect/take-payment';
+import { breakdown, payAhead } from '../collect/take-payment';
 import { ExpensesPage } from '../expenses/expenses-page';
 import { PayrollPage } from '../payroll/payroll-page';
 
@@ -104,7 +104,7 @@ const version = (over: Partial<FeePlanVersionDTO> = {}): FeePlanVersionDTO => ({
   versionNo: 1,
   effectiveFrom: '2026-04-01',
   state: 'DRAFT',
-  items: [{ itemId: 'i1', feeHeadId: HEAD_ID, feeHeadName: 'Tuition Fee', amountPaise: 400_000, frequency: 'MONTHLY', dueDay: 10, graceDays: 0, prorationMethod: 'FULL_PERIOD', isOptional: false }],
+  items: [{ itemId: 'i1', feeHeadId: HEAD_ID, feeHeadName: 'Tuition Fee', amountPaise: 400_000, frequency: 'MONTHLY', dueDay: 10, graceDays: 0, prorationMethod: 'FULL_PERIOD', isOptional: false, tiers: [] }],
   yearlyPaise: 4_800_000,
   approvedBy: null,
   publishedAt: null,
@@ -419,6 +419,55 @@ describe('fee plans and smart assignment (FEE-01 to 04, FUX-05)', () => {
     expect(plansMade(mock)).toHaveLength(0);
   });
 
+  it('(FEE-02) a draft can be deleted after a confirm; its classes can still be changed; a draft of a running plan says the running one stays', async () => {
+    const user = userEvent.setup();
+    const mock = renderFinance('/finance/fees?tab=plans', { ...builderHandlers(allFine, [plan()]), [`DELETE ${F}/fee-plan-versions/${VERSION_ID}`]: { data: { planDeleted: true } } });
+    await user.click(await screen.findByRole('button', { name: 'Open Class VIII 2026-27' }));
+    const drawer = await screen.findByRole('dialog');
+    expect(await within(drawer).findByRole('checkbox', { name: 'Class VIII' })).toBeChecked(); // classes stay open in a draft
+    expect(within(drawer).queryByRole('button', { name: /archive/i })).toBeNull();
+    await user.click(within(drawer).getByRole('button', { name: 'Delete Draft' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Delete this draft?' });
+    expect(ask).toHaveTextContent(/deleted for good/i);
+    expect(mock.callsTo(`/fee-plan-versions/${VERSION_ID}`, 'DELETE')).toHaveLength(0);
+    await user.click(within(ask).getByRole('button', { name: 'Delete Draft' }));
+    await waitFor(() => expect(mock.callsTo(`/fee-plan-versions/${VERSION_ID}`, 'DELETE')).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('(FEE-04) a fee line can have tiers: each needs a name and an amount, the fee becomes optional, and the tiers are sent', async () => {
+    const user = userEvent.setup();
+    const mock = renderFinance('/finance/fees?tab=plans', builderHandlers(allFine));
+    await fillPlan(user);
+    await user.click(screen.getByRole('checkbox', { name: /different amounts \(tiers\)/i }));
+    expect(screen.getByRole('checkbox', { name: /^optional/i })).toBeChecked();
+    expect(screen.queryByRole('textbox', { name: /^amount/i })).toBeNull();
+    expect(screen.getByRole('textbox', { name: /^tier 1 amount/i })).toHaveValue('4000'); // the amount typed before is kept
+    await user.type(screen.getByRole('textbox', { name: /^tier 1\W*$/i }), 'Up to 5 km');
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    const popup = await screen.findByRole('dialog', { name: 'This plan cannot be published yet' });
+    expect(popup).toHaveTextContent('Fee line 1: Give every tier a name and an amount above ₹0.');
+    await user.click(within(popup).getByRole('button', { name: 'Fix It Now' }));
+    await user.type(screen.getByRole('textbox', { name: /^tier 2\W*$/i }), '5 to 10 km');
+    await user.type(screen.getByRole('textbox', { name: /^tier 2 amount/i }), '6000');
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Publish Plan' }));
+    await waitFor(() => expect(mock.callsTo('/publish', 'POST')).toHaveLength(1));
+    expect(plansMade(mock)[0]!.body).toMatchObject({ items: [{ amountPaise: 400_000, isOptional: true, tiers: [{ name: 'Up to 5 km', amountPaise: 400_000 }, { name: '5 to 10 km', amountPaise: 600_000 }] }] });
+  });
+
+  it('(FEE-02) a refused new version says what is wrong, not only "Some fields need your attention."', async () => {
+    const user = userEvent.setup();
+    renderFinance('/finance/fees?tab=plans', {
+      ...builderHandlers(allFine, [plan({ latestVersion: version({ state: 'PUBLISHED' }), publishedVersion: version({ state: 'PUBLISHED' }) })]),
+      [`POST ${F}/fee-plans/${PLAN_ID}/versions`]: { status: 400, error: { code: 'VALIDATION_FAILED', message: 'Some fields need your attention.', details: { fields: { items: 'Uniform is switched off. Choose another fee type.', x: 'Invalid input' } } } },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Open Class VIII 2026-27' }));
+    await user.click(await screen.findByRole('button', { name: /new version/i }));
+    expect(await screen.findByText('Uniform is switched off. Choose another fee type.')).toBeInTheDocument();
+    expect(screen.queryByText(/some fields need your attention/i)).toBeNull();
+  });
+
   it('(FEE-02) a published plan opens read-only with New Version, and has no Save button', async () => {
     const user = userEvent.setup();
     renderFinance('/finance/fees?tab=plans', {
@@ -432,6 +481,61 @@ describe('fee plans and smart assignment (FEE-01 to 04, FUX-05)', () => {
     expect(within(drawer).getByRole('button', { name: /new version/i })).toBeInTheDocument();
     expect(within(drawer).queryByRole('button', { name: 'Save Draft' })).toBeNull();
     expect(within(drawer).getByText('₹4,000')).toBeInTheDocument();
+  });
+});
+
+describe('optional fees for many students (FEE-04)', () => {
+  const row = (n: number, over = {}) => ({ studentId: `s${n}`, studentName: `Student ${n}`, admissionNumber: `GPS/${n}`, classOfferingId: 'o8', className: 'Class VIII', itemId: 'it-bus', chosen: false, tierKey: null, ...over });
+  const list = (over: Partial<OptionalFeesDTO> = {}): OptionalFeesDTO => ({
+    feeHeadId: 'bus',
+    fees: [{ feeHeadId: 'bus', name: 'Transport Fee', eligible: 4, chosen: 1 }, { feeHeadId: 'lab', name: 'Robotics Lab', eligible: 4, chosen: 0 }],
+    plans: [{ itemId: 'it-bus', planName: 'Class VIII 2026-27', amountPaise: 80_000, frequency: 'MONTHLY', tiers: [] }],
+    rows: [row(1, { chosen: true }), row(2), row(3), row(4, { classOfferingId: 'o9', className: 'Class IX' })],
+    notListed: 2,
+    ...over,
+  });
+  const open = (data: OptionalFeesDTO, result = { done: 2, skipped: [] as { studentId: string; studentName: string; message: string }[] }) => renderFinance('/finance/fees?tab=optional', { [`GET ${F}/optional-fees`]: { data }, [`POST ${F}/optional-fees`]: { data: result } });
+
+  it('(FEE-04) Select All ticks everybody in the chosen class, only the changes are sent, and a skipped student is named', async () => {
+    const user = userEvent.setup();
+    const mock = open(list(), { done: 1, skipped: [{ studentId: 's3', studentName: 'Student 3', message: 'This fee is not in the student’s fee plan.' }] });
+    const students = await screen.findByRole('list', { name: 'Students who can pay this fee' });
+    expect(within(students).getAllByRole('checkbox').map((c) => (c as HTMLInputElement).checked)).toEqual([true, false, false, false]);
+    expect(screen.getByText(/2 students are not listed/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Tick or untick a student first.');
+    await pickOption(user, screen.getByRole('combobox', { name: 'Class' }), 'Class VIII');
+    await user.click(screen.getByRole('button', { name: 'Select All (3)' }));
+    expect(screen.getByText('2 changes not saved yet')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(mock.callsTo('/optional-fees', 'POST')).toHaveLength(1));
+    expect(mock.callsTo('/optional-fees', 'POST')[0]!.body).toEqual({ sessionId: SESSION_ID, locationId: LOCATION_ID, feeHeadId: 'bus', changes: [{ studentId: 's2', chosen: true }, { studentId: 's3', chosen: true }] });
+    expect(await screen.findByText(/Student 3: This fee is not in the student’s fee plan\./)).toBeInTheDocument();
+  });
+
+  it('(FEE-04) with tiers, newly ticked students get the tier picked above, one can differ, and a missing tier stops the save', async () => {
+    const user = userEvent.setup();
+    const tiers = [{ key: 'k5', name: 'Up to 5 km', amountPaise: 80_000 }, { key: 'k10', name: '5 to 10 km', amountPaise: 150_000 }];
+    const mock = open(list({ plans: [{ itemId: 'it-bus', planName: 'Class VIII 2026-27', amountPaise: 80_000, frequency: 'MONTHLY', tiers }], rows: [row(1), row(2)] }));
+    await user.click(await screen.findByRole('checkbox', { name: /Student 1/ }));
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Pick a tier for 1 ticked student.');
+    await pickOption(user, screen.getByRole('combobox', { name: /tier for students you tick/i }), 'Up to 5 km');
+    await user.click(screen.getByRole('button', { name: 'Select All (2)' }));
+    await pickOption(user, screen.getByRole('combobox', { name: 'Tier for Student 2' }), /5 to 10 km/);
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(mock.callsTo('/optional-fees', 'POST')).toHaveLength(1));
+    expect(mock.callsTo('/optional-fees', 'POST')[0]!.body).toMatchObject({ changes: [{ studentId: 's1', chosen: true, tierKey: 'k5' }, { studentId: 's2', chosen: true, tierKey: 'k10' }] });
+  });
+
+  it('(FEE-04) choosing another fee with unsaved ticks asks first, and with no optional fee the page says how to add one', async () => {
+    const user = userEvent.setup();
+    open(list());
+    await user.click(await screen.findByRole('checkbox', { name: /Student 2/ }));
+    await pickOption(user, screen.getByRole('combobox', { name: /^fee\W*$/i }), /Robotics Lab/);
+    const ask = await screen.findByRole('alertdialog', { name: 'Leave without saving?' });
+    await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('checkbox', { name: /Student 2/ })).toBeChecked();
   });
 });
 
@@ -560,7 +664,7 @@ describe('student account, explanation and family (FEE-12 to 14, FUX-07, 08)', (
     overduePaise: 0,
     advancePaise: 0,
     expectedLaterPaise: 2_800_000,
-    assignment: { assignmentId: 'as1', studentId: STUDENT_ID, sessionId: SESSION_ID, planVersionId: VERSION_ID, planName: 'Class VIII 2026-27', optionalItemIds: [], effectiveFrom: '2026-04-01', effectiveTo: null, source: 'AUTO' },
+    assignment: { assignmentId: 'as1', studentId: STUDENT_ID, sessionId: SESSION_ID, planVersionId: VERSION_ID, planName: 'Class VIII 2026-27', optionalItemIds: [], optionalFees: [], effectiveFrom: '2026-04-01', effectiveTo: null, source: 'AUTO' },
     ...over,
   });
   const explanation: BalanceExplanationDTO = {
@@ -749,13 +853,13 @@ describe('late fee rules (FEE-07)', () => {
 // ───────────────────────────────────────────────────────────── merged pages: old addresses still land in the right place
 
 describe('simpler finance pages (old addresses still work)', () => {
-  it('(FIN-SIMPLE) Student Fees has five tabs; the old Adjustments address opens Billing with Corrections to bills', async () => {
+  it('(FIN-SIMPLE) Student Fees has six tabs; the old Adjustments address opens Billing with Corrections to bills', async () => {
     renderFinance('/finance/fees?tab=adjustments', {
       [`GET ${F}/billing-runs`]: { data: { items: [], total: 0, page: 1, pageSize: 20 } },
       [`GET ${F}/fee-documents`]: { data: { items: [], total: 0, page: 1, pageSize: 25 } },
     });
     const tabs = await screen.findByRole('tablist', { name: 'Student fees sections' });
-    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Students', 'Billing', 'Fee Plans', 'Concessions', 'Late Fees']);
+    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Students', 'Billing', 'Fee Plans', 'Optional Fees', 'Concessions', 'Late Fees']);
     expect(within(tabs).getByRole('tab', { name: 'Billing' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByLabelText('Corrections to bills')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /late fee preview/i })).toBeNull(); // late fees moved to their own tab
@@ -789,6 +893,30 @@ describe('simpler finance pages (old addresses still work)', () => {
 });
 
 // ───────────────────────────────────────────────────────────── overview
+
+describe('one year for Finance (FUX-02)', () => {
+  const next = { ...academicSession, academicSessionId: 'f7f7f7f7-0000-4000-8000-000000000007', code: '2027-28', name: 'Academic Year 2027-28', startDate: '2027-04-01', endDate: '2028-03-31', isCurrent: false };
+  const nextYear = { ...year, financialYearId: 'fy2', code: '2027-28', startDate: '2027-04-01', endDate: '2028-03-31', periods: [] };
+
+  it('(FUX-02) the school year of a financial year is the one that shares the most days; none when they do not meet', () => {
+    const july = { ...next, startDate: '2027-07-01', endDate: '2028-06-30' };
+    expect(sessionForYear(nextYear, [academicSession, july])?.code).toBe('2027-28');
+    expect(sessionForYear(year, [july, academicSession])?.code).toBe('2026-27');
+    expect(sessionForYear(nextYear, [academicSession])).toBeUndefined();
+  });
+
+  it('(FUX-02) there is one year to pick: changing the financial year moves the school year with it, and says when it is not this year', async () => {
+    const user = userEvent.setup();
+    const mock = renderFinance('/finance/fees?tab=plans', { [`GET ${API}/academic-sessions`]: { data: [academicSession, next] }, [`GET ${F}/financial-years`]: { data: [year, nextYear] }, [`GET ${API}/academic-sessions/${next.academicSessionId}/class-offerings`]: { data: [] }, [`GET ${F}/fee-plans`]: { data: [] }, [`GET ${F}/fee-heads`]: { data: [] }, [`POST ${F}/fee-plan-assignments/recommend`]: { data: recommendation() } });
+    const bar = await screen.findByRole('group', { name: 'Financial year and campus' });
+    expect(within(bar).queryByRole('combobox', { name: 'School year' })).toBeNull();
+    expect(bar).toHaveTextContent('School year 2026-27');
+    await pickOption(user, within(bar).getByRole('combobox', { name: 'Financial year' }), /FY 2027-28/);
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Financial year and campus' })).toHaveTextContent('School year 2027-28'));
+    expect(screen.getByText('Not this year')).toBeInTheDocument();
+    await waitFor(() => expect(mock.calls.some((c) => JSON.stringify(c).includes(next.academicSessionId))).toBe(true));
+  });
+});
 
 describe('changing campus (FUX-02)', () => {
   it('(FUX-02) a screen starts fresh for the new campus, so nothing typed for one campus is saved to another', async () => {
@@ -975,6 +1103,52 @@ describe('Take Payment (FUX-06, COL-02, COL-03)', () => {
     ];
     expect(breakdown(bills, new Set(['a', 'b']), 500_000)).toEqual({ lines: [{ bill: bills[0], payPaise: 400_000 }, { bill: bills[1], payPaise: 100_000 }], advancePaise: 0 });
     expect(breakdown(bills, new Set(['b']), 500_000)).toEqual({ lines: [{ bill: bills[1], payPaise: 400_000 }], advancePaise: 100_000 });
+  });
+
+  it('(COL-06) money after the open bills pays the coming months in turn, and only the rest is a plain advance', () => {
+    const months = ['2026-12', '2027-01'].map((periodKey) => ({ studentId: 's', studentName: 'x', periodKey, paise: 400_000 }));
+    expect(payAhead(months, 500_000)).toEqual({ lines: [{ month: months[0], payPaise: 400_000 }, { month: months[1], payPaise: 100_000 }], advancePaise: 0 });
+    expect(payAhead(months, 900_000).advancePaise).toBe(100_000);
+    expect(payAhead([], 5).advancePaise).toBe(5);
+  });
+
+  it('(COL-06) the fee types on each bill are on the page, and coming months can be paid in the same payment', async () => {
+    const user = userEvent.setup();
+    const line = (id: string, description: string, totalPaise: number) => ({ lineId: id, feeHeadId: id, description, totalPaise });
+    const mock = renderOps(`/finance/collect?tab=take&student=${STUDENT_ID}`, takeHandlers({
+      [`GET ${F}/fee-documents`]: { data: { items: [{ ...bill(1, '2026-11-10', 400_000), totalPaise: 520_000, lines: [line('l1', 'Tuition Fee (Nov 2026)', 400_000), line('l2', 'Transport Fee (Nov 2026)', 120_000)] }], total: 1, page: 1, pageSize: 100 } },
+      [`GET ${F}/students/${STUDENT_ID}/upcoming`]: { data: { items: [{ periodKey: '2026-12', dueDate: '2026-12-10', totalPaise: 520_000, lines: [] }, { periodKey: '2027-01', dueDate: '2027-01-10', totalPaise: 520_000, lines: [] }], totalPaise: 1_040_000 } },
+      [`POST ${F}/collections`]: { status: 201, data: result() },
+    }));
+    const fees = await screen.findByRole('list', { name: 'Fees on this bill' });
+    expect(within(fees).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['Tuition Fee (Nov 2026)₹4,000', 'Transport Fee (Nov 2026)₹1,200', 'Already paid or taken off− ₹1,200']);
+    expect(JSON.stringify(mock.calls)).toContain('withLines=true');
+    await user.click(screen.getByRole('button', { name: 'Pay For Coming Months' }));
+    await user.click(await screen.findByRole('checkbox', { name: /^Pay .*Jan.* for Riya Sharma/ })); // January also takes December
+    expect(screen.getByRole('checkbox', { name: /^Pay .*Dec.* for Riya Sharma/ })).toBeChecked();
+    expect(screen.getByRole('textbox', { name: /amount received/i })).toHaveValue('14400');
+    expect(screen.queryByTestId('advance-note')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Save Payment' }));
+    await waitFor(() => expect(mock.callsTo('/finance/collections', 'POST')).toHaveLength(1));
+    expect(mock.callsTo('/finance/collections', 'POST')[0]!.body).toMatchObject({ amountPaise: 1_440_000, allocations: [{ documentId: 'doc1', amountPaise: 400_000 }, { studentId: STUDENT_ID, amountPaise: 1_040_000, asAdvance: true }] });
+  });
+
+  it('(COL-08) Add All puts every brother and sister on the payment; money already paid ahead can be used on the spot', async () => {
+    const user = userEvent.setup();
+    const child = (studentId: string, studentName: string) => ({ studentId, studentName, className: 'Class V', admissionNumber: null, billedPaise: 0, paidPaise: 0, outstandingPaise: 400_000, overduePaise: 0, advancePaise: 0, documents: [] });
+    const account = (over: object) => ({ data: { studentId: STUDENT_ID, studentName: 'Riya Sharma', admissionNumber: 'GPS/1', className: 'Class VIII-A', locationId: LOCATION_ID, outstandingPaise: 800_000, advancePaise: 0, assignment: null, ...over } });
+    const mock = renderOps(`/finance/collect?tab=take&student=${STUDENT_ID}&guardian=g1`, takeHandlers({
+      [`GET ${F}/students/${STUDENT_ID}/account`]: account({ advancePaise: 200_000 }),
+      [`GET ${F}/students/kid2/account`]: account({ studentId: 'kid2', studentName: 'Aarav Sharma' }),
+      [`GET ${F}/families/g1`]: { data: { guardianPersonId: 'g1', guardianName: 'Priya Sharma', children: [child(STUDENT_ID, 'Riya Sharma'), child('kid2', 'Aarav Sharma')], totals: { outstandingPaise: 800_000 } } },
+      [`POST ${F}/students/${STUDENT_ID}/apply-advance`]: { data: { appliedPaise: 200_000, bills: 1, remainingAdvancePaise: 0 } },
+    }));
+    const family = await screen.findByRole('region', { name: 'Family' });
+    await user.click(within(family).getByRole('button', { name: 'Add All (2)' }));
+    expect(within(family).getByRole('button', { name: /Aarav Sharma/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(family).queryByRole('button', { name: /add all/i })).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'Use It For These Bills' }));
+    await waitFor(() => expect(mock.callsTo('/apply-advance', 'POST')).toHaveLength(1));
   });
 
   it('(FUX-06) shows the live breakdown, oldest bill first, the advance note, and "wait for verification" for UPI', async () => {

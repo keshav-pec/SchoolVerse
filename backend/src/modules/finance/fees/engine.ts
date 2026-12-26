@@ -29,6 +29,7 @@ export interface Engine {
   versionsByPlan: Map<string, FeePlanVersionDoc[]>;
   planOfVersion: Map<string, string>;
   itemsByVersion: Map<string, FeePlanItemDoc[]>;
+  itemById: Map<string, FeePlanItemDoc>;
   /** The school is in one state, and student bills are always inside it. */
   intraState: boolean;
 }
@@ -50,7 +51,7 @@ export async function loadEngine(f: FinanceCtx, sessionId: string, db?: ClientSe
   for (const i of items) itemsByVersion.set(i.versionId, [...(itemsByVersion.get(i.versionId) ?? []), i]);
   return {
     f, sessionId, session, terms, heads: new Map(heads.map((h) => [h._id, h])), taxCodes: new Map(taxCodes.map((t) => [t._id, t])), versionsByPlan,
-    planOfVersion: new Map(versions.map((v) => [v._id, v.planId])), itemsByVersion, intraState: true,
+    planOfVersion: new Map(versions.map((v) => [v._id, v.planId])), itemsByVersion, itemById: new Map(items.map((i) => [i._id, i])), intraState: true,
   };
 }
 
@@ -86,7 +87,7 @@ export const monthLabel = (periodKey: string) => `${MONTH_NAMES[Number(periodKey
 
 export interface BillInput {
   studentId: string;
-  assignment: Pick<StudentFeeAssignmentDoc, 'planVersionId' | 'optionalItemIds' | 'effectiveFrom' | 'effectiveTo'>;
+  assignment: Pick<StudentFeeAssignmentDoc, 'planVersionId' | 'optionalItemIds' | 'tierChoices' | 'effectiveFrom' | 'effectiveTo'>;
   locationId: string;
   periodKey: string;
   issueDate: string;
@@ -105,22 +106,28 @@ export function buildBill(engine: Engine, input: BillInput): BillOutcome {
   const version = versionForPeriod(engine, input.assignment.planVersionId, input.periodKey);
   if (!version) return { ok: false, reason: 'NO_PLAN', text: 'No fee plan is in force for this month.', hint: 'Choose Plan' };
   const items = engine.itemsByVersion.get(version._id) ?? [];
-  // Optional items were ticked on the version the student was assigned to; match them to this version by fee head.
-  const assignedItems = engine.itemsByVersion.get(input.assignment.planVersionId) ?? items;
-  const optionalHeads = new Set(assignedItems.filter((i) => input.assignment.optionalItemIds.includes(i._id)).map((i) => i.feeHeadId));
+  // Optional items may have been ticked on another version of the plan; match them to this version by fee type (and the tier by its key).
+  const chosen = new Map<string, string | null>();
+  for (const id of input.assignment.optionalItemIds) {
+    const ticked = engine.itemById.get(id);
+    if (ticked) chosen.set(ticked.feeHeadId, input.assignment.tierChoices?.find((c) => c.itemId === id)?.tierKey ?? null);
+  }
 
   const lines: BuiltLine[] = [];
   const dueDates: { date: string; grace: number }[] = [];
   for (const item of items) {
-    if (item.isOptional && !optionalHeads.has(item.feeHeadId)) continue;
+    if (item.isOptional && !chosen.has(item.feeHeadId)) continue;
     const periods = billingPeriods(item.frequency, engine.session, engine.terms, input.locationId);
     if (!periods.includes(input.periodKey)) continue;
     const head = engine.heads.get(item.feeHeadId);
     if (!head) continue;
     const taxCode = head.taxCodeId ? engine.taxCodes.get(head.taxCodeId) ?? null : null;
     if (!head.isRefundableDeposit && !taxCode) return { ok: false, reason: 'TAX_CODE_MISSING', text: `${head.name} has no tax setting.`, hint: 'Add Tax Code' };
+    const tier = item.tiers?.length ? item.tiers.find((t) => t.key === chosen.get(item.feeHeadId)) : null;
+    if (tier === undefined) return { ok: false, reason: 'TIER_MISSING', text: `${head.name} has tiers. Pick the tier this student is on.`, hint: 'Pick Tier' };
+    const label = tier ? `${head.name}, ${tier.name}` : head.name;
     const span = periodSpan(periods, input.periodKey, engine.session);
-    const share = prorate(item.amountPaise, item.prorationMethod, span, { from: input.assignment.effectiveFrom, to: input.assignment.effectiveTo });
+    const share = prorate(tier?.amountPaise ?? item.amountPaise, item.prorationMethod, span, { from: input.assignment.effectiveFrom, to: input.assignment.effectiveTo });
     if (share.amountPaise === null || share.amountPaise === 0) continue;
     const base = share.amountPaise;
     const applicable: AppliedAward[] = head.isRefundableDeposit
@@ -134,7 +141,7 @@ export function buildBill(engine: Engine, input: BillInput): BillOutcome {
     lines.push(
       priceLine({
         head, taxCode, basePaise: base, discountPaise: discount.discountPaise, intraState: engine.intraState, periodKey: input.periodKey, feeItemId: item._id,
-        description: recurring ? `${head.name} (${monthLabel(input.periodKey)})` : head.name, sourceKey: `bill:${input.studentId}:${item._id}:${input.periodKey}`, explain, awardIds: discount.awardIds,
+        description: recurring ? `${label} (${monthLabel(input.periodKey)})` : label, sourceKey: `bill:${input.studentId}:${item._id}:${input.periodKey}`, explain, awardIds: discount.awardIds,
       }),
     );
     dueDates.push({ date: dueDateFor(input.periodKey, item.dueDay), grace: item.graceDays });

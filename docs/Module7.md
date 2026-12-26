@@ -227,3 +227,41 @@ Fixes and tidy-ups before the product demo. No feature was removed; a few rarely
 - **Vendors:** lines can be removed. A payment above what is left, or a due date before the bill date, is stopped on the screen.
 - **Payroll:** assigning many salaries carries on past one failure and lists who failed. Days that are not numbers are refused (they were saved as 0). Repayments cannot exceed what is left. Cancel Run asks first.
 - **Books and settings:** Lock For Good and switching an account off ask first. "To" before "From" is explained.
+
+### Tiers, optional fees, one year, and paying ahead (2026-12-26)
+
+**Fee plans**
+
+- **Delete Draft** (with a confirm) replaces Archive Plan on drafts. A plan that was never published goes for good. A draft of a running plan goes alone, and the running version stays. Published plans can only be archived.
+- **New Version** no longer fails when a fee type was switched off since. The draft is made, and Publish names the line to fix. A generic "Some fields need your attention." now shows the server's own field messages.
+- **Tiers:** a fee line can have up to 20 named amounts ("Up to 5 km ₹800"). A line with tiers is always optional. A tier keeps its `key` from version to version, so students stay on their tier when its price or name changes. The bill line reads "Transport Fee, Up to 5 km (Nov 2026)".
+- The same fee type on two optional lines is refused (`OPTIONAL_TWICE`).
+
+**Optional fees**
+
+- A tick is matched by **fee type**, not by line, so it carries over to the next version of the plan.
+- A student who pays a tiered fee but has no valid tier is not billed a guessed price: the row needs attention with `TIER_MISSING` and the fix **Pick Tier**.
+
+**One year for Finance**
+
+- The bar shows one bold financial year, its dates and its school year. The school year is the one that shares the most days with it (`sessionForYear` in `features/finance/context.tsx`). Picking a year also moves the Students screens. "Not this year" shows on any other year.
+- Finance screens read the school year from `useStudentContext()` as before; `StudentContextOverride` puts the derived one there.
+
+**Taking a payment**
+
+- Each open bill lists its fee types on the page. **Add All** puts every brother and sister on the payment. One payment still covers one family only.
+- **Pay For Coming Months:** ticked months become allocations with `asAdvance: true`, one per child. Months are paid in order.
+- **Money paid ahead is used by the next bill by itself.** `commitRun` applies it to that run's bills only; older unpaid bills are not touched. If the month is closed for entries, the bill stands and the advance stays.
+- One payment can hold money for two children. `advancePools` (`collections/alloc.ts`) works out each child's part from the ledger.
+- The payer's name is behind a button.
+
+| Route or screen | What it does |
+|---|---|
+| `/finance/fees?tab=optional` | Optional Fees: pick the fee, tick students (Select All, class filter, search), pick tiers, save once. |
+| `GET /finance/optional-fees?sessionId&locationId&classId?&feeHeadId?` (`finance:fee_plan:manage`) | The optional fees of a campus and who pays one of them. |
+| `POST /finance/optional-fees` (`finance:fee_plan:manage`) | Up to 500 ticks in one request. Returns `{ done, skipped }`. |
+| `DELETE /finance/fee-plan-versions/:id` (`finance:fee_plan:manage`) | Deletes a draft. Returns `{ planDeleted }`. |
+| `PATCH /finance/students/:id/assignment` | Now also takes `tierChoices: [{ itemId, tierKey }]`. |
+| `POST /finance/collections` | `allocations[].asAdvance` pays ahead for that child (never with a `documentId`). |
+| `POST /finance/billing-runs/:id/commit` | Also returns `advanceUsedPaise`. |
+| `GET /finance/fee-documents?withLines=true` | Adds the fee lines to each bill in the list. |

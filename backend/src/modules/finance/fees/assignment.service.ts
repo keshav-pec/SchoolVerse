@@ -61,12 +61,12 @@ const REASON_TEXT: Record<AssignmentExceptionReason, string> = {
   NOT_ENROLLED: 'Not enrolled in this class this session',
 };
 
-interface Candidate {
+export interface Candidate {
   enrollment: StudentEnrollmentDoc;
   offering: ClassOfferingDoc;
 }
 
-async function loadCandidates(f: FinanceCtx, query: { sessionId: string; locationId: string; classId?: string | undefined; studentIds?: string[] | undefined }): Promise<Candidate[]> {
+export async function loadCandidates(f: FinanceCtx, query: { sessionId: string; locationId: string; classId?: string | undefined; studentIds?: string[] | undefined }): Promise<Candidate[]> {
   const offerings = await ClassOffering.find({ tenantId: f.tenantId, sessionId: query.sessionId, locationId: query.locationId, ...(query.classId ? { classId: query.classId } : {}) }).sort({ sequenceOrder: 1 }).lean<ClassOfferingDoc[]>();
   const enrollments = await StudentEnrollment.find({ tenantId: f.tenantId, academicSessionId: query.sessionId, state: 'OPEN', classOfferingId: { $in: offerings.map((o) => o._id) }, ...(query.studentIds ? { studentId: { $in: query.studentIds } } : {}) }).lean<StudentEnrollmentDoc[]>();
   const live = new Set((await Student.find({ tenantId: f.tenantId, _id: { $in: enrollments.map((e) => e.studentId) }, status: { $nin: EXITED_STUDENT_STATUSES } }).select('_id').lean<{ _id: string }[]>()).map((s) => s._id));
@@ -112,8 +112,10 @@ async function buildRecommendation(f: FinanceCtx, query: { sessionId: string; lo
   return { sessionId: query.sessionId, locationId: query.locationId, classes, totals: { eligible: sum('eligible'), ready: sum('ready'), needReview: sum('needReview'), alreadyAssigned: sum('alreadyAssigned') }, expectedPaise, rows };
 }
 
-export function toAssignmentDTO(a: StudentFeeAssignmentDoc, planName: string): StudentAssignmentDTO {
-  return { assignmentId: a._id, studentId: a.studentId, sessionId: a.sessionId, planVersionId: a.planVersionId, planName, optionalItemIds: a.optionalItemIds, effectiveFrom: a.effectiveFrom, effectiveTo: a.effectiveTo, source: a.source };
+export async function toAssignmentDTO(f: FinanceCtx, a: StudentFeeAssignmentDoc, planName: string): Promise<StudentAssignmentDTO> {
+  const ticked = await FeePlanItem.find({ tenantId: f.tenantId, _id: { $in: a.optionalItemIds } }).select('feeHeadId').lean<Pick<FeePlanItemDoc, '_id' | 'feeHeadId'>[]>();
+  const optionalFees = ticked.map((i) => ({ feeHeadId: i.feeHeadId, tierKey: a.tierChoices?.find((c) => c.itemId === i._id)?.tierKey ?? null }));
+  return { assignmentId: a._id, studentId: a.studentId, sessionId: a.sessionId, planVersionId: a.planVersionId, planName, optionalItemIds: a.optionalItemIds, optionalFees, effectiveFrom: a.effectiveFrom, effectiveTo: a.effectiveTo, source: a.source };
 }
 
 async function createAssignmentInTx(f: FinanceCtx, db: ClientSession, c: Candidate, versionId: string, source: StudentFeeAssignmentDoc['source']) {
@@ -199,18 +201,27 @@ export async function updateStudentAssignment(ctx: ServiceContext, studentId: st
     if (!target) throw AppError.validation({ planVersionId: 'This plan is not published for this session.' });
     versionId = target.version._id;
   }
-  const items = await FeePlanItem.find({ tenantId: f.tenantId, versionId }).lean<FeePlanItemDoc[]>();
-  const optional = new Set(items.filter((i) => i.isOptional).map((i) => i._id));
-  const next = data.optionalItemIds ?? (versionId === before.planVersionId ? before.optionalItemIds : []);
-  for (const id of next) if (!optional.has(id)) throw AppError.validation({ optionalItemIds: 'Only optional fee lines of this plan can be ticked.' });
+  // A fee can be ticked on any version of the plan: the student may have joined on version 1 while version 3 is running.
+  const plans = await FeePlanVersion.find({ tenantId: f.tenantId, _id: { $in: [versionId, before.planVersionId] } }).select('planId').lean<{ _id: string; planId: string }[]>();
+  const planOf = (id: string) => plans.find((v) => v._id === id)?.planId;
+  const versions = await FeePlanVersion.find({ tenantId: f.tenantId, planId: planOf(versionId), state: { $in: ['PUBLISHED', 'SUPERSEDED'] } }).select('_id').lean<{ _id: string }[]>();
+  const items = await FeePlanItem.find({ tenantId: f.tenantId, versionId: { $in: versions.map((v) => v._id) }, isOptional: true }).lean<FeePlanItemDoc[]>();
+  const optional = new Map(items.map((i) => [i._id, i]));
+  const next = data.optionalItemIds ?? (planOf(versionId) === planOf(before.planVersionId) ? before.optionalItemIds : []);
+  const tierChoices = (data.tierChoices ?? before.tierChoices ?? []).filter((c) => next.includes(c.itemId));
+  for (const id of next) {
+    const item = optional.get(id);
+    if (!item) throw AppError.validation({ optionalItemIds: 'Only optional fee lines of this plan can be ticked.' });
+    if (item.tiers?.length && !item.tiers.some((t) => t.key === tierChoices.find((c) => c.itemId === id)?.tierKey)) throw AppError.validation({ tierChoices: 'Pick a tier for each fee that has tiers.' });
+  }
   await withTransaction(async (db) => {
-    await StudentFeeAssignment.updateOne({ _id: before._id, tenantId: f.tenantId, state: 'OPEN' }, { $set: { planVersionId: versionId, optionalItemIds: next, updatedBy: ctx.userId } }, { session: db });
-    await auditFinance(f, db, { action: 'fee_assignment.changed', entityType: 'fee_assignment', entityId: before._id, before: { planVersionId: before.planVersionId, optionalItemIds: before.optionalItemIds }, after: { planVersionId: versionId, optionalItemIds: next }, metadata: { reason: data.reason, studentId } });
+    await StudentFeeAssignment.updateOne({ _id: before._id, tenantId: f.tenantId, state: 'OPEN' }, { $set: { planVersionId: versionId, optionalItemIds: next, tierChoices, updatedBy: ctx.userId } }, { session: db });
+    await auditFinance(f, db, { action: 'fee_assignment.changed', entityType: 'fee_assignment', entityId: before._id, before: { planVersionId: before.planVersionId, optionalItemIds: before.optionalItemIds, tierChoices: before.tierChoices ?? [] }, after: { planVersionId: versionId, optionalItemIds: next, tierChoices }, metadata: { reason: data.reason, studentId } });
   });
   const fresh = (await StudentFeeAssignment.findOne({ _id: before._id, tenantId: f.tenantId }).lean<StudentFeeAssignmentDoc>())!;
   const version = await FeePlanVersion.findOne({ _id: fresh.planVersionId, tenantId: f.tenantId }).lean<FeePlanVersionDoc>();
   const plan = await FeePlan.findOne({ _id: version?.planId, tenantId: f.tenantId }).select('name').lean<{ name: string }>();
-  return toAssignmentDTO(fresh, plan?.name ?? '');
+  return toAssignmentDTO(f, fresh, plan?.name ?? '');
 }
 
 // ───────────────────────────────────────────────────────────── the Module 4 hook (FEE-04, FEE-15)

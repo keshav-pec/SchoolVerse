@@ -11,6 +11,8 @@ import { paiseSchema, positivePaiseSchema } from './finance';
 
 const methodSchema = z.enum(PAYMENT_METHODS);
 const allocation = z.object({ studentId: uuidSchema, documentId: uuidSchema.optional(), amountPaise: positivePaiseSchema }).strict();
+/** `asAdvance` pays ahead: the money is kept for that child and pays their next bill. It never goes to a bill that is open today. */
+const collectionAllocation = allocation.extend({ asAdvance: z.boolean().optional() }).refine((a) => !(a.asAdvance && a.documentId), { message: 'Money paid ahead is not for a bill that already exists.', path: ['asAdvance'] });
 const bankMethods = BANK_METHODS as readonly string[];
 
 // ───────────────────────────────────────────────────────────── 3A collections
@@ -54,7 +56,7 @@ export const createCollectionSchema = z
     reference: optionalText(60),
     bankAccountId: uuidSchema.optional(),
     cheque: chequeSchema.optional(),
-    allocations: z.array(allocation).max(60).optional(),
+    allocations: z.array(collectionAllocation).max(60).optional(),
     /** Pay the oldest bills first. Anything left stays as an advance. */
     autoAllocate: z.object({ studentIds: z.array(uuidSchema).min(1).max(10) }).strict().optional(),
     /** Who keeps the advance when the payment is more than the bills. Defaults to the first child. */

@@ -126,12 +126,42 @@ describe('cash and cashier shifts (COL-02, FIN-12)', () => {
     const advanceAccount = (await getOk<{ accountId: string; systemRole: string }[]>(t, '/chart-of-accounts')).find((x) => x.systemRole === 'STUDENT_ADVANCE')!;
     const rows = (await getOk<{ rows: { debitPaise: number; creditPaise: number }[]; closingPaise: number }>(t, `/general-ledger?accountId=${advanceAccount.accountId}`));
     expect(rows.closingPaise).toBe(money(2000));
-    // when the next bill arrives the advance pays it
-    await issueMonth(t, '2026-12', '2026-12-05');
-    const applied = await ok<{ appliedPaise: number; bills: number }>(await post(t.cashier, `/students/${kid.studentId}/apply-advance`, {}));
-    expect(applied).toMatchObject({ appliedPaise: money(2000), bills: 1 });
+    // when the next bill arrives the advance pays it by itself, and there is nothing left to use by hand
+    expect(await issueMonth(t, '2026-12', '2026-12-05')).toMatchObject({ issued: 1, advanceUsedPaise: money(2000) });
+    expectError(await post(t.cashier, `/students/${kid.studentId}/apply-advance`, {}), 422, 'ALLOCATION_INVALID');
     const after = await account(t, kid.studentId);
     expect(after).toMatchObject({ advancePaise: 0, outstandingPaise: money(2000) });
+    expect((await trial(t)).balanced).toBe(true);
+  });
+
+  it('QA COL-06: one payment can pay ahead for two children: each keeps their own part, only the new bill uses it, and a returned cheque takes it all back', async () => {
+    const t = await moneySchool();
+    const phone = nextPhone();
+    const first = await enrolled(t, '2026-04-01', { guardian: { legalFirstName: 'Priya', legalLastName: 'Sharma', phone, relationshipType: 'Mother' } });
+    const [match] = (await t.agent.post(`${API}/guardians/match`).send({ phone }).expect(200)).body.data as { personId: string }[];
+    const second = await enrolled(t, '2026-04-01', { guardian: { guardianPersonId: match!.personId, relationshipType: 'Mother' } });
+    await issueMonth(t);
+    const bill = await billOf(t, first.studentId);
+    const ahead = (studentId: string, rupees: number) => ({ studentId, amountPaise: money(rupees), asAdvance: true });
+    const cheque = { number: '778899', bankName: 'HDFC Bank', chequeDate: '2026-11-20' };
+    // the older bill of the second child is left out on purpose: money paid ahead must not go to it
+    const body = { method: 'CHEQUE', amountPaise: money(4000 + 4000 + 3000), cheque, advanceStudentId: first.studentId, allocations: [{ studentId: first.studentId, documentId: bill.documentId, amountPaise: money(4000) }, ahead(first.studentId, 4000), ahead(second.studentId, 3000)] };
+    expectError(await withKey(t.cashier.agent, '/collections', key(), { ...body, allocations: [{ ...ahead(first.studentId, 4000), documentId: bill.documentId }] }), 400, 'VALIDATION_FAILED');
+    const saved = await created<CollectionResultDTO>(await withKey(t.cashier.agent, '/collections', key(), body));
+    const cleared = await ok<CollectionResultDTO>(await post(t.accountant, `/collections/${saved.collection.collectionId}/clear`, { clearedOn: today() }));
+    expect(cleared.collection.unallocatedPaise).toBe(money(7000));
+    expect(await account(t, first.studentId)).toMatchObject({ outstandingPaise: 0, advancePaise: money(4000) });
+    expect(await account(t, second.studentId)).toMatchObject({ outstandingPaise: money(4000), advancePaise: money(3000) });
+
+    expect(await issueMonth(t, '2026-12', '2026-12-05')).toMatchObject({ issued: 2, advanceUsedPaise: money(7000) });
+    expect((await billOf(t, first.studentId, '2026-12')).balancePaise).toBe(0);
+    expect((await billOf(t, second.studentId, '2026-12')).balancePaise).toBe(money(1000));
+    expect((await billOf(t, second.studentId)).balancePaise).toBe(money(4000)); // November is still open
+    expect((await trial(t)).balanced).toBe(true);
+
+    await ok(await post(t.accountant, `/collections/${saved.collection.collectionId}/return`, { reason: 'Not enough money' }));
+    expect(await account(t, first.studentId)).toMatchObject({ outstandingPaise: money(8000), advancePaise: 0 });
+    expect(await account(t, second.studentId)).toMatchObject({ outstandingPaise: money(8000), advancePaise: 0 });
     expect((await trial(t)).balanced).toBe(true);
   });
 
@@ -355,9 +385,8 @@ describe('refunds (COL-10)', () => {
 
   it('QA COL-10: the person who asked for a refund cannot approve it, and open bills come out of what can be refunded', async () => {
     const { t, kid } = await withAdvance();
-    await issueMonth(t, '2026-12', '2026-12-05'); // ₹4,000 is owed again, so the ₹2,000 advance is not refundable now
+    await issueMonth(t, '2026-12', '2026-12-05'); // ₹4,000 is owed again and the ₹2,000 advance pays part of it, so nothing is refundable now
     expect((await getOk<{ refundablePaise: number }>(t.accountant, `/refundable?studentId=${kid.studentId}`)).refundablePaise).toBe(0);
-    await post(t.cashier, `/students/${kid.studentId}/apply-advance`, {}).expect(200);
     const own = await staffWith(t, ['ACCOUNTANT', 'APPROVER']); // one login that can both ask and approve
     await openShift(t.cashier2);
     await withKey(t.cashier2.agent, '/collections', key(), { method: 'CASH', amountPaise: money(7000), allocations: [{ studentId: kid.studentId, amountPaise: money(6000) }] }).then((r) => expect(r.status).toBe(201));

@@ -121,8 +121,9 @@ export async function chooseOption(
  * specs pick the seeded 2026-27 year and the Mohali campus once; the choice is remembered on this browser context.
  */
 export async function financeBar(page: Page) {
-  const bar = page.getByRole('group', { name: 'School year and campus' });
+  // Finance goes by financial year (the school year follows it); the other screens go by school year.
+  const bar = page.getByRole('group', { name: /^(school|financial) year and campus$/i });
   await expect(bar).toBeVisible();
-  await chooseOption(bar.getByRole('combobox', { name: 'School year' }), /2026-27/);
+  await chooseOption(bar.getByRole('combobox', { name: /^(school|financial) year$/i }), /2026-27/);
   await chooseOption(bar.getByRole('combobox', { name: 'Campus' }), /Mohali/);
 }

@@ -1,9 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQueries } from '@tanstack/react-query';
-import { Banknote, Building2, FileCheck2, Search, Smartphone, UsersRound, X } from 'lucide-react';
+import { Banknote, Building2, Check, FileCheck2, Plus, Search, Smartphone, UsersRound, X } from 'lucide-react';
 import { toast } from 'sonner';
-import type { CollectionResultDTO, FeeDocumentListDTO, StudentAccountRowDTO } from '@shared';
+import type { CollectionResultDTO, StudentAccountRowDTO, UpcomingDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
@@ -15,18 +15,17 @@ import { Can } from '@/components/sv/can';
 import { TabIntro } from '@/components/sv/help';
 import { Money, MoneyField } from '@/components/finance/money';
 import { useDebouncedValue } from '@/hooks/use-debounce';
-import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { formatDateOnly, todayLocal } from '@/lib/format';
+import { formatDateOnly, formatMonth, todayLocal } from '@/lib/format';
 import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import { SaveButton } from '@/components/sv/save-button';
 import { ErrorState } from '@/components/sv/error-state';
 import { messageFor } from '@/lib/errors';
 import { useStudentContext } from '../../students/context';
-import { FIN, qs, useAccounts, useBankAccounts, useCashAccounts, useFamily, useFinanceMutation, useStudentAccount } from '../api';
+import { accountQuery, billsWithLinesQuery, upcomingQuery, useAccounts, useBankAccounts, useCashAccounts, useFamily, useFinanceMutation, useStudentAccount } from '../api';
 import { ErrorBanner } from '../error-banner';
-import { TAKE_PAYMENT_INTRO, TIP_ADVANCE, TIP_ALLOCATE } from '../help-copy';
+import { TAKE_PAYMENT_INTRO, TIP_ADVANCE, TIP_ALLOCATE, TIP_PAY_AHEAD } from '../help-copy';
 import { collectApi, useMyShift } from '../ops-api';
 import { ChoiceCards, PaymentResultCard } from './shared';
 
@@ -45,6 +44,18 @@ interface OpenBill {
   balancePaise: number;
   overdue: boolean;
 }
+/** What an open bill is made of, shown under it so nobody has to open the bill. */
+interface BillParts {
+  lines: { lineId: string; description: string; totalPaise: number }[];
+  settledPaise: number;
+}
+/** A coming month paid now, before its bill exists. */
+interface AheadMonth {
+  studentId: string;
+  studentName: string;
+  periodKey: string;
+  paise: number;
+}
 
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
@@ -61,16 +72,37 @@ export function breakdown(bills: OpenBill[], ticked: Set<string>, amountPaise: n
   return { lines, advancePaise: Math.max(0, left) };
 }
 
+/** Money left after the open bills pays the ticked coming months in turn. The rest stays as an advance on nobody's month. */
+export function payAhead(months: AheadMonth[], leftPaise: number) {
+  let left = leftPaise;
+  const lines: { month: AheadMonth; payPaise: number }[] = [];
+  for (const month of months) {
+    if (left <= 0) break;
+    const pay = Math.min(left, month.paise);
+    lines.push({ month, payPaise: pay });
+    left -= pay;
+  }
+  return { lines, advancePaise: left };
+}
+
 /** The family strip: every child of the same parent, with what each owes. Tap a child to add or remove their bills. */
-function FamilyStrip({ guardianPersonId, included, onToggle }: { guardianPersonId: string; included: Child[]; onToggle: (c: Child) => void }) {
+function FamilyStrip({ guardianPersonId, included, onToggle, onAll }: { guardianPersonId: string; included: Child[]; onToggle: (c: Child) => void; onAll: (all: Child[]) => void }) {
   const family = useFamily(guardianPersonId);
   const kids = family.data?.children ?? [];
   if (kids.length < 2) return null;
   return (
-    <section aria-label="Family" className="rounded-xl border border-line bg-canvas px-3 py-2">
-      <p className="mb-1.5 flex items-center gap-1.5 text-[13px] font-semibold text-muted">
-        <UsersRound className="size-4" aria-hidden="true" /> {family.data?.guardianName}’s children · total due {formatMoney(family.data?.totals.outstandingPaise ?? 0)}
-      </p>
+    <section aria-label="Family" className="rounded-xl border border-line bg-canvas px-3 py-2.5">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="flex items-center gap-1.5 text-sm">
+          <UsersRound className="size-4 text-brand" aria-hidden="true" /> <b>Pay for brothers and sisters together</b>
+          <span className="text-muted">· {formatMoney(family.data?.totals.outstandingPaise ?? 0)} due in all</span>
+        </p>
+        {included.length < kids.length && (
+          <Button size="sm" variant="outline" onClick={() => onAll(kids.map((k) => ({ studentId: k.studentId, studentName: k.studentName, className: k.className })))}>
+            Add All ({kids.length})
+          </Button>
+        )}
+      </div>
       <div className="flex flex-wrap gap-2">
         {kids.map((k) => {
           const on = included.some((c) => c.studentId === k.studentId);
@@ -80,14 +112,52 @@ function FamilyStrip({ guardianPersonId, included, onToggle }: { guardianPersonI
               type="button"
               aria-pressed={on}
               onClick={() => onToggle({ studentId: k.studentId, studentName: k.studentName, className: k.className })}
-              className={cn('rounded-lg border px-3 py-1.5 text-left text-sm', on ? 'border-brand bg-brand text-white' : 'border-line bg-white hover:border-brand/40')}
+              className={cn('inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-left text-sm', on ? 'border-brand bg-brand text-white' : 'border-line bg-white hover:border-brand/40')}
             >
+              {on ? <Check className="size-4" aria-hidden="true" /> : <Plus className="size-4 text-brand" aria-hidden="true" />}
               <b>{k.studentName}</b> <span className={on ? 'text-white/80' : 'text-muted'}>· {formatMoney(k.outstandingPaise)} due</span>
             </button>
           );
         })}
       </div>
     </section>
+  );
+}
+
+/**
+ * Coming months a family can pay now. Months are paid in order, because the money pays the next bill first: ticking February also
+ * ticks January.
+ */
+function PayAheadMonths({ students, upcoming, counts, onChange }: { students: Child[]; upcoming: (UpcomingDTO | undefined)[]; counts: Record<string, number>; onChange: (studentId: string, count: number) => void }) {
+  return (
+    <div className="space-y-3">
+      {students.map((c, n) => {
+        const months = upcoming[n]?.items ?? [];
+        return (
+          <div key={c.studentId} role="group" aria-label={`Coming months for ${c.studentName}`}>
+            {students.length > 1 && <p className="text-sm font-bold">{c.studentName}</p>}
+            {!upcoming[n] ? (
+              <Skeleton className="h-8" />
+            ) : months.length === 0 ? (
+              <p className="text-sm text-muted">No more bills are planned this year.</p>
+            ) : (
+              <ul className="divide-y divide-line">
+                {months.map((m, i) => (
+                  <li key={m.periodKey}>
+                    <label className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+                      <input type="checkbox" className="size-5 accent-[var(--color-brand)]" checked={i < (counts[c.studentId] ?? 0)} onChange={(e) => onChange(c.studentId, e.target.checked ? i + 1 : i)} aria-label={`Pay ${formatMonth(m.periodKey)} for ${c.studentName}`} />
+                      <b>{formatMonth(m.periodKey)}</b>
+                      <span className="min-w-0 flex-1 text-[13px] text-muted">{m.lines.map((l) => l.description).join(', ')}</span>
+                      <Money paise={m.totalPaise} strong />
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -136,6 +206,27 @@ export function OpenShiftStep() {
   );
 }
 
+/** The fee types on a bill, always in view: "Tuition Fee (Nov 2026) ₹4,000". */
+function BillLines({ parts }: { parts: BillParts | undefined }) {
+  if (!parts || parts.lines.length === 0) return null;
+  return (
+    <ul className="mb-2 ml-8 space-y-0.5 text-[13px] text-muted" aria-label="Fees on this bill">
+      {parts.lines.map((l) => (
+        <li key={l.lineId} className="flex justify-between gap-3">
+          <span>{l.description}</span>
+          <Money paise={l.totalPaise} />
+        </li>
+      ))}
+      {parts.settledPaise > 0 && (
+        <li className="flex justify-between gap-3 text-success">
+          <span>Already paid or taken off</span>
+          <span>− {formatMoney(parts.settledPaise)}</span>
+        </li>
+      )}
+    </ul>
+  );
+}
+
 /**
  * Take Payment (FUX-06): one workspace. Find the student (or the family), see the open bills, pick the method and the amount, watch
  * the live breakdown, press one button. The result card replaces the form. Pressing twice saves once: the same idempotency key is
@@ -165,12 +256,12 @@ export function TakePayment() {
   const presetRow = useAccounts({ locationId: presetNumber ? ctx.locationId : undefined, academicSessionId: ctx.sessionId, q: presetNumber ?? undefined });
   const familyOf = guardianId ?? (presetNumber ? (presetRow.data?.items.find((r) => r.studentId === preset)?.guardianPersonId ?? null) : null);
 
-  const bills = useQueries({
-    queries: children.map((c) => ({
-      queryKey: [...FIN, 'bills', c.studentId],
-      queryFn: () => api.get<FeeDocumentListDTO>(`/finance/fee-documents${qs({ studentId: c.studentId, pageSize: 100 })}`),
-    })),
-  });
+  const bills = useQueries({ queries: children.map((c) => billsWithLinesQuery(c.studentId)) });
+  const accounts = useQueries({ queries: children.map((c) => accountQuery(c.studentId)) });
+  const [aheadOpen, setAheadOpen] = useState(false);
+  const upcoming = useQueries({ queries: children.map((c) => ({ ...upcomingQuery(c.studentId), enabled: aheadOpen })) });
+  /** How many coming months are paid now, by student. */
+  const [aheadCounts, setAheadCounts] = useState<Record<string, number>>({});
   const open: OpenBill[] = useMemo(
     () =>
       bills
@@ -180,6 +271,7 @@ export function TakePayment() {
         .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.number.localeCompare(b.number)),
     [bills],
   );
+  const parts = useMemo(() => new Map<string, BillParts>(bills.flatMap((b) => b.data?.items ?? []).map((d) => [d.documentId, { lines: d.lines ?? [], settledPaise: d.totalPaise - d.balancePaise }])), [bills]);
   const billsFailed = bills.some((b) => b.isError);
   const [unticked, setUnticked] = useState<Set<string>>(new Set());
   const ticked = useMemo(() => new Set(open.filter((b) => !unticked.has(b.documentId)).map((b) => b.documentId)), [open, unticked]);
@@ -187,8 +279,13 @@ export function TakePayment() {
 
   const [method, setMethod] = useState<Method>('CASH');
   const [typed, setTyped] = useState<number | null | undefined>(undefined);
-  const amount = typed === undefined ? dueTicked : typed;
+  const months: AheadMonth[] = children
+    .flatMap((c, n) => (upcoming[n]?.data?.items ?? []).slice(0, aheadCounts[c.studentId] ?? 0).map((m) => ({ studentId: c.studentId, studentName: c.studentName, periodKey: m.periodKey, paise: m.totalPaise })))
+    .sort((a, b) => a.periodKey.localeCompare(b.periodKey));
+  const aheadTotal = months.reduce((s, m) => s + m.paise, 0);
+  const amount = typed === undefined ? dueTicked + aheadTotal : typed;
   const [payer, setPayer] = useState('');
+  const [payerOpen, setPayerOpen] = useState(false);
   const [reference, setReference] = useState('');
   const [paidOn, setPaidOn] = useState(todayLocal());
   const [bankId, setBankId] = useState('');
@@ -205,7 +302,12 @@ export function TakePayment() {
   const save = useFinanceMutation((vars: { body: Record<string, unknown>; verify: boolean }) => collectApi.create(vars.body, key.current), { quiet: true });
   const verify = useFinanceMutation((vars: { id: string; body: Record<string, unknown> }) => collectApi.verify(vars.id, vars.body), { quiet: true });
 
+  const applyHeld = useFinanceMutation((studentId: string) => collectApi.applyAdvance(studentId), { success: (r) => `${formatMoney(r.appliedPaise)} paid ahead was used.` });
+
   const plan = breakdown(open, ticked, amount ?? 0);
+  const ahead = payAhead(months, plan.advancePaise);
+  /** Money a child already has with the school, from an earlier payment. */
+  const held = children.flatMap((c, n) => ((accounts[n]?.data?.advancePaise ?? 0) > 0 ? [{ ...c, paise: accounts[n]!.data!.advancePaise, owes: open.some((b) => b.studentId === c.studentId) }] : []));
   const isBank = method === 'UPI' || method === 'NEFT';
   const needsShift = method === 'CASH' && !shift.isLoading && !shift.data;
   const isCheque = method === 'CHEQUE';
@@ -219,6 +321,10 @@ export function TakePayment() {
   ];
   const problem = needsShift ? 'Open your shift first. The step is under “How did they pay?”.' : billsFailed ? 'The open bills did not load. Press Try Again above first.' : null;
 
+  const clearAhead = () => {
+    setAheadOpen(false);
+    setAheadCounts({});
+  };
   const reset = () => {
     key.current = newKey();
     setResult(null);
@@ -226,7 +332,9 @@ export function TakePayment() {
     setTyped(undefined);
     setReference('');
     setPayer('');
+    setPayerOpen(false);
     setUnticked(new Set());
+    clearAhead();
     setCheque({ number: '', bankName: '', chequeDate: todayLocal() });
     setChildren([]);
     setGuardianId(null);
@@ -259,7 +367,14 @@ export function TakePayment() {
       ...(payer.trim() ? { payerName: payer.trim() } : {}),
       ...(isBank ? { reference: reference.trim(), receivedOn: paidOn, ...(bank ? { bankAccountId: bank } : {}) } : {}),
       ...(method === 'CHEQUE' ? { cheque: { number: cheque.number.trim(), bankName: cheque.bankName.trim(), chequeDate: cheque.chequeDate, ...(payer.trim() ? { payerName: payer.trim() } : {}) } } : {}),
-      allocations: plan.lines.map((l) => ({ studentId: l.bill.studentId, documentId: l.bill.documentId, amountPaise: l.payPaise })),
+      allocations: [
+        ...plan.lines.map((l) => ({ studentId: l.bill.studentId, documentId: l.bill.documentId, amountPaise: l.payPaise })),
+        // Paid ahead: one part per child, which the next bill uses by itself.
+        ...children.flatMap((c) => {
+          const paise = ahead.lines.filter((l) => l.month.studentId === c.studentId).reduce((s, l) => s + l.payPaise, 0);
+          return paise > 0 ? [{ studentId: c.studentId, amountPaise: paise, asAdvance: true }] : [];
+        }),
+      ],
       advanceStudentId: children[0]!.studentId,
     };
     try {
@@ -330,6 +445,10 @@ export function TakePayment() {
                   <FamilyStrip
                     guardianPersonId={familyOf}
                     included={children}
+                    onAll={(all) => {
+                      setTyped(undefined);
+                      setChildren([...children, ...all.filter((k) => !children.some((c) => c.studentId === k.studentId))]);
+                    }}
                     onToggle={(c) => {
                       setTyped(undefined);
                       setChildren((prev) => (prev.some((p) => p.studentId === c.studentId) ? (prev.length > 1 ? prev.filter((p) => p.studentId !== c.studentId) : prev) : [...prev, c]));
@@ -347,12 +466,24 @@ export function TakePayment() {
                   Open bills <InfoTip label="About paying bills">{TIP_ALLOCATE}</InfoTip>
                 </CardTitle>
               </CardHeader>
+              {held.map((h) => (
+                <Alert key={h.studentId} tone="info" className="mb-3">
+                  {h.studentName} already has <b>{formatMoney(h.paise)}</b> paid ahead.{' '}
+                  {h.owes ? (
+                    <button type="button" className="font-semibold text-brand underline-offset-4 hover:underline disabled:opacity-60" disabled={applyHeld.isPending} onClick={() => { setTyped(undefined); applyHeld.mutate(h.studentId); }}>
+                      Use It For These Bills
+                    </button>
+                  ) : (
+                    'The next bill uses it by itself.'
+                  )}
+                </Alert>
+              ))}
               {bills.some((b) => b.isLoading) ? (
                 <Skeleton className="h-20" />
               ) : billsFailed ? (
                 <ErrorState error={bills.find((b) => b.isError)?.error} onRetry={() => bills.forEach((b) => b.isError && void b.refetch())} retrying={bills.some((b) => b.isFetching)} />
               ) : open.length === 0 ? (
-                <p className="text-sm text-muted">No bills are waiting. A payment now is kept as an advance for the next bill.</p>
+                <p className="text-sm text-muted">No bills are waiting. You can still pay for coming months below.</p>
               ) : (
                 <ul className="divide-y divide-line" aria-label="Open bills">
                   {open.map((b) => (
@@ -378,10 +509,42 @@ export function TakePayment() {
                         <span className={b.overdue ? 'font-semibold text-danger' : 'text-muted'}>Due {formatDateOnly(b.dueDate)}{b.overdue ? ' · late' : ''}</span>
                         <Money paise={b.balancePaise} strong className="ml-auto" />
                       </label>
+                      <BillLines parts={parts.get(b.documentId)} />
                     </li>
                   ))}
                 </ul>
               )}
+              <section aria-label="Pay ahead" className="mt-3 border-t border-line pt-3">
+                {aheadOpen ? (
+                  <>
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <h3 className="flex items-center gap-1.5 text-sm font-bold">
+                        Coming months <InfoTip label="About paying ahead">{TIP_PAY_AHEAD}</InfoTip>
+                      </h3>
+                      <Button size="sm" variant="ghost" onClick={() => { setTyped(undefined); clearAhead(); }}>
+                        <X /> Don’t Pay Ahead
+                      </Button>
+                    </div>
+                    {upcoming.some((u) => u.isError) ? (
+                      <ErrorState error={upcoming.find((u) => u.isError)?.error} onRetry={() => upcoming.forEach((u) => u.isError && void u.refetch())} retrying={upcoming.some((u) => u.isFetching)} />
+                    ) : (
+                      <PayAheadMonths
+                        students={children}
+                        upcoming={upcoming.map((u) => u.data)}
+                        counts={aheadCounts}
+                        onChange={(id, count) => {
+                          setTyped(undefined);
+                          setAheadCounts({ ...aheadCounts, [id]: count });
+                        }}
+                      />
+                    )}
+                  </>
+                ) : (
+                  <Button size="sm" variant="outline" onClick={() => setAheadOpen(true)}>
+                    <Plus /> Pay For Coming Months
+                  </Button>
+                )}
+              </section>
             </Card>
           )}
 
@@ -407,8 +570,14 @@ export function TakePayment() {
                 />
                 {needsShift && <OpenShiftStep />}
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <MoneyField label="Amount received" value={amount} onChange={(v) => setTyped(v)} required hint={`Total of the ticked bills: ${formatMoney(dueTicked)}`} />
-                  <TextField label="Paid by" value={payer} onChange={(e) => setPayer(e.target.value)} hint="Optional. The parent’s name, for the receipt." maxLength={100} />
+                  <MoneyField label="Amount received" value={amount} onChange={(v) => setTyped(v)} required hint={aheadTotal > 0 ? `Ticked bills ${formatMoney(dueTicked)} + coming months ${formatMoney(aheadTotal)}` : `Total of the ticked bills: ${formatMoney(dueTicked)}`} />
+                  {payerOpen ? (
+                    <TextField label="Paid by" value={payer} onChange={(e) => setPayer(e.target.value)} hint="Optional. The parent’s name, for the receipt." maxLength={100} autoFocus />
+                  ) : (
+                    <Button size="sm" variant="ghost" className="justify-self-start sm:mt-8" onClick={() => setPayerOpen(true)}>
+                      <Plus /> Add Payer’s Name (optional)
+                    </Button>
+                  )}
                 </div>
                 {isBank && (
                   <>
@@ -452,11 +621,19 @@ export function TakePayment() {
                     <Money paise={l.payPaise} />
                   </li>
                 ))}
+                {ahead.lines.map((l) => (
+                  <li key={`${l.month.studentId}-${l.month.periodKey}`} className="flex justify-between gap-3">
+                    <span>
+                      {formatMonth(l.month.periodKey)} <span className="text-muted">· paid ahead{children.length > 1 && ` · ${l.month.studentName.split(' ')[0]}`}{l.payPaise < l.month.paise && ' (part)'}</span>
+                    </span>
+                    <Money paise={l.payPaise} />
+                  </li>
+                ))}
               </ul>
             )}
-            {plan.advancePaise > 0 && (
+            {ahead.advancePaise > 0 && (
               <p className="flex items-start gap-1 rounded-lg bg-brand-soft px-3 py-2 text-sm" data-testid="advance-note">
-                {formatMoney(plan.advancePaise)} will be kept as advance. <InfoTip label="About advance">{TIP_ADVANCE}</InfoTip>
+                {formatMoney(ahead.advancePaise)} will be kept as advance. <InfoTip label="About advance">{TIP_ADVANCE}</InfoTip>
               </p>
             )}
             <p className="flex justify-between border-t border-line pt-2 text-[15px] font-bold">
@@ -475,7 +652,6 @@ export function TakePayment() {
                 <p className="text-xs text-muted">Use Save And Verify only if you can see this money in the bank right now.</p>
               </Can>
             )}
-            {needsShift && <p className="text-xs text-muted">Open your shift above to take cash.</p>}
           </aside>
         )}
       </div>

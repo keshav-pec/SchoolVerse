@@ -68,11 +68,21 @@ export class FormProblem extends Error {
   }
 }
 
+/** "Some fields need your attention." does not say which. When the server named the problems in plain words, show those (at most three). */
+function fieldProblems(error: ApiError): string | null {
+  if (error.code !== 'VALIDATION_FAILED' || error.message !== defaultMessageFor('VALIDATION_FAILED')) return null;
+  const technical = /^(Invalid|Unrecognized|Too (big|small)|Expected|Required$)/i;
+  const messages = [...new Set(Object.values(error.fieldErrors))].filter((m) => m && !technical.test(m));
+  return messages.length > 0 ? messages.slice(0, 3).join(' ') : null;
+}
+
 /** Friendly copy for any thrown value. */
 export function messageFor(error: unknown): string {
   if (error instanceof FormProblem) return error.message;
   if (error instanceof ApiError) {
     if (error.code === 'ACADEMIC_HAS_DEPENDENCIES') return [error.message, ...dependencyLines(error)].join(' ');
+    const named = fieldProblems(error);
+    if (named) return named;
     return UI_MESSAGES[error.code] ?? (error.message || defaultMessageFor(error.code));
   }
   return defaultMessageFor('INTERNAL_ERROR');

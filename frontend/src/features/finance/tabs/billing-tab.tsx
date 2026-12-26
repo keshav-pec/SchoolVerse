@@ -36,6 +36,7 @@ function fixLink(reason: BillingReason | null): { label: string; to: string } | 
   if (reason === 'NO_PLAN' || reason === 'PLAN_CONFLICT') return { label: 'Choose Plan', to: '/finance/fees?tab=plans' };
   if (reason === 'TAX_CODE_MISSING') return { label: 'Add Tax Code', to: '/finance/fees?tab=plans' };
   if (reason === 'AWARD_EXPIRED') return { label: 'Open Concessions', to: '/finance/fees?tab=concessions' };
+  if (reason === 'TIER_MISSING') return { label: 'Pick Tier', to: '/finance/fees?tab=optional' };
   if (reason === 'PERIOD_CLOSED') return { label: 'Open Periods', to: '/finance/settings?tab=accounts' };
   return null;
 }
@@ -214,6 +215,7 @@ export function BillingTab() {
             <Alert tone={result.failed ? 'warning' : 'success'} className="mt-3" title={`Issued ${plural(result.issued, 'bill')} for ${formatMoney(result.totalPaise)}`}>
               <span className="flex items-start gap-1.5">
                 <CircleCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                {result.advanceUsedPaise > 0 ? `${formatMoney(result.advanceUsedPaise)} that families paid ahead was used for these bills. ` : ''}
                 {result.alreadyIssued > 0 ? `${result.alreadyIssued} were already issued before. ` : ''}
                 {result.failed > 0 ? `${result.failed} could not be made. Press Check Again to see why. ` : 'Running this again is safe. Nobody is billed twice.'}
               </span>

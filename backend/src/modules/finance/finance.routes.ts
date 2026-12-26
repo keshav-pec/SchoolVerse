@@ -4,9 +4,9 @@ import {
   awardConcessionSchema, awardManySchema, bulkAssignSchema, checkFeePlanSchema, commitBillingRunSchema, createAccountSchema, createAdjustmentSchema, createApprovalSchema, createBankAccountSchema, createBillingRunSchema,
   createCashAccountSchema, createConcessionPolicySchema, createFeeHeadSchema, createFeePlanSchema, createFinancialYearSchema, createLateFeePolicySchema, createPlanVersionSchema, createTaxCodeSchema, decideApprovalSchema, decideAwardSchema,
   generalLedgerQuerySchema, guardianParamsSchema, idParamsSchema, lateFeeRunSchema, listApprovalsQuerySchema, listAuditQuerySchema, listAwardsQuerySchema, listDocumentsQuerySchema, listJournalsQuerySchema, listPlansQuerySchema,
-  listAccountsQuerySchema, pulseQuerySchema, listRunRowsQuerySchema, listRunsQuerySchema, outstandingQuerySchema, patchRunRowSchema, planVersionActionSchema, recommendAssignmentsSchema, recommendConcessionsSchema, reverseJournalSchema, revealBankSchema, runParamsSchema,
+  listAccountsQuerySchema, optionalFeesQuerySchema, pulseQuerySchema, listRunRowsQuerySchema, listRunsQuerySchema, outstandingQuerySchema, patchRunRowSchema, planVersionActionSchema, recommendAssignmentsSchema, recommendConcessionsSchema, reverseJournalSchema, revealBankSchema, runParamsSchema,
   runRowParamsSchema, setFinanceAccessSchema, studentRangeQuerySchema, trialBalanceQuerySchema, updateAccountSchema, updateApprovalPolicySchema, updateBankAccountSchema, updateCashAccountSchema, updateConcessionPolicySchema, updateFeeHeadSchema,
-  updateFeePlanSchema, updateLateFeePolicySchema, updateLegalEntitySchema, updateStudentAssignmentSchema, updateTaxCodeSchema, updateTaxProfileSchema, updatePlanVersionSchema, userIdParamsSchema, uuidSchema,
+  updateFeePlanSchema, updateLateFeePolicySchema, updateLegalEntitySchema, updateOptionalFeesSchema, updateStudentAssignmentSchema, updateTaxCodeSchema, updateTaxProfileSchema, updatePlanVersionSchema, userIdParamsSchema, uuidSchema,
 } from '@shared';
 import { created, ok } from '../../core/http';
 import { validate } from '../../core/validate';
@@ -27,6 +27,7 @@ import * as assignments from './fees/assignment.service';
 import * as billing from './fees/billing.service';
 import * as concessions from './fees/concession.service';
 import * as lateFees from './fees/latefee.service';
+import * as optionalFees from './fees/optional-fees.service';
 import * as plans from './fees/plan.service';
 import * as tax from './tax/tax.service';
 
@@ -104,6 +105,7 @@ financeRouter.get('/fee-plans/:id', VIEW, idParams, async (req, res) => ok(res, 
 financeRouter.patch('/fee-plans/:id', requirePermission('finance:fee_plan:manage'), idParams, validate({ body: updateFeePlanSchema }), async (req, res) => ok(res, await plans.updatePlan(contextOf(req), req.params.id as string, req.body)));
 financeRouter.post('/fee-plans/:id/versions', requirePermission('finance:fee_plan:manage'), idParams, validate({ body: createPlanVersionSchema }), async (req, res) => created(res, await plans.createVersion(contextOf(req), req.params.id as string, req.body)));
 financeRouter.patch('/fee-plan-versions/:id', requirePermission('finance:fee_plan:manage'), versionParams, validate({ body: updatePlanVersionSchema }), async (req, res) => ok(res, await plans.updateVersion(contextOf(req), req.params.id as string, req.body)));
+financeRouter.delete('/fee-plan-versions/:id', requirePermission('finance:fee_plan:manage'), versionParams, async (req, res) => ok(res, await plans.deleteDraft(contextOf(req), req.params.id as string)));
 financeRouter.post('/fee-plan-versions/:id/validate', requirePermission('finance:fee_plan:manage'), versionParams, async (req, res) => ok(res, await plans.validateVersion(contextOf(req), req.params.id as string)));
 financeRouter.post('/fee-plan-versions/:id/approve', requirePermission('finance:fee_plan:manage'), versionParams, validate({ body: planVersionActionSchema }), async (req, res) => ok(res, await plans.approveVersion(contextOf(req), req.params.id as string)));
 financeRouter.post('/fee-plan-versions/:id/publish', requirePermission('finance:fee_plan:manage'), versionParams, validate({ body: planVersionActionSchema }), async (req, res) => ok(res, await plans.publishVersion(contextOf(req), req.params.id as string)));
@@ -112,6 +114,9 @@ financeRouter.post('/fee-plan-versions/:id/publish', requirePermission('finance:
 financeRouter.post('/fee-plan-assignments/recommend', requirePermission('finance:fee_plan:manage'), validate({ body: recommendAssignmentsSchema }), async (req, res) => ok(res, await assignments.recommendAssignments(contextOf(req), req.body)));
 financeRouter.post('/fee-plan-assignments/bulk', requirePermission('finance:fee_plan:manage'), limiter(30), validate({ body: bulkAssignSchema }), async (req, res) => ok(res, await assignments.bulkAssign(contextOf(req), req.body)));
 financeRouter.patch('/students/:id/assignment', requirePermission('finance:fee_plan:manage'), idParams, validate({ body: updateStudentAssignmentSchema }), async (req, res) => ok(res, await assignments.updateStudentAssignment(contextOf(req), req.params.id as string, req.body)));
+
+financeRouter.get('/optional-fees', requirePermission('finance:fee_plan:manage'), validate({ query: optionalFeesQuerySchema }), async (req, res) => ok(res, await optionalFees.listOptionalFees(contextOf(req), res.locals.query)));
+financeRouter.post('/optional-fees', requirePermission('finance:fee_plan:manage'), limiter(30), validate({ body: updateOptionalFeesSchema }), async (req, res) => ok(res, await optionalFees.updateOptionalFees(contextOf(req), req.body)));
 
 // ───────────────────────────────────────────────────────────── concessions
 financeRouter.get('/concession-policies', VIEW, async (req, res) => ok(res, await concessions.listPolicies(contextOf(req))));

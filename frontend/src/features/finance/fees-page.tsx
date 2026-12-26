@@ -5,12 +5,14 @@ import { AccountsTab } from './tabs/accounts-tab';
 import { BillingTab } from './tabs/billing-tab';
 import { ConcessionsTab } from './tabs/concessions-tab';
 import { LateFeesTab } from './tabs/late-fees-tab';
+import { OptionalFeesTab } from './tabs/optional-fees-tab';
 import { PlansTab } from './tabs/plans-tab';
 
 const TABS = [
   { id: 'accounts', label: 'Students' },
   { id: 'billing', label: 'Billing' },
   { id: 'plans', label: 'Fee Plans' },
+  { id: 'optional', label: 'Optional Fees' },
   { id: 'concessions', label: 'Concessions' },
   { id: 'latefees', label: 'Late Fees' },
 ] as const;
@@ -38,6 +40,7 @@ export function FeesPage() {
         <TabsContent value="accounts">{tab === 'accounts' && <AccountsTab />}</TabsContent>
         <TabsContent value="billing">{tab === 'billing' && <BillingTab />}</TabsContent>
         <TabsContent value="plans">{tab === 'plans' && <PlansTab />}</TabsContent>
+        <TabsContent value="optional">{tab === 'optional' && <OptionalFeesTab />}</TabsContent>
         <TabsContent value="concessions">{tab === 'concessions' && <ConcessionsTab />}</TabsContent>
         <TabsContent value="latefees">{tab === 'latefees' && <LateFeesTab />}</TabsContent>
       </Tabs>

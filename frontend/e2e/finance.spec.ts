@@ -332,6 +332,61 @@ test.describe('fees and billing', () => {
     await expect(page.getByRole('button', { name: /show archived plans/i })).toBeVisible();
   });
 
+  test('(FEE-02, FEE-04) a draft with fee tiers can be saved, its classes changed, and then deleted after a confirm', async ({ page }) => {
+    await login(page, 'admin@greenfield.demo');
+    await page.goto('/finance/fees?tab=plans');
+    await financeBar(page);
+    await page.getByRole('button', { name: /new fee plan/i }).first().click();
+    const panel = page.getByRole('dialog');
+    await panel.getByLabel(/^plan name/i).fill('Bus tiers draft');
+    await panel.locator('label').filter({ hasText: /^class 6$/i }).click();
+    await chooseOption(panel.getByLabel(/^fee type/i), /transport/i);
+    await panel.getByLabel(/different amounts \(tiers\)/i).check();
+    await panel.getByLabel(/^tier 1\W*$/i).fill('Up to 5 km');
+    await panel.getByLabel(/^tier 1 amount/i).fill('800');
+    await panel.getByLabel(/^tier 2\W*$/i).fill('5 to 10 km');
+    await panel.getByLabel(/^tier 2 amount/i).fill('1500');
+    await panel.getByRole('button', { name: 'Save Draft' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // open it again: the tiers are kept and the classes can still be changed
+    await page.getByRole('button', { name: 'Open Bus tiers draft' }).click();
+    await expect(panel.getByLabel(/^tier 2 amount/i)).toHaveValue('1500');
+    await panel.locator('label').filter({ hasText: /^class 7$/i }).click();
+    await panel.getByRole('button', { name: 'Save Draft' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Open Bus tiers draft' }).click();
+    await expect(panel.getByRole('checkbox', { name: /^class 7$/i })).toBeChecked();
+    await panel.getByRole('button', { name: 'Delete Draft' }).click();
+    await page.getByRole('alertdialog', { name: 'Delete this draft?' }).getByRole('button', { name: 'Delete Draft' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Open Bus tiers draft' })).toHaveCount(0);
+  });
+
+  test('(FEE-04) admin puts Transport on two students from one list, and takes it off again', async ({ page }) => {
+    await login(page, 'admin@greenfield.demo');
+    await page.goto('/finance/fees?tab=optional');
+    await financeBar(page);
+    await chooseOption(page.getByRole('combobox', { name: /^fee\W*$/i }), /transport/i);
+    const list = page.getByRole('list', { name: 'Students who can pay this fee' });
+    const boxes = list.getByRole('checkbox', { checked: false });
+    await expect(boxes.first()).toBeVisible();
+    const names = await list.locator('li:has(input:not(:checked)) b').allTextContents();
+    const two = names.slice(0, 2);
+    for (const name of two) await list.getByRole('checkbox', { name }).first().check();
+    await expect(page.getByText('2 changes not saved yet')).toBeVisible();
+    await page.getByRole('button', { name: 'Save Changes' }).click();
+    await expectToast(page, /saved for 2 students/i);
+    await page.reload();
+    await chooseOption(page.getByRole('combobox', { name: /^fee\W*$/i }), /transport/i);
+    for (const name of two) await expect(list.getByRole('checkbox', { name }).first()).toBeChecked();
+    // leave the data as it was
+    for (const name of two) await list.getByRole('checkbox', { name }).first().uncheck();
+    await page.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(page.getByText('No changes yet')).toBeVisible();
+  });
+
   test('(FEE-07) admin adds a late fee rule for one class beside the whole-school rule, checks who gets one, and turns it off again', async ({ page }) => {
     await login(page, 'admin@greenfield.demo');
     await page.goto('/finance/fees?tab=latefees');
@@ -506,6 +561,8 @@ test.describe('collecting money', () => {
     await family.getByRole('button', { name: /Riya Kaur/ }).click();
     const bills = cashier.getByRole('list', { name: 'Open bills' });
     await expect(bills.getByText('Riya Kaur').first()).toBeVisible();
+    // what each bill is for is on the page, with no pop-up
+    await expect(bills.getByRole('list', { name: 'Fees on this bill' }).first()).toContainText(/tuition fee/i);
 
     // cash needs an open shift: the step is right here
     await cashier.getByRole('radio', { name: /^Cash/ }).click();

@@ -109,7 +109,7 @@ async function toVersionDTOs(f: FinanceCtx, versions: FeePlanVersionDoc[], plans
   for (const v of versions) {
     const mine = items.filter((i) => i.versionId === v._id);
     const plan = plans.get(v.planId)!;
-    const dtoItems: FeePlanItemDTO[] = mine.map((i) => ({ itemId: i._id, feeHeadId: i.feeHeadId, feeHeadName: head.get(i.feeHeadId) ?? '', amountPaise: i.amountPaise, frequency: i.frequency, dueDay: i.dueDay, graceDays: i.graceDays, prorationMethod: i.prorationMethod, isOptional: i.isOptional }));
+    const dtoItems: FeePlanItemDTO[] = mine.map((i) => ({ itemId: i._id, feeHeadId: i.feeHeadId, feeHeadName: head.get(i.feeHeadId) ?? '', amountPaise: i.amountPaise, frequency: i.frequency, dueDay: i.dueDay, graceDays: i.graceDays, prorationMethod: i.prorationMethod, isOptional: i.isOptional, tiers: i.tiers ?? [] }));
     out.set(v._id, {
       versionId: v._id, planId: v.planId, versionNo: v.versionNo, effectiveFrom: v.effectiveFrom, state: v.state, items: dtoItems,
       yearlyPaise: await yearlyTotal(f, mine, plan.sessionId, plan.appliesTo.locationIds[0] ?? ''), approvedBy: v.approvedBy, publishedAt: v.publishedAt ? new Date(v.publishedAt).toISOString() : null,
@@ -150,15 +150,16 @@ export async function getPlan(ctx: ServiceContext, planId: string): Promise<FeeP
   return (await toPlanDTOs(f, [plan]))[0]!;
 }
 
-async function writeItems(f: FinanceCtx, db: ClientSession, planId: string, versionId: string, items: FeePlanItemData[]) {
+/** `copy` is for a new version: it takes the old lines as they are, so a fee type switched off since then is a problem to fix in the draft, not a refusal. */
+async function writeItems(f: FinanceCtx, db: ClientSession, planId: string, versionId: string, items: FeePlanItemData[], copy = false) {
   const heads = await FeeHead.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId, _id: { $in: [...new Set(items.map((i) => i.feeHeadId))] } }).session(db).select('status').lean<{ _id: string; status: string }[]>();
   const known = new Map(heads.map((h) => [h._id, h]));
   items.forEach((item, i) => {
     const head = known.get(item.feeHeadId);
     if (!head) throw AppError.validation({ [`items.${i}.feeHeadId`]: 'This fee type was not found.' });
-    if (head.status !== 'ACTIVE') throw AppError.validation({ [`items.${i}.feeHeadId`]: 'This fee type is switched off. Choose another one.' });
+    if (head.status !== 'ACTIVE' && !copy) throw AppError.validation({ [`items.${i}.feeHeadId`]: 'This fee type is switched off. Choose another one.' });
   });
-  await FeePlanItem.create(items.map((item, i) => ({ tenantId: f.tenantId, schoolId: f.schoolId, legalEntityId: f.legalEntityId, planId, versionId, sortOrder: i, ...item })), { session: db, ordered: true });
+  await FeePlanItem.create(items.map((item, i) => ({ tenantId: f.tenantId, schoolId: f.schoolId, legalEntityId: f.legalEntityId, planId, versionId, sortOrder: i, ...item, tiers: (item.tiers ?? []).map((t) => ({ ...t, key: t.key ?? randomUUID() })) })), { session: db, ordered: true });
 }
 
 export async function createPlan(ctx: ServiceContext, data: CreateFeePlanData): Promise<FeePlanDTO> {
@@ -218,7 +219,7 @@ export async function createVersion(ctx: ServiceContext, planId: string, data: {
     const versionId = randomUUID();
     await FeePlanVersion.create([{ _id: versionId, tenantId: f.tenantId, schoolId: f.schoolId, legalEntityId: f.legalEntityId, planId, versionNo: latest.versionNo + 1, effectiveFrom, createdBy: ctx.userId, updatedBy: ctx.userId }], { session: db });
     const items = await loadItems(f, [latest._id], db);
-    await writeItems(f, db, planId, versionId, items.map(({ feeHeadId, amountPaise, frequency, dueDay, graceDays, prorationMethod, isOptional }) => ({ feeHeadId, amountPaise, frequency, dueDay, graceDays, prorationMethod, isOptional })));
+    await writeItems(f, db, planId, versionId, items.map(({ feeHeadId, amountPaise, frequency, dueDay, graceDays, prorationMethod, isOptional, tiers }) => ({ feeHeadId, amountPaise, frequency, dueDay, graceDays, prorationMethod, isOptional, tiers })), true);
     await auditFinance(f, db, { action: 'fee_plan_version.created', entityType: 'fee_plan', entityId: planId, after: { versionNo: latest.versionNo + 1, effectiveFrom } });
   });
   return getPlan(ctx, planId);
@@ -239,6 +240,24 @@ export async function updateVersion(ctx: ServiceContext, versionId: string, data
     await auditFinance(f, db, { action: 'fee_plan_version.updated', entityType: 'fee_plan', entityId: version.planId, after: { versionNo: version.versionNo, items: data.items?.length ?? null, effectiveFrom: data.effectiveFrom ?? null } });
   });
   return getPlan(ctx, version.planId);
+}
+
+/**
+ * Throws a draft away. A draft was never used for a student or a bill, so nothing else changes. The draft of a new version goes and the
+ * running version stays; the only version of a plan takes the plan with it. A published version can never be deleted.
+ */
+export async function deleteDraft(ctx: ServiceContext, versionId: string): Promise<{ planDeleted: boolean }> {
+  const f = await financeCtx(ctx);
+  return withTransaction(async (db) => {
+    const { version, plan } = await loadVersion(f, versionId, db);
+    const gone = await FeePlanVersion.deleteOne({ _id: versionId, tenantId: f.tenantId, state: { $in: ['DRAFT', 'APPROVED'] } }, { session: db });
+    if (gone.deletedCount !== 1) throw new AppError('PLAN_VERSION_FROZEN', 'A published fee plan cannot be deleted. Archive it instead.');
+    await FeePlanItem.deleteMany({ tenantId: f.tenantId, versionId }, { session: db });
+    const planDeleted = !(await FeePlanVersion.exists({ tenantId: f.tenantId, planId: plan._id }).session(db));
+    if (planDeleted) await FeePlan.deleteOne({ _id: plan._id, tenantId: f.tenantId }, { session: db });
+    await auditFinance(f, db, { action: planDeleted ? 'fee_plan.deleted' : 'fee_plan_version.deleted', entityType: 'fee_plan', entityId: plan._id, before: { name: plan.name, versionNo: version.versionNo } });
+    return { planDeleted };
+  });
 }
 
 /** Two plans cover the same students when they share a campus, a class and a kind of student (empty lists mean "all"). */
@@ -293,6 +312,8 @@ async function problemsOf(f: FinanceCtx, draft: PlanDraft): Promise<PlanCheckDTO
     const acc = account.get(h.incomeAccountId);
     if (!acc || acc.status !== 'ACTIVE' || !acc.isPostable) say('HEAD_NO_ACCOUNT', h, i, `${h.name} has no income account that can take entries.`);
     if (!h.taxCodeId && !h.isRefundableDeposit) say('TAX_CODE_MISSING', h, i, `${h.name} has no tax setting. Add a tax code to this fee type.`);
+    // Students are put on an optional fee by its type, so two optional lines of one type would both be charged.
+    if (item.isOptional && draft.items.findIndex((x) => x.isOptional && x.feeHeadId === item.feeHeadId) < i) say('OPTIONAL_TWICE', h, i, `${h.name} is on two optional lines, so a student would pay both. Use one line with tiers instead.`);
   });
   const session = await AcademicSession.findOne({ _id: draft.sessionId, tenantId: f.tenantId }).select('startDate endDate').lean<{ startDate: string; endDate: string }>();
   if (session && (draft.effectiveFrom < session.startDate || draft.effectiveFrom > session.endDate)) problems.push({ code: 'DATES_OUTSIDE_SESSION', message: `The start date must be inside the school year (${dayText(session.startDate)} to ${dayText(session.endDate)}).` });

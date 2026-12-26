@@ -72,6 +72,11 @@ export function useStudentContext(): StudentContextValue {
   return value;
 }
 
+/** For Finance, where the school year follows the financial year: the same campus choice, with another school year on top. */
+export function StudentContextOverride({ value, children }: { value: StudentContextValue; children: ReactNode }) {
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
 /** For places (like the sidebar badge) that may render outside the Students screens. */
 export function useOptionalStudentContext(): StudentContextValue | null {
   return useContext(Ctx);

@@ -244,8 +244,16 @@ export const feePlanItemSchema = z
     graceDays: z.number().int().min(0).max(90).default(0),
     prorationMethod: z.enum(PRORATION_METHODS).default('FULL_PERIOD'),
     isOptional: z.boolean().default(false),
+    /** Different prices of one optional fee, such as bus distance. Leave `key` out for a new tier; send it back to keep students on it. */
+    tiers: z.array(z.object({ key: uuidSchema.optional(), name: requiredText('Tier name', 60), amountPaise: positivePaiseSchema }).strict()).max(20).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((v, ctx) => {
+    const names = (v.tiers ?? []).map((t) => t.name.toLowerCase());
+    if (new Set(names).size !== names.length) ctx.addIssue({ code: 'custom', path: ['tiers'], message: 'Two tiers have the same name. Give each tier its own name.' });
+  })
+  // A fee with tiers is always optional (somebody has to say which tier a student is on), and its own amount is the lowest tier.
+  .transform((v) => (v.tiers?.length ? { ...v, isOptional: true, amountPaise: Math.min(...v.tiers.map((t) => t.amountPaise)) } : v));
 export type FeePlanItemData = z.output<typeof feePlanItemSchema>;
 
 export const appliesToSchema = z
@@ -297,10 +305,24 @@ export const bulkAssignSchema = z
   .strict();
 export type BulkAssignData = z.output<typeof bulkAssignSchema>;
 
+const tierChoiceSchema = z.object({ itemId: uuidSchema, tierKey: uuidSchema }).strict();
 export const updateStudentAssignmentSchema = z
-  .object({ optionalItemIds: z.array(uuidSchema).max(30).optional(), planVersionId: uuidSchema.optional(), reason: requiredText('Reason', 300), sessionId: uuidSchema.optional() })
+  .object({ optionalItemIds: z.array(uuidSchema).max(30).optional(), tierChoices: z.array(tierChoiceSchema).max(30).optional(), planVersionId: uuidSchema.optional(), reason: requiredText('Reason', 300), sessionId: uuidSchema.optional() })
   .strict();
 export type UpdateStudentAssignmentData = z.output<typeof updateStudentAssignmentSchema>;
+
+export const optionalFeesQuerySchema = z.object({ sessionId: uuidSchema, locationId: uuidSchema, classId: uuidSchema.optional(), feeHeadId: uuidSchema.optional() });
+export type OptionalFeesQuery = z.output<typeof optionalFeesQuerySchema>;
+export const updateOptionalFeesSchema = z
+  .object({
+    sessionId: uuidSchema,
+    locationId: uuidSchema,
+    feeHeadId: uuidSchema,
+    /** Only the students that change. `tierKey` is needed when the fee has tiers. */
+    changes: z.array(z.object({ studentId: uuidSchema, chosen: z.boolean(), tierKey: uuidSchema.nullable().optional() }).strict()).min(1).max(500),
+  })
+  .strict();
+export type UpdateOptionalFeesData = z.output<typeof updateOptionalFeesSchema>;
 
 // ───────────────────────────────────────────────────────────── concessions (FEE-05, 06)
 
@@ -401,6 +423,7 @@ export const listDocumentsQuerySchema = paginationQuerySchema.extend({
   status: z.enum(FEE_DOCUMENT_STATUSES).optional(),
   periodKey: z.string().regex(PERIOD_KEY_PATTERN).optional(),
   overdue: flag.optional(),
+  withLines: flag.optional(),
   from: optionalDateSchema,
   to: optionalDateSchema,
 });

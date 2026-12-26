@@ -95,7 +95,7 @@ export async function computeAccount(ctx: ServiceContext, f: FinanceCtx, student
   }
   return {
     studentId, studentName: labels.get(studentId)?.name ?? 'Student', admissionNumber: labels.get(studentId)?.admissionNumber ?? null, className: placement.className, locationId: placement.locationId,
-    ...balances, expectedLaterPaise: upcoming.totalPaise, assignment: assignment ? toAssignmentDTO(assignment, planName) : null,
+    ...balances, expectedLaterPaise: upcoming.totalPaise, assignment: assignment ? await toAssignmentDTO(f, assignment, planName) : null,
   };
 }
 
@@ -216,7 +216,7 @@ export async function listDocuments(ctx: ServiceContext, query: ListDocumentsQue
   if (query.overdue) Object.assign(filter, { balancePaise: { $gt: 0 }, status: { $ne: 'CANCELLED' }, overdueAfter: { $lt: today } });
   if (query.from || query.to) filter.issueDate = { ...(query.from ? { $gte: query.from } : {}), ...(query.to ? { $lte: query.to } : {}) };
   const [rows, total] = await Promise.all([FeeDocument.find(filter).sort({ issueDate: -1, number: -1 }).skip((query.page - 1) * query.pageSize).limit(query.pageSize).lean<FeeDocumentDoc[]>(), FeeDocument.countDocuments(filter)]);
-  const items = (await toDocumentDTOs(f, rows, false, today)).map(({ lines: _lines, ...rest }) => rest);
+  const items = (await toDocumentDTOs(f, rows, query.withLines ?? false, today)).map(({ lines, ...rest }) => (query.withLines ? { ...rest, lines } : rest));
   return { items, total, page: query.page, pageSize: query.pageSize };
 }
 

@@ -94,7 +94,7 @@ export const BILLING_RUN_STATES = ['DRAFT', 'VALIDATED', 'APPROVED', 'ISSUED', '
 export type BillingRunState = (typeof BILLING_RUN_STATES)[number];
 export const BILLING_ROW_STATUSES = ['READY', 'NEEDS_ATTENTION', 'ISSUED', 'SKIPPED'] as const;
 export type BillingRowStatus = (typeof BILLING_ROW_STATUSES)[number];
-export const BILLING_REASONS = ['NO_PLAN', 'PLAN_CONFLICT', 'TAX_CODE_MISSING', 'STUDENT_NOT_ENROLLED', 'ALREADY_BILLED', 'PERIOD_CLOSED', 'AWARD_EXPIRED', 'NOTHING_DUE'] as const;
+export const BILLING_REASONS = ['NO_PLAN', 'PLAN_CONFLICT', 'TAX_CODE_MISSING', 'STUDENT_NOT_ENROLLED', 'ALREADY_BILLED', 'PERIOD_CLOSED', 'AWARD_EXPIRED', 'NOTHING_DUE', 'TIER_MISSING'] as const;
 export type BillingReason = (typeof BILLING_REASONS)[number];
 
 export const DOCUMENT_KINDS = ['BILL', 'LATE_FEE', 'CREDIT_NOTE', 'DEBIT_NOTE', 'OPENING'] as const;
@@ -363,6 +363,13 @@ export interface FeeHeadDTO {
   inUse: boolean;
 }
 
+/** One price of an optional fee that is not the same for everyone: "Up to 5 km, ₹800". `key` stays the same in every version of a plan. */
+export interface FeeTier {
+  key: string;
+  name: string;
+  amountPaise: number;
+}
+
 export interface FeePlanItemDTO {
   itemId: string;
   feeHeadId: string;
@@ -373,6 +380,8 @@ export interface FeePlanItemDTO {
   graceDays: number;
   prorationMethod: ProrationMethod;
   isOptional: boolean;
+  /** Empty when everyone pays `amountPaise`. With tiers, `amountPaise` is the lowest one and each student is put on a tier. */
+  tiers: FeeTier[];
 }
 
 export interface FeePlanVersionDTO {
@@ -449,9 +458,39 @@ export interface StudentAssignmentDTO {
   planVersionId: string;
   planName: string;
   optionalItemIds: string[];
+  /** The optional fees this student pays, by fee type, so they read the same in every version of the plan. */
+  optionalFees: { feeHeadId: string; tierKey: string | null }[];
   effectiveFrom: string;
   effectiveTo: string | null;
   source: FeeAssignmentSource;
+}
+
+/** Who pays an optional fee at one campus. `fees` lists every optional fee; `rows` are the students whose plan has the chosen one. */
+export interface OptionalFeesDTO {
+  feeHeadId: string | null;
+  fees: { feeHeadId: string; name: string; eligible: number; chosen: number }[];
+  /** The price of the chosen fee in each plan. */
+  plans: { itemId: string; planName: string; amountPaise: number; frequency: FeeFrequency; tiers: FeeTier[] }[];
+  rows: OptionalFeeRowDTO[];
+  /** Students of the campus (and class) whose plan does not have this fee, or who have no plan. */
+  notListed: number;
+}
+
+export interface OptionalFeeRowDTO {
+  studentId: string;
+  studentName: string;
+  admissionNumber: string | null;
+  classOfferingId: string;
+  className: string;
+  itemId: string;
+  chosen: boolean;
+  /** `null` on a chosen fee with tiers means the tier still has to be picked. */
+  tierKey: string | null;
+}
+
+export interface OptionalFeesResultDTO {
+  done: number;
+  skipped: { studentId: string; studentName: string; message: string }[];
 }
 
 export interface ConcessionPolicyDTO {
@@ -564,6 +603,8 @@ export interface BillingCommitDTO {
   failed: number;
   alreadyIssued: number;
   totalPaise: number;
+  /** Money paid ahead that was put against the new bills. */
+  advanceUsedPaise: number;
 }
 
 export interface FeeDocumentLineDTO {
@@ -603,7 +644,8 @@ export interface FeeDocumentDTO {
 }
 
 export interface FeeDocumentListDTO {
-  items: Omit<FeeDocumentDTO, 'lines'>[];
+  /** `lines` only when asked for (`withLines=true`). */
+  items: (Omit<FeeDocumentDTO, 'lines'> & { lines?: FeeDocumentLineDTO[] })[];
   total: number;
   page: number;
   pageSize: number;

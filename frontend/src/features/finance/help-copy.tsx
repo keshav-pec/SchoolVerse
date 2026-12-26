@@ -70,6 +70,20 @@ export const PLANS_INTRO: ReactNode = (
   </p>
 );
 
+export const OPTIONAL_FEES_INTRO: ReactNode = (
+  <p>
+    Some fees, such as Transport, are paid by some students only. Choose the fee, tick the students who pay it, and press <b>Save Changes</b>. You can
+    tick a whole class at once. It counts from the next bill. Bills already made do not change.
+  </p>
+);
+
+export const TIP_TIERS: ReactNode = (
+  <p>
+    Use tiers when students pay different amounts for the same fee. Example: Transport up to 5 km ₹800, 5 to 10 km ₹1,500. You choose each student’s
+    tier on the Optional Fees tab.
+  </p>
+);
+
 export const CONCESSIONS_INTRO: ReactNode = (
   <p>
     A concession is a discount, such as a sibling or staff-child discount. It lowers the bill. It is <b>not</b> a payment.
@@ -170,7 +184,7 @@ export const TIP_EXPECTED_LATER: ReactNode = (
 
 export const TIP_OUTSTANDING: ReactNode = <p>What the family owes now, worked out from every bill and payment. It cannot be typed or edited.</p>;
 
-export const TIP_ADVANCE: ReactNode = <p>Money the school holds for the student that is not matched to a bill yet. It is not income. It is used against future bills or refunded.</p>;
+export const TIP_ADVANCE: ReactNode = <p>Money the school holds for the student that is not matched to a bill yet. It is not income. The next bill uses it by itself, or it can be refunded.</p>;
 
 export const TIP_BUNDLES: ReactNode = (
   <p>A job is a group of permissions. A person can hold more than one job. Changes work straight away, with no need to sign out.</p>
@@ -190,6 +204,7 @@ export const REASON_TEXT: Record<string, string> = {
   PERIOD_CLOSED: 'This month is closed for new entries.',
   AWARD_EXPIRED: 'A concession has ended.',
   NOTHING_DUE: 'Nothing is due this month.',
+  TIER_MISSING: 'This student pays a fee with tiers, but no tier is picked.',
 };
 
 /** Group titles on the billing screen. */
@@ -202,6 +217,7 @@ export const REASON_GROUP_TITLE: Record<string, string> = {
   AWARD_EXPIRED: 'Concession has ended',
   ALREADY_BILLED: 'Already billed',
   NOTHING_DUE: 'Nothing due',
+  TIER_MISSING: 'Tier not picked',
 };
 
 export const AGING_LABELS: Record<string, string> = {
@@ -313,8 +329,8 @@ export const LEDGER_KIND_LABELS: Record<string, string> = {
 
 export const TAKE_PAYMENT_INTRO: ReactNode = (
   <p>
-    Find the student, check the bills, choose how the family paid, and press <b>Save Payment</b>. The oldest bills are paid first. Cash gives a
-    receipt at once. UPI, bank transfer and cheque wait until the money is checked in the bank.
+    Find the student, check the bills, choose how the family paid, and press <b>Save Payment</b>. The oldest bills are paid first. You can add
+    brothers and sisters, or pay for coming months, in the same payment. Cash gives a receipt at once. UPI, bank transfer and cheque wait until the money is checked in the bank.
   </p>
 );
 
@@ -355,6 +371,13 @@ export const TIP_CLAIM_VS_COLLECTION: ReactNode = (
 );
 
 export const TIP_VERIFY: ReactNode = <p>Verify means you saw this money in the school’s bank statement or bank app, with the same amount and reference.</p>;
+
+export const TIP_PAY_AHEAD: ReactNode = (
+  <p>
+    A family can pay for coming months now. The money is kept for that student, and the next bill uses it by itself when it is made. If the bill comes
+    out lower, the rest stays for the month after.
+  </p>
+);
 
 export const TIP_ALLOCATE: ReactNode = <p>Allocate means deciding which bills a payment pays. By default the oldest bill is paid first. Any money left over is kept as an advance.</p>;
 

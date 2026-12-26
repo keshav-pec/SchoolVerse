@@ -23,7 +23,7 @@ import { useStudentContext } from '../students/context';
 import { financeApi, useFeeHeads, useFeePlans, useFinanceMutation } from './api';
 import { ErrorBanner } from './error-banner';
 import { FeeHeadsDrawer } from './fee-heads-drawer';
-import { FREQUENCY_LABELS, PRORATION_LABELS, STUDENT_TYPE_LABELS, TIP_PRORATION } from './help-copy';
+import { FREQUENCY_LABELS, PRORATION_LABELS, STUDENT_TYPE_LABELS, TIP_PRORATION, TIP_TIERS } from './help-copy';
 
 const UNTITLED = 'Untitled fee plan';
 
@@ -36,32 +36,50 @@ interface Row {
   graceDays: string;
   proration: ProrationMethod;
   optional: boolean;
+  /** Empty = one amount for everybody. Filled = each student pays the amount of their own tier. */
+  tiers: Tier[];
+}
+
+interface Tier {
+  id: string;
+  /** Kept from version to version, so a student stays on their tier when the price or the name changes. */
+  key?: string;
+  name: string;
+  amount: number | null;
 }
 
 let rowCounter = 0;
-const newRow = (over: Partial<Row> = {}): Row => ({ key: `row-${++rowCounter}`, feeHeadId: '', amount: null, frequency: 'MONTHLY', dueDay: '10', graceDays: '0', proration: 'FULL_PERIOD', optional: false, ...over });
+const newTier = (over: Partial<Tier> = {}): Tier => ({ id: `tier-${++rowCounter}`, name: '', amount: null, ...over });
+const newRow = (over: Partial<Row> = {}): Row => ({ key: `row-${++rowCounter}`, feeHeadId: '', amount: null, frequency: 'MONTHLY', dueDay: '10', graceDays: '0', proration: 'FULL_PERIOD', optional: false, tiers: [], ...over });
 
 const rowsOf = (v: FeePlanVersionDTO | null): Row[] =>
   v && v.items.length > 0
-    ? v.items.map((i) => newRow({ feeHeadId: i.feeHeadId, amount: i.amountPaise, frequency: i.frequency, dueDay: String(i.dueDay), graceDays: String(i.graceDays), proration: i.prorationMethod, optional: i.isOptional }))
+    ? v.items.map((i) => newRow({ feeHeadId: i.feeHeadId, amount: i.amountPaise, frequency: i.frequency, dueDay: String(i.dueDay), graceDays: String(i.graceDays), proration: i.prorationMethod, optional: i.isOptional, tiers: i.tiers.map((t) => newTier({ key: t.key, name: t.name, amount: t.amountPaise })) }))
     : [newRow()];
 
 const whole = (text: string, min: number, max: number) => /^\d+$/.test(text.trim()) && Number(text) >= min && Number(text) <= max;
 /** Nothing typed yet. An untouched line is ignored instead of being called a mistake. */
-const isBlank = (r: Row) => r.feeHeadId === '' && r.amount === null;
+const isBlank = (r: Row) => r.feeHeadId === '' && r.amount === null && r.tiers.length === 0;
 
-type RowErrors = Partial<Record<'feeHeadId' | 'amount' | 'dueDay' | 'graceDays', string>>;
+type RowErrors = Partial<Record<'feeHeadId' | 'amount' | 'tiers' | 'dueDay' | 'graceDays', string>>;
+function tierError(tiers: Tier[]): string | null {
+  if (tiers.some((t) => !t.name.trim() || t.amount === null || t.amount <= 0)) return 'Give every tier a name and an amount above ₹0.';
+  const names = tiers.map((t) => t.name.trim().toLowerCase());
+  return new Set(names).size < names.length ? 'Two tiers have the same name.' : null;
+}
 function rowErrors(r: Row): RowErrors {
   return {
     ...(r.feeHeadId === '' ? { feeHeadId: 'Choose a fee type.' } : {}),
-    ...(r.amount === null || r.amount <= 0 ? { amount: 'Enter an amount above ₹0.' } : {}),
+    ...(r.tiers.length > 0 ? (tierError(r.tiers) ? { tiers: tierError(r.tiers)! } : {}) : r.amount === null || r.amount <= 0 ? { amount: 'Enter an amount above ₹0.' } : {}),
     ...(whole(r.dueDay, 1, 28) ? {} : { dueDay: 'Enter a day from 1 to 28.' }),
     ...(whole(r.graceDays, 0, 90) ? {} : { graceDays: 'Enter 0 to 90 days.' }),
   };
 }
 const isReady = (r: Row) => Object.keys(rowErrors(r)).length === 0;
 
-const itemOf = (r: Row) => ({ feeHeadId: r.feeHeadId, amountPaise: r.amount, frequency: r.frequency, dueDay: Number(r.dueDay), graceDays: Number(r.graceDays), prorationMethod: r.proration, isOptional: r.optional });
+const itemOf = (r: Row) => ({
+  feeHeadId: r.feeHeadId, amountPaise: r.tiers.length > 0 ? Math.min(...r.tiers.map((t) => t.amount ?? 0)) : r.amount, ...(r.tiers.length > 0 ? { tiers: r.tiers.map((t) => ({ ...(t.key ? { key: t.key } : {}), name: t.name.trim(), amountPaise: t.amount })) } : {}), frequency: r.frequency, dueDay: Number(r.dueDay), graceDays: Number(r.graceDays), prorationMethod: r.proration, isOptional: r.optional || r.tiers.length > 0,
+});
 
 interface Problem {
   message: string;
@@ -109,6 +127,9 @@ function PlanView({ plan, onClose }: { plan: FeePlanDTO; onClose: () => void }) 
   const archived = plan.status === 'ARCHIVED';
   const [error, setError] = useState<unknown>(null);
   const [archiving, setArchiving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  /** An old archived draft that nobody was ever on: it can go for good. */
+  const onlyDraft = archived && !plan.publishedVersion && version?.state !== 'PUBLISHED';
   const newVersion = useFinanceMutation((planId: string) => financeApi.createVersion(planId), { success: 'A new draft version is ready. Change the prices, then publish it.', quiet: true });
   const restore = useFinanceMutation(() => financeApi.updatePlan(plan.planId, { status: 'ACTIVE' }), { success: 'The plan is back in use.', quiet: true });
   return (
@@ -154,6 +175,11 @@ function PlanView({ plan, onClose }: { plan: FeePlanDTO; onClose: () => void }) 
               <Archive /> Archive Plan
             </Button>
           )}
+          {onlyDraft && (
+            <Button variant="ghost" className="text-danger sm:mr-auto" onClick={() => setDeleting(true)}>
+              <Trash2 /> Delete Draft
+            </Button>
+          )}
         </Can>
         <Button variant="outline" onClick={onClose}>
           Close
@@ -171,6 +197,7 @@ function PlanView({ plan, onClose }: { plan: FeePlanDTO; onClose: () => void }) 
         </Can>
       </DrawerFooter>
       <ArchiveDialog plan={plan} open={archiving} onOpenChange={setArchiving} onDone={onClose} />
+      <DeleteDraftDialog plan={plan} open={deleting} onOpenChange={setDeleting} onDone={onClose} />
     </Shell>
   );
 }
@@ -182,15 +209,36 @@ function ArchiveDialog({ plan, open, onOpenChange, onDone }: { plan: FeePlanDTO;
       open={open}
       onOpenChange={onOpenChange}
       title="Archive this plan?"
-      description={
-        plan.publishedVersion
-          ? 'New students will not get this plan any more. Students who are already on it keep it, and their bills go on as before. You can bring it back later.'
-          : 'This draft moves out of the way. Nobody is on it, so no bill changes. You can bring it back later.'
-      }
+      description="New students will not get this plan any more. Students who are already on it keep it, and their bills go on as before. You can bring it back later."
       confirmLabel="Archive Plan"
       loadingLabel="Archiving…"
       onConfirm={async () => {
         await archive.mutateAsync(undefined);
+        onDone();
+      }}
+    />
+  );
+}
+
+/** Deletes a draft for good, after asking. When another version is running, that one stays as it is. */
+function DeleteDraftDialog({ plan, open, onOpenChange, onDone }: { plan: FeePlanDTO; open: boolean; onOpenChange: (open: boolean) => void; onDone: () => void }) {
+  const running = plan.publishedVersion;
+  const remove = useFinanceMutation((versionId: string) => financeApi.deleteDraft(versionId), { success: 'The draft is deleted.', quiet: true });
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      tone="danger"
+      title="Delete this draft?"
+      description={
+        running
+          ? `Version ${plan.latestVersion?.versionNo} is deleted for good. Version ${running.versionNo} stays in use, and no bill changes.`
+          : `“${plan.name}” is deleted for good. No student is on it, so no bill changes. You cannot bring it back.`
+      }
+      confirmLabel="Delete Draft"
+      loadingLabel="Deleting…"
+      onConfirm={async () => {
+        await remove.mutateAsync(plan.latestVersion!.versionId);
         onDone();
       }}
     />
@@ -218,7 +266,7 @@ function Builder({ plan: initial, onClose }: { plan: FeePlanDTO | null; onClose:
   /** True after the first Publish: fields that are missing or wrong are marked. */
   const [marked, setMarked] = useState(false);
   const [answer, setAnswer] = useState<PlanCheckDTO | null>(null);
-  const [popup, setPopup] = useState<'problems' | 'publish' | 'leave' | 'archive' | null>(null);
+  const [popup, setPopup] = useState<'problems' | 'publish' | 'leave' | 'delete' | null>(null);
   const [fixingTypes, setFixingTypes] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -226,7 +274,7 @@ function Builder({ plan: initial, onClose }: { plan: FeePlanDTO | null; onClose:
   const startsOn = effectiveFrom || ctx.session?.startDate || '';
 
   // What is on the screen, compared with what was last saved, so closing never throws work away without asking.
-  const snapshot = JSON.stringify([name.trim(), classIds, studentType, autoAssign, effectiveFrom, rows.filter((r) => !isBlank(r)).map(({ key: _key, ...r }) => r)]);
+  const snapshot = JSON.stringify([name.trim(), classIds, studentType, autoAssign, effectiveFrom, rows.filter((r) => !isBlank(r)).map(({ key: _key, tiers, ...r }) => ({ ...r, tiers: tiers.map((t) => [t.name.trim(), t.amount]) }))]);
   const [saved, setSaved] = useState(snapshot);
   const dirty = snapshot !== saved;
   // An answer is only true for what was checked. Any change afterwards drops it, so an old "all fine" can never publish new prices.
@@ -395,8 +443,8 @@ function Builder({ plan: initial, onClose }: { plan: FeePlanDTO | null; onClose:
 
       <DrawerFooter>
         {plan && (
-          <Button variant="ghost" className="sm:mr-auto" onClick={() => setPopup('archive')}>
-            <Archive /> Archive Plan
+          <Button variant="ghost" className="text-danger sm:mr-auto" onClick={() => setPopup('delete')}>
+            <Trash2 /> Delete Draft
           </Button>
         )}
         <Button variant="outline" onClick={requestClose}>
@@ -485,7 +533,7 @@ function Builder({ plan: initial, onClose }: { plan: FeePlanDTO | null; onClose:
               { label: 'Students this plan fits', value: fresh.impact.students.toLocaleString('en-IN') },
               { label: 'Expected this year', value: formatMoneyShort(fresh.impact.expectedPaise) },
             ]}
-            note={running ? 'Students who are on this plan move to the new prices from its start date.' : 'After publishing, assign the students from the panel at the top of Fee Plans.'}
+            note={running ? 'Students who are on this plan move to the new prices from its start date.' : 'After publishing, assign the students from the panel at the top of Fee Plans. Choose who pays an optional fee on the Optional Fees tab.'}
           />
           {twice.length > 0 && (
             <Alert tone="warning" className="mt-3">
@@ -499,7 +547,7 @@ function Builder({ plan: initial, onClose }: { plan: FeePlanDTO | null; onClose:
           )}
         </ConfirmDialog>
       )}
-      {plan && <ArchiveDialog plan={plan} open={popup === 'archive'} onOpenChange={(o) => !o && setPopup(null)} onDone={onClose} />}
+      {plan && <DeleteDraftDialog plan={plan} open={popup === 'delete'} onOpenChange={(o) => !o && setPopup(null)} onDone={onClose} />}
       <FeeHeadsDrawer open={fixingTypes} onOpenChange={setFixingTypes} />
     </Shell>
   );
@@ -524,7 +572,7 @@ function FeeLine({ row: r, number, heads, errors, onHead, onChange, onRemove }: 
     <fieldset className="space-y-3 rounded-xl border border-line p-3" aria-label={`Fee line ${number}`}>
       <div className="grid gap-3 sm:grid-cols-2">
         <ComboboxField label="Fee type" required value={r.feeHeadId} onChange={onHead} placeholder="Choose…" searchPlaceholder="Search fee types…" options={options} error={errors.feeHeadId} />
-        <MoneyField label="Amount" required value={r.amount} onChange={(v) => onChange({ amount: v })} error={errors.amount} />
+        {r.tiers.length === 0 && <MoneyField label="Amount" required value={r.amount} onChange={(v) => onChange({ amount: v })} error={errors.amount} />}
         <ComboboxField label="How often" required value={r.frequency} onChange={(v) => onChange({ frequency: v as FeeFrequency })} options={FEE_FREQUENCIES.map((f) => ({ value: f, label: FREQUENCY_LABELS[f] ?? f }))} searchPlaceholder="Search…" />
         <TextField label="Due on day" required type="number" min={1} max={28} value={r.dueDay} onChange={(e) => onChange({ dueDay: e.target.value })} hint="Day of the month, 1 to 28." error={errors.dueDay} />
         {more && (
@@ -542,9 +590,23 @@ function FeeLine({ row: r, number, heads, errors, onHead, onChange, onRemove }: 
           </>
         )}
       </div>
+      {r.tiers.length > 0 && <TierLines tiers={r.tiers} number={number} error={errors.tiers} onChange={(tiers) => onChange({ tiers })} />}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span className="flex items-center gap-1.5 text-sm">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              className="size-5 accent-[var(--color-brand)]"
+              checked={r.tiers.length > 0}
+              // The amount already typed becomes the first tier, and the lowest tier comes back when tiers are switched off.
+              onChange={(e) => onChange(e.target.checked ? { tiers: [newTier({ amount: r.amount }), newTier()], optional: true } : { tiers: [], amount: r.tiers[0]?.amount ?? null })}
+            />
+            Different amounts (tiers)
+          </label>
+          <InfoTip label="About tiers">{TIP_TIERS}</InfoTip>
+        </span>
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" className="size-5 accent-[var(--color-brand)]" checked={r.optional} onChange={(e) => onChange({ optional: e.target.checked })} />
+          <input type="checkbox" className="size-5 accent-[var(--color-brand)]" checked={r.optional || r.tiers.length > 0} disabled={r.tiers.length > 0} onChange={(e) => onChange({ optional: e.target.checked })} />
           Optional (a student pays it only if chosen)
         </label>
         <span className="ml-auto flex gap-1">
@@ -569,6 +631,36 @@ function FeeLine({ row: r, number, heads, errors, onHead, onChange, onRemove }: 
   );
 }
 
+/** One line per tier: "Up to 5 km · ₹800". */
+function TierLines({ tiers, number, error, onChange }: { tiers: Tier[]; number: number; error?: string; onChange: (tiers: Tier[]) => void }) {
+  const patch = (id: string, over: Partial<Tier>) => onChange(tiers.map((t) => (t.id === id ? { ...t, ...over } : t)));
+  return (
+    <div role="group" aria-label={`Tiers of fee line ${number}`} className="space-y-2 rounded-xl bg-canvas p-3">
+      {tiers.map((t, i) => (
+        <div key={t.id} className="flex items-end gap-2">
+          <div className="grid flex-1 gap-2 sm:grid-cols-2">
+            <TextField label={`Tier ${i + 1}`} required value={t.name} onChange={(e) => patch(t.id, { name: e.target.value })} placeholder={['Up to 5 km', '5 to 10 km', 'Over 10 km'][i] ?? 'Name'} maxLength={60} />
+            <MoneyField label={`Tier ${i + 1} amount`} required value={t.amount} onChange={(v) => patch(t.id, { amount: v })} />
+          </div>
+          <Button variant="ghost" size="sm" className="mb-1" disabled={tiers.length === 1} onClick={() => onChange(tiers.filter((x) => x.id !== t.id))} aria-label={`Remove tier ${i + 1}`}>
+            <Trash2 />
+          </Button>
+        </div>
+      ))}
+      {error && (
+        <p role="alert" className="text-[13px] font-medium text-danger">
+          {error}
+        </p>
+      )}
+      {tiers.length < 20 && (
+        <Button variant="outline" size="sm" onClick={() => onChange([...tiers, newTier()])}>
+          <Plus /> Add Tier
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function ItemsTable({ version }: { version: FeePlanVersionDTO }) {
   return (
     <div className="overflow-x-auto rounded-xl border border-line">
@@ -586,10 +678,16 @@ function ItemsTable({ version }: { version: FeePlanVersionDTO }) {
             <tr key={i.itemId}>
               <td className="px-3 py-2">
                 {i.feeHeadName} {i.isOptional && <span className="text-[13px] text-muted">(optional)</span>}
+                {i.tiers.map((t) => (
+                  <span key={t.key} className="block text-[13px] text-muted">
+                    {t.name}: {formatMoney(t.amountPaise)}
+                  </span>
+                ))}
               </td>
               <td className="px-3 py-2">{FREQUENCY_LABELS[i.frequency]}</td>
               <td className="px-3 py-2">Day {i.dueDay}</td>
               <td className="px-3 py-2 text-right">
+                {i.tiers.length > 0 && <span className="text-[13px] text-muted">from </span>}
                 <Money paise={i.amountPaise} strong />
               </td>
             </tr>

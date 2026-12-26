@@ -78,9 +78,10 @@ export interface CollectionDoc extends BaseDoc, FinanceCommon {
   shiftId: string | null;
   locationId: string;
   studentIds: string[];
+  /** Keeps whatever is left over. A child who paid ahead (`plan[].asAdvance`) keeps their own part; see `advancePools`. */
   advanceStudentId: string;
   /** What to apply when the money is confirmed. */
-  plan: { studentId: string; documentId: string | null; amountPaise: number }[];
+  plan: { studentId: string; documentId: string | null; amountPaise: number; asAdvance?: boolean }[];
   autoAllocate: boolean;
   flags: CollectionFlag[];
   claimId: string | null;
@@ -118,7 +119,7 @@ const collectionSchema = new Schema<CollectionDoc>(
     locationId: { type: String, required: true },
     studentIds: { type: [String], default: [] },
     advanceStudentId: { type: String, required: true },
-    plan: { type: [{ _id: false, studentId: { type: String, required: true }, documentId: { type: String, default: null }, amountPaise: { type: Number, required: true } }], default: [] },
+    plan: { type: [{ _id: false, studentId: { type: String, required: true }, documentId: { type: String, default: null }, amountPaise: { type: Number, required: true }, asAdvance: { type: Boolean, default: false } }], default: [] },
     autoAllocate: { type: Boolean, default: false },
     flags: { type: [String], enum: COLLECTION_FLAGS, default: [] },
     claimId: { type: String, default: null },

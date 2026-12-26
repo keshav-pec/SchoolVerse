@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import mongoose from 'mongoose';
-import { FINANCE_BUNDLE_PERMISSIONS, FINANCE_DATA_CLASSIFICATION, FINANCE_DTO_ALLOWED_CLASSES, type AccountDTO, type AdjustmentResultDTO, type ApprovalRequestDTO, type AssignmentRecommendationDTO, type BalanceExplanationDTO, type ConcessionAwardDTO, type ConcessionPolicyDTO, type ConcessionSuggestionDTO, type FamilyDTO, type FinanceReadinessDTO, type LateFeePolicyDTO, type LateFeePreviewDTO, type OutstandingDTO, type ParentFeeSummaryDTO, type ParentStudentFeesDTO, type UpcomingDTO, type BankAccountDTO, type BillingCommitDTO, type BillingRowDTO, type BillingRunDTO, type BillingValidationDTO, type BulkAssignResultDTO, type FeeDocumentDTO, type FeeDocumentListDTO, type FeeHeadDTO, type FeePlanDTO, type FinancialYearDTO, type JournalDetailDTO, type PlanCheckDTO, type PlanValidationDTO, type StudentAccountDTO, type StudentAccountListDTO, type FinancePulseDTO, type TrialBalanceDTO } from '@shared';
+import { FINANCE_BUNDLE_PERMISSIONS, FINANCE_DATA_CLASSIFICATION, FINANCE_DTO_ALLOWED_CLASSES, type AccountDTO, type AdjustmentResultDTO, type ApprovalRequestDTO, type AssignmentRecommendationDTO, type BalanceExplanationDTO, type ConcessionAwardDTO, type ConcessionPolicyDTO, type ConcessionSuggestionDTO, type FamilyDTO, type FinanceReadinessDTO, type LateFeePolicyDTO, type LateFeePreviewDTO, type OutstandingDTO, type ParentFeeSummaryDTO, type ParentStudentFeesDTO, type UpcomingDTO, type BankAccountDTO, type BillingCommitDTO, type BillingRowDTO, type BillingRunDTO, type BillingValidationDTO, type BulkAssignResultDTO, type OptionalFeesDTO, type OptionalFeesResultDTO, type FeeDocumentDTO, type FeeDocumentListDTO, type FeeHeadDTO, type FeePlanDTO, type FinancialYearDTO, type JournalDetailDTO, type PlanCheckDTO, type PlanValidationDTO, type StudentAccountDTO, type StudentAccountListDTO, type FinancePulseDTO, type TrialBalanceDTO } from '@shared';
 import { AuditEvent } from '../src/modules/audit/audit.model';
 import { AccessGrant, AccountingPeriod, ApprovalPolicy, ApprovalRequest, BankAccount, CashAccount, ChartAccount, FinanceAudit, FinanceCounter, FinancialYear, JournalEntry, JournalLine, LegalEntity, TaxCode } from '../src/modules/finance/core/models';
 import { calculateTax } from '../src/modules/finance/tax/tax';
@@ -482,6 +482,33 @@ describe('fee heads and plans (FEE-01 to 03)', () => {
     expectError(await post(t, `${url}/publish`), 400, 'VALIDATION_FAILED');
   });
 
+  it('QA FEE-02: a new version can be made even when a fee type was switched off since; the draft then says which line to fix', async () => {
+    const t = await feeSchool();
+    await patch(t, `/fee-heads/${t.heads.computer.feeHeadId}`, { status: 'INACTIVE' }).expect(200);
+    const next = data(await post(t, `/fee-plans/${t.plan.planId}/versions`).expect(201)) as FeePlanDTO;
+    expect(next.latestVersion!.items).toHaveLength(t.plan.publishedVersion!.items.length);
+    const check = data(await post(t, `/fee-plan-versions/${next.latestVersion!.versionId}/validate`).expect(200)) as PlanValidationDTO;
+    expect(check.problems).toEqual([expect.objectContaining({ code: 'HEAD_INACTIVE', message: 'Computer Fee is switched off. Choose another fee type.' })]);
+  });
+
+  it('QA FEE-02: a draft can be deleted: a new plan goes for good, a draft version leaves the running one, and nothing published is ever deleted', async () => {
+    const t = await feeSchool();
+    const remove = (versionId: string) => t.agent.delete(`${API}/finance/fee-plan-versions/${versionId}`);
+    const draft = await created<FeePlanDTO>(await post(t, '/fee-plans', t.planBody({ name: 'Mistake' })));
+    expect(data(await remove(draft.latestVersion!.versionId).expect(200))).toEqual({ planDeleted: true });
+    expect((await t.agent.get(`${API}/finance/fee-plans/${draft.planId}`)).status).toBe(404);
+    expect(await FeePlanItem.countDocuments({ tenantId: t.tenantId, planId: draft.planId })).toBe(0);
+
+    const next = data(await post(t, `/fee-plans/${t.plan.planId}/versions`).expect(201)) as FeePlanDTO;
+    expect(data(await remove(next.latestVersion!.versionId).expect(200))).toEqual({ planDeleted: false });
+    const left = await getOk<FeePlanDTO>(t, `/fee-plans/${t.plan.planId}`);
+    expect(left.versions).toHaveLength(1);
+    expect(left.publishedVersion!.items).toHaveLength(t.plan.publishedVersion!.items.length);
+    expectError(await remove(t.planVersionId), 409, 'PLAN_VERSION_FROZEN');
+    expectError(await remove(randomUUID()), 404, 'NOT_FOUND');
+    expect(await FinanceAudit.countDocuments({ tenantId: t.tenantId, action: { $in: ['fee_plan.deleted', 'fee_plan_version.deleted'] } })).toBe(2);
+  });
+
   it('QA FEE-02: a published version is frozen; a price change is a new version that supersedes it, and old bills keep their price', async () => {
     const t = await feeSchool();
     expectError(await patch(t, `/fee-plan-versions/${t.planVersionId}`, { items: [t.item(t.heads.tuition, 1, 'MONTHLY')] }), 409, 'PLAN_VERSION_FROZEN');
@@ -555,6 +582,81 @@ describe('smart assignment (FEE-04)', () => {
     const bill = await getOk<FeeDocumentDTO>(t, `/fee-documents/${(await billOf(t, kid.studentId)).documentId}`);
     expect(bill.lines.map((l) => [l.description, l.totalPaise])).toEqual([['Tuition Fee (Nov 2026)', money(4000)], ['Transport Fee (Nov 2026)', money(1200)]]);
     expect(await FinanceAudit.countDocuments({ tenantId: t.tenantId, action: 'fee_assignment.changed' })).toBe(1);
+  });
+});
+
+describe('optional fees for many students, and tiers (FEE-04)', () => {
+  const listFees = (t: FeeSchool, feeHeadId?: string) => getOk<OptionalFeesDTO>(t, `/optional-fees?sessionId=${t.sessionId}&locationId=${t.moh.locationId}${feeHeadId ? `&feeHeadId=${feeHeadId}` : ''}`);
+  const saveFees = (t: FeeSchool, feeHeadId: string, changes: { studentId: string; chosen: boolean; tierKey?: string }[]) => post(t, '/optional-fees', { sessionId: t.sessionId, locationId: t.moh.locationId, feeHeadId, changes });
+  const linesOf = async (t: FeeSchool, studentId: string, periodKey: string) => (await getOk<FeeDocumentListDTO>(t, `/fee-documents?studentId=${studentId}&periodKey=${periodKey}&kind=BILL&withLines=true`)).items[0]!.lines!.map((l) => [l.description, l.totalPaise]);
+
+  it('QA FEE-04: Transport is put on several students in one save and taken off again; other optional fees stay, and a stranger is skipped', async () => {
+    const t = await feeSchool();
+    const [a, b] = [await enrolled(t), await enrolled(t)];
+    const uniform = t.plan.publishedVersion!.items.find((i) => i.feeHeadName === 'Uniform')!;
+    await patch(t, `/students/${a.studentId}/assignment`, { optionalItemIds: [uniform.itemId], reason: 'New uniform' }).expect(200);
+    const list = await listFees(t);
+    expect(list.fees.map((x) => [x.name, x.eligible, x.chosen])).toEqual([['Transport Fee', 2, 0], ['Uniform', 2, 1]]);
+    expect(list).toMatchObject({ feeHeadId: t.heads.transport.feeHeadId, notListed: 0, plans: [{ planName: 'Class VIII 2026-27', amountPaise: money(1200), tiers: [] }] });
+    const saved = data(await saveFees(t, t.heads.transport.feeHeadId, [{ studentId: a.studentId, chosen: true }, { studentId: b.studentId, chosen: true }, { studentId: randomUUID(), chosen: true }]).expect(200)) as OptionalFeesResultDTO;
+    expect(saved).toMatchObject({ done: 2, skipped: [{ message: 'This student has no fee plan at this campus.' }] });
+    expect((await listFees(t)).fees.map((x) => x.chosen)).toEqual([2, 1]);
+    await issueMonth(t);
+    expect(await linesOf(t, b.studentId, '2026-11')).toContainEqual(['Transport Fee (Nov 2026)', money(1200)]);
+    await saveFees(t, t.heads.transport.feeHeadId, [{ studentId: b.studentId, chosen: false }]).expect(200);
+    await issueMonth(t, { periodKey: '2026-12', issueDate: '2026-12-05' });
+    expect(await linesOf(t, b.studentId, '2026-12')).toEqual([['Tuition Fee (Dec 2026)', money(4000)]]);
+    expectError(await saveFees(t, t.heads.transport.feeHeadId, []), 400, 'VALIDATION_FAILED');
+  });
+
+  it('QA FEE-04: a fee with tiers charges each student their own tier, keeps it in the next version, and asks when the tier is gone', async () => {
+    const t = await feeSchool();
+    const [near, far] = [await enrolled(t), await enrolled(t)];
+    await saveFees(t, t.heads.transport.feeHeadId, [{ studentId: near.studentId, chosen: true }]).expect(200); // ticked before the fee had tiers
+    const v2 = data(await post(t, `/fee-plans/${t.plan.planId}/versions`, { effectiveFrom: '2026-11-01' }).expect(201)) as FeePlanDTO;
+    const tuition = t.item(t.heads.tuition, 4000, 'MONTHLY');
+    const tiers = [{ name: 'Up to 5 km', amountPaise: money(800) }, { name: '5 to 10 km', amountPaise: money(1500) }];
+    const url = `/fee-plan-versions/${v2.latestVersion!.versionId}`;
+    expectError(await patch(t, url, { items: [tuition, { ...t.item(t.heads.transport, 1, 'MONTHLY'), tiers: [tiers[0], { ...tiers[1], name: 'UP TO 5 KM' }] }] }), 400, 'VALIDATION_FAILED');
+    const drafted = data(await patch(t, url, { items: [tuition, { ...t.item(t.heads.transport, 1, 'MONTHLY'), tiers }] }).expect(200)) as FeePlanDTO;
+    const bus = drafted.latestVersion!.items[1]!;
+    expect(bus).toMatchObject({ isOptional: true, amountPaise: money(800), tiers: [{ name: 'Up to 5 km' }, { name: '5 to 10 km' }] });
+    await post(t, `${url}/publish`).expect(200);
+
+    // the old tick still counts, but says that a tier is missing instead of guessing a price
+    const run = await billingRun(t);
+    expect((await checkRun(t, run.runId)).byReason).toEqual([{ reasonCode: 'TIER_MISSING', count: 1 }]);
+    expect((await listFees(t)).rows.find((r) => r.studentId === near.studentId)).toMatchObject({ chosen: true, tierKey: null });
+    const [k5, k10] = bus.tiers.map((x) => x.key) as [string, string];
+    const missing = data(await saveFees(t, t.heads.transport.feeHeadId, [{ studentId: near.studentId, chosen: true }]).expect(200)) as OptionalFeesResultDTO;
+    expect(missing).toMatchObject({ done: 0, skipped: [{ message: 'Pick a tier for this student.' }] });
+    await saveFees(t, t.heads.transport.feeHeadId, [{ studentId: near.studentId, chosen: true, tierKey: k5 }, { studentId: far.studentId, chosen: true, tierKey: k10 }]).expect(200);
+    await issueMonth(t);
+    expect(await linesOf(t, near.studentId, '2026-11')).toContainEqual(['Transport Fee, Up to 5 km (Nov 2026)', money(800)]);
+    expect(await linesOf(t, far.studentId, '2026-11')).toContainEqual(['Transport Fee, 5 to 10 km (Nov 2026)', money(1500)]);
+
+    // a price change keeps everybody on their tier; a tier that is dropped asks again
+    const v3 = data(await post(t, `/fee-plans/${t.plan.planId}/versions`, { effectiveFrom: '2026-12-01' }).expect(201)) as FeePlanDTO;
+    expect(v3.latestVersion!.items[1]!.tiers).toEqual(bus.tiers);
+    await patch(t, `/fee-plan-versions/${v3.latestVersion!.versionId}`, { items: [tuition, { ...t.item(t.heads.transport, 1, 'MONTHLY'), tiers: [{ key: k5, name: 'Up to 6 km', amountPaise: money(900) }] }] }).expect(200);
+    await post(t, `/fee-plan-versions/${v3.latestVersion!.versionId}/publish`).expect(200);
+    const december = await billingRun(t, { periodKey: '2026-12', issueDate: '2026-12-05' });
+    expect((await checkRun(t, december.runId)).byReason).toEqual([{ reasonCode: 'TIER_MISSING', count: 1 }]);
+    const account = await getOk<StudentAccountDTO>(t, `/students/${near.studentId}/account`);
+    expect(account.assignment!.optionalFees).toEqual([{ feeHeadId: t.heads.transport.feeHeadId, tierKey: k5 }]);
+    const [first] = (await getOk<UpcomingDTO>(t, `/students/${near.studentId}/upcoming`)).items;
+    if (first) expect(first.lines).toContainEqual({ description: expect.stringContaining('Transport Fee, Up to 6 km'), totalPaise: money(900) });
+  });
+
+  it('QA FEE-04: the same optional fee on two lines is refused, and the list stays inside the caller’s campus', async () => {
+    const t = await feeSchool();
+    const twice = data(await post(t, '/fee-plans/check', { sessionId: t.sessionId, appliesTo: { locationIds: [t.chd.locationId], classIds: [] }, items: [800, 1500].map((r) => t.item(t.heads.transport, r, 'MONTHLY', { isOptional: true })) }).expect(200)) as PlanCheckDTO;
+    expect(twice.problems).toEqual([expect.objectContaining({ code: 'OPTIONAL_TWICE', itemIndex: 1 })]);
+    const url = `${API}/finance/optional-fees?sessionId=${t.sessionId}&locationId=${t.moh.locationId}`;
+    const collector = await staffWith(t, ['COLLECTOR']);
+    expect((await collector.agent.get(url)).status).toBe(403);
+    const other = await feeSchool();
+    expect((await other.agent.get(url)).status).toBeGreaterThanOrEqual(403);
   });
 });
 

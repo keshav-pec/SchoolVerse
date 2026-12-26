@@ -3,7 +3,7 @@ import {
   ADJUSTMENT_STATUSES, ADJUSTMENT_TYPES, ASSIGNMENT_SOURCES_FEE, AWARD_STATUSES, BILLING_REASONS, BILLING_ROW_STATUSES, BILLING_RUN_STATES, CONCESSION_TYPES, CONCESSION_VALUE_TYPES, DOCUMENT_KINDS,
   FEE_CATEGORIES, FEE_DOCUMENT_STATUSES, FEE_FREQUENCIES, FEE_HEAD_STATUSES, LATE_FEE_KINDS, LATE_FEE_PERIODS, LEDGER_KINDS, PLAN_VERSION_STATES, PRICE_MODES, PRORATION_METHODS, STACK_MODES, STUDENT_TYPES,
   type AdjustmentStatus, type AdjustmentType, type AwardStatus, type BillingReason, type BillingRowStatus, type BillingRunState, type ConcessionType, type ConcessionValueType, type FeeAssignmentSource,
-  type FeeCategory, type FeeDocumentKind, type FeeDocumentStatus, type FeeFrequency, type FeeHeadStatus, type FeeStudentType, type LateFeeKind, type LateFeePeriod, type LedgerKind, type PlanVersionState, type PriceMode, type ProrationMethod, type StackMode,
+  type FeeCategory, type FeeDocumentKind, type FeeDocumentStatus, type FeeFrequency, type FeeHeadStatus, type FeeStudentType, type FeeTier, type LateFeeKind, type LateFeePeriod, type LedgerKind, type PlanVersionState, type PriceMode, type ProrationMethod, type StackMode,
 } from '@shared';
 import { auditFields, baseSchemaOptions, uuidPrimaryKey, type AuditFields, type BaseDoc } from '../../../db/plugins/base';
 import { tenantScopePlugin } from '../../../db/plugins/tenant-scope';
@@ -107,6 +107,8 @@ export interface FeePlanItemDoc extends BaseDoc, FinanceCommon {
   graceDays: number;
   prorationMethod: ProrationMethod;
   isOptional: boolean;
+  /** Prices of one optional fee, such as bus distance. Empty (or missing on older plans) when there is one price. */
+  tiers?: FeeTier[];
   sortOrder: number;
 }
 const feePlanItemSchema = new Schema<FeePlanItemDoc>(
@@ -121,6 +123,7 @@ const feePlanItemSchema = new Schema<FeePlanItemDoc>(
     graceDays: { type: Number, default: 0 },
     prorationMethod: { type: String, enum: PRORATION_METHODS, default: 'FULL_PERIOD' },
     isOptional: { type: Boolean, default: false },
+    tiers: { type: [{ _id: false, key: { type: String, required: true }, name: { type: String, required: true, trim: true }, amountPaise: { type: Number, required: true } }], default: [] },
     sortOrder: { type: Number, default: 0 },
   },
   baseSchemaOptions('fee_plan_items'),
@@ -138,7 +141,10 @@ export interface StudentFeeAssignmentDoc extends BaseDoc, FinanceCommon, AuditFi
   locationId: string;
   classOfferingId: string;
   planVersionId: string;
+  /** Item ids from any version of the plan. They are matched to the version in force by fee type. */
   optionalItemIds: string[];
+  /** The tier picked for each chosen item that has tiers. */
+  tierChoices?: { itemId: string; tierKey: string }[];
   effectiveFrom: string;
   effectiveTo: string | null;
   source: FeeAssignmentSource;
@@ -155,6 +161,7 @@ const assignmentSchema = new Schema<StudentFeeAssignmentDoc>(
     classOfferingId: { type: String, required: true, immutable: true },
     planVersionId: { type: String, required: true },
     optionalItemIds: { type: [String], default: [] },
+    tierChoices: { type: [{ _id: false, itemId: { type: String, required: true }, tierKey: { type: String, required: true } }], default: [] },
     effectiveFrom: { type: String, required: true },
     effectiveTo: { type: String, default: null },
     source: { type: String, enum: ASSIGNMENT_SOURCES_FEE, default: 'MANUAL' },

@@ -31,6 +31,8 @@ import type {
   LateFeePreviewDTO,
   LedgerEntryDTO,
   LegalEntityDTO,
+  OptionalFeesDTO,
+  OptionalFeesResultDTO,
   OutstandingDTO,
   ParentFeeSummaryDTO,
   ParentStudentFeesDTO,
@@ -84,6 +86,9 @@ export const useFinanceAccess = (enabled: boolean) => useQuery({ queryKey: [...F
 export const useFeeHeads = () => useQuery({ queryKey: [...FIN, 'fee-heads'], queryFn: () => api.get<FeeHeadDTO[]>('/finance/fee-heads') });
 export const useFeePlans = (sessionId: string | undefined) =>
   useQuery({ queryKey: [...FIN, 'plans', sessionId], queryFn: () => api.get<FeePlanDTO[]>(`/finance/fee-plans${qs({ sessionId })}`), enabled: !!sessionId });
+/** Who pays one optional fee (Transport…) at a campus. No `feeHeadId` means the first one. */
+export const useOptionalFees = (params: { sessionId: string | undefined; locationId: string | undefined; feeHeadId?: string }) =>
+  useQuery({ queryKey: [...FIN, 'optional-fees', params], queryFn: () => api.get<OptionalFeesDTO>(`/finance/optional-fees${qs(params)}`), enabled: !!params.sessionId && !!params.locationId });
 export const useLateFeePolicies = () => useQuery({ queryKey: [...FIN, 'late-fee-policies'], queryFn: () => api.get<LateFeePolicyDTO[]>('/finance/late-fee-policies') });
 export const useConcessionPolicies = () => useQuery({ queryKey: [...FIN, 'concession-policies'], queryFn: () => api.get<ConcessionPolicyDTO[]>('/finance/concession-policies') });
 export const useAwards = (params: { status?: string; page?: number }) =>
@@ -119,12 +124,15 @@ export const usePulse = (locationId: string | undefined) =>
   useQuery({ queryKey: [...FIN, 'pulse', locationId], queryFn: () => api.get<FinancePulseDTO>(`/finance/pulse${qs({ locationId })}`), enabled: !!locationId });
 export const useOutstanding = (params: { locationId?: string; bucket?: string }, enabled = true) =>
   useQuery({ queryKey: [...FIN, 'outstanding', params], queryFn: () => api.get<OutstandingDTO>(`/finance/outstanding${qs({ ...params, pageSize: 50 })}`), enabled: enabled && !!params.locationId, placeholderData: keepPreviousData });
-export const useStudentAccount = (studentId: string | undefined) =>
-  useQuery({ queryKey: [...FIN, 'account', studentId], queryFn: () => api.get<StudentAccountDTO>(`/finance/students/${studentId}/account`), enabled: !!studentId, retry: false });
+export const accountQuery = (studentId: string | undefined) => ({ queryKey: [...FIN, 'account', studentId], queryFn: () => api.get<StudentAccountDTO>(`/finance/students/${studentId}/account`), enabled: !!studentId, retry: false });
+export const useStudentAccount = (studentId: string | undefined) => useQuery(accountQuery(studentId));
 export const useLedger = (studentId: string | undefined) => useQuery({ queryKey: [...FIN, 'ledger', studentId], queryFn: () => api.get<LedgerEntryDTO[]>(`/finance/students/${studentId}/ledger`), enabled: !!studentId });
-export const useUpcoming = (studentId: string | undefined) => useQuery({ queryKey: [...FIN, 'upcoming', studentId], queryFn: () => api.get<UpcomingDTO>(`/finance/students/${studentId}/upcoming`), enabled: !!studentId });
+export const upcomingQuery = (studentId: string | undefined) => ({ queryKey: [...FIN, 'upcoming', studentId], queryFn: () => api.get<UpcomingDTO>(`/finance/students/${studentId}/upcoming`), enabled: !!studentId });
+export const useUpcoming = (studentId: string | undefined) => useQuery(upcomingQuery(studentId));
 export const useExplanation = (studentId: string | undefined, enabled = true) =>
   useQuery({ queryKey: [...FIN, 'explain', studentId], queryFn: () => api.get<BalanceExplanationDTO>(`/finance/students/${studentId}/balance-explanation`), enabled: !!studentId && enabled });
+/** A student's bills with the fee types on each. The key is its own, so a list without lines never fills it. */
+export const billsWithLinesQuery = (studentId: string) => ({ queryKey: [...FIN, 'bills', studentId, 'lines'], queryFn: () => api.get<FeeDocumentListDTO>(`/finance/fee-documents${qs({ studentId, pageSize: 100, withLines: true })}`) });
 export const useStudentBills = (studentId: string | undefined) =>
   useQuery({ queryKey: [...FIN, 'bills', studentId], queryFn: () => api.get<FeeDocumentListDTO>(`/finance/fee-documents${qs({ studentId, pageSize: 100 })}`), enabled: !!studentId });
 export const useDocuments = (params: { kind?: string; page?: number; periodKey?: string; locationId?: string }) =>
@@ -191,12 +199,15 @@ export const financeApi = {
   updatePlan: (id: string, body: Record<string, unknown>) => api.patch<FeePlanDTO>(`/finance/fee-plans/${id}`, body),
   createVersion: (planId: string, body: Record<string, unknown> = {}) => api.post<FeePlanDTO>(`/finance/fee-plans/${planId}/versions`, body),
   updateVersion: (versionId: string, body: Record<string, unknown>) => api.patch<FeePlanDTO>(`/finance/fee-plan-versions/${versionId}`, body),
+  /** Deletes a draft for good. A plan that was never published goes with its only draft. */
+  deleteDraft: (versionId: string) => api.delete<{ planDeleted: boolean }>(`/finance/fee-plan-versions/${versionId}`),
   validateVersion: (versionId: string) => api.post<PlanValidationDTO & { impact: { students: number; expectedPaise: number } }>(`/finance/fee-plan-versions/${versionId}/validate`),
   approveVersion: (versionId: string) => api.post<FeePlanDTO>(`/finance/fee-plan-versions/${versionId}/approve`, {}),
   publishVersion: (versionId: string) => api.post<FeePlanDTO>(`/finance/fee-plan-versions/${versionId}/publish`, {}),
   recommend: (body: { sessionId: string; locationId: string; classId?: string }) => api.post<AssignmentRecommendationDTO>('/finance/fee-plan-assignments/recommend', body),
   bulkAssign: (body: { sessionId: string; locationId: string; classId?: string; items?: { studentId: string; planVersionId?: string }[] }) => api.post<BulkAssignResultDTO>('/finance/fee-plan-assignments/bulk', body),
   updateAssignment: (studentId: string, body: Record<string, unknown>) => api.patch<StudentAssignmentDTO>(`/finance/students/${studentId}/assignment`, body),
+  updateOptionalFees: (body: { sessionId: string; locationId: string; feeHeadId: string; changes: { studentId: string; chosen: boolean; tierKey?: string }[] }) => api.post<OptionalFeesResultDTO>('/finance/optional-fees', body),
   createConcessionPolicy: (body: Record<string, unknown>) => api.post<ConcessionPolicyDTO>('/finance/concession-policies', body),
   updateConcessionPolicy: (id: string, body: Record<string, unknown>) => api.patch<ConcessionPolicyDTO>(`/finance/concession-policies/${id}`, body),
   suggestConcessions: (body: { sessionId?: string; classOfferingId?: string; studentId?: string }) => api.post<ConcessionSuggestionDTO[]>('/finance/concessions/recommend', body),

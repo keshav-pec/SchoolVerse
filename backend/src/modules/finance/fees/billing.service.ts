@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { EXITED_STUDENT_STATUSES, type BillingCommitDTO, type BillingReason, type BillingRowDTO, type BillingRunDTO, type BillingValidationDTO, type CommitBillingRunData, type CreateBillingRunData } from '@shared';
+import { ADVANCE_LEDGER_KINDS, EXITED_STUDENT_STATUSES, type BillingCommitDTO, type BillingReason, type BillingRowDTO, type BillingRunDTO, type BillingValidationDTO, type CommitBillingRunData, type CreateBillingRunData } from '@shared';
 import { AppError } from '../../../core/errors';
 import { duplicateKeyFields } from '../../../db/errors';
 import { withTransaction } from '../../../db/transaction';
@@ -7,6 +7,7 @@ import type { ServiceContext } from '../../../platform/rbac/tenant-context';
 import { ClassOffering, type ClassOfferingDoc } from '../../academic/offering.model';
 import { AcademicSession } from '../../academic/session.model';
 import { Student, StudentEnrollment, type StudentEnrollmentDoc } from '../../students/student.models';
+import { applyAdvance } from '../collections/collection.service';
 import { rolesMap } from '../core/chart.service';
 import { assertLocationAccess, auditFinance, financeCtx, periodFor, type FinanceCtx } from '../core/context';
 import { formatMoney } from '../core/money';
@@ -15,7 +16,7 @@ import { issueDocument } from './documents';
 import { awardActiveOn, buildBill, loadAwards, loadEngine, type Engine, type StudentAward } from './engine';
 import { planFor, publishedPlans } from './assignment.service';
 import { studentTypeOf } from './plan.service';
-import { BillingRun, BillingRunRow, FeeDocument, StudentFeeAssignment, type BillingRunDoc, type BillingRunRowDoc, type FeeDocumentDoc, type StudentFeeAssignmentDoc } from './models';
+import { BillingRun, BillingRunRow, FeeDocument, StudentFeeAssignment, StudentLedgerEntry, type BillingRunDoc, type BillingRunRowDoc, type FeeDocumentDoc, type StudentFeeAssignmentDoc } from './models';
 import { sessionMonths } from './schedule';
 
 /**
@@ -25,7 +26,7 @@ import { sessionMonths } from './schedule';
  */
 
 const FIX: Record<BillingReason, string> = {
-  NO_PLAN: 'Choose Plan', PLAN_CONFLICT: 'Choose Plan', TAX_CODE_MISSING: 'Add Tax Code', STUDENT_NOT_ENROLLED: 'Check Enrollment', ALREADY_BILLED: 'Nothing to do', PERIOD_CLOSED: 'Open The Period', AWARD_EXPIRED: 'End Concession', NOTHING_DUE: 'Skip',
+  NO_PLAN: 'Choose Plan', PLAN_CONFLICT: 'Choose Plan', TAX_CODE_MISSING: 'Add Tax Code', STUDENT_NOT_ENROLLED: 'Check Enrollment', ALREADY_BILLED: 'Nothing to do', PERIOD_CLOSED: 'Open The Period', AWARD_EXPIRED: 'End Concession', NOTHING_DUE: 'Skip', TIER_MISSING: 'Pick Tier',
 };
 const TEXT: Partial<Record<BillingReason, string>> = {
   NO_PLAN: 'No fee plan for this class.', PLAN_CONFLICT: 'Two fee plans match this student.', STUDENT_NOT_ENROLLED: 'Not enrolled in this class any more.', ALREADY_BILLED: 'Already billed for this month.',
@@ -219,7 +220,7 @@ export async function commitRun(ctx: ServiceContext, runId: string, data: Commit
   let run = await loadRun(f, runId);
   await assertLocationAccess(ctx, run.locationId);
   if (run.state === 'CANCELLED' || run.state === 'DRAFT') throw new AppError('CONFLICT', run.state === 'DRAFT' ? 'Check the run before issuing it.' : 'This run was cancelled.');
-  if (run.state === 'ISSUED') return { run: runDTO(run), issued: 0, failed: 0, alreadyIssued: run.counts.issued, totalPaise: await issuedTotal(f, runId) };
+  if (run.state === 'ISSUED') return { run: runDTO(run), issued: 0, failed: 0, alreadyIssued: run.counts.issued, totalPaise: await issuedTotal(f, runId), advanceUsedPaise: 0 };
 
   if (run.state === 'VALIDATED') {
     if (data.confirmedReadyCount !== run.counts.ready || data.confirmedTotalPaise !== run.totalPaise) throw new AppError('PREVIEW_CHANGED', undefined, { ready: run.counts.ready, totalPaise: run.totalPaise });
@@ -271,6 +272,7 @@ export async function commitRun(ctx: ServiceContext, runId: string, data: Commit
     options.afterRow?.(row.rowNo);
   }
 
+  const advanceUsedPaise = await useAdvances(ctx, f, runId);
   await recount(f, runId);
   const left = await BillingRunRow.countDocuments({ tenantId: f.tenantId, runId, status: 'READY' });
   if (left === 0) {
@@ -278,7 +280,29 @@ export async function commitRun(ctx: ServiceContext, runId: string, data: Commit
     await auditFinance(f, undefined, { action: 'billing_run.issued', entityType: 'billing_run', entityId: runId, after: { issued, failed } });
   }
   const fresh = await loadRun(f, runId);
-  return { run: runDTO(fresh), issued, failed, alreadyIssued: fresh.counts.issued - issued, totalPaise: await issuedTotal(f, runId) };
+  return { run: runDTO(fresh), issued, failed, alreadyIssued: fresh.counts.issued - issued, totalPaise: await issuedTotal(f, runId), advanceUsedPaise };
+}
+
+/**
+ * Money a family paid ahead pays the bill it was meant for, as soon as that bill exists. Only this run's bills are touched: an older bill
+ * the family left unpaid stays as it is. Runs before the run is marked issued, so a run continued after a crash picks up the rest. When
+ * the money cannot be used today (today's month is closed), the bill stands and the advance stays on the student's account.
+ */
+async function useAdvances(ctx: ServiceContext, f: FinanceCtx, runId: string): Promise<number> {
+  const rows = await BillingRunRow.find({ tenantId: f.tenantId, runId, status: 'ISSUED', documentId: { $ne: null } }).sort({ rowNo: 1 }).select('studentId documentId').lean<Pick<BillingRunRowDoc, 'studentId' | 'documentId'>[]>();
+  const held = await StudentLedgerEntry.aggregate<{ _id: string; total: number }>([
+    { $match: { tenantId: f.tenantId, studentId: { $in: rows.map((r) => r.studentId) }, kind: { $in: [...ADVANCE_LEDGER_KINDS] } } }, { $group: { _id: '$studentId', total: { $sum: '$amountPaise' } } }, { $match: { total: { $lt: 0 } } },
+  ]);
+  const withAdvance = new Set(held.map((h) => h._id));
+  let used = 0;
+  for (const row of rows.filter((r) => withAdvance.has(r.studentId))) {
+    try {
+      used += (await applyAdvance(ctx, row.studentId, { documentIds: [row.documentId!] })).appliedPaise;
+    } catch (err) {
+      if (!(err instanceof AppError)) throw err;
+    }
+  }
+  return used;
 }
 
 async function issuedTotal(f: FinanceCtx, runId: string): Promise<number> {

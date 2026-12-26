@@ -24,7 +24,7 @@ import { postJournal, reverseJournal, type PostLine } from '../core/posting';
 import { loadStudentFor, placementOf, balancesOf } from '../fees/account.service';
 import { issueDocument, nextSeq, type BuiltLine } from '../fees/documents';
 import { FeeDocument, StudentLedgerEntry, type FeeDocumentDoc } from '../fees/models';
-import { advanceOf, allocateInTx, drawFromPool, mergeLines, openBills, planOldestFirst, reverseAllocationInTx, type AllocItem } from './alloc';
+import { advanceOf, advancePools, allocateInTx, drawFromPool, mergeLines, openBills, planOldestFirst, reverseAllocationInTx, type AllocItem } from './alloc';
 import { Collection, CollectionAllocation, PaymentClaim, Receipt, ReceiptCancellation, type CollectionDoc, type PaymentClaimDoc, type ReceiptCancellationDoc, type ReceiptDoc, type CollectionAllocationDoc } from './models';
 import { recordCashMovement, requireOpenShift, openShiftOf } from './shift.service';
 
@@ -146,6 +146,7 @@ async function resolvePlan(f: FinanceCtx, db: ClientSession, c: CollectionDoc, a
   let left = available;
   for (const p of c.plan) {
     if (left <= 0) break;
+    if (p.asAdvance) continue; // paid ahead: `fundCollection` keeps it for this child
     const want = Math.min(p.amountPaise, left);
     if (p.documentId) {
       const doc = await FeeDocument.findOne({ _id: p.documentId, tenantId: f.tenantId, studentId: p.studentId }).session(db).select('balancePaise status').lean<{ balancePaise: number; status: string }>();
@@ -179,7 +180,14 @@ async function fundCollection(f: FinanceCtx, db: ClientSession, c: CollectionDoc
   const share = new Map<string, number>();
   for (const i of items) share.set(i.studentId, (share.get(i.studentId) ?? 0) + i.amountPaise);
   const paid = items.reduce((s, i) => s + i.amountPaise, 0);
-  if (amount - paid > 0) share.set(c.advanceStudentId, (share.get(c.advanceStudentId) ?? 0) + (amount - paid));
+  // What was paid ahead stays with the child it was paid for. Anything else left over goes to the child the payment names.
+  let over = amount - paid;
+  for (const p of c.plan.filter((x) => x.asAdvance)) {
+    const keep = Math.min(p.amountPaise, over);
+    if (keep > 0) share.set(p.studentId, (share.get(p.studentId) ?? 0) + keep);
+    over -= keep;
+  }
+  if (over > 0) share.set(c.advanceStudentId, (share.get(c.advanceStudentId) ?? 0) + over);
 
   const flip = await Collection.updateOne(
     { _id: c._id, tenantId: f.tenantId, status: { $in: o.expect } },
@@ -423,7 +431,7 @@ export async function createCollection(ctx: ServiceContext, data: CreateCollecti
         [
           {
             tenantId: f.tenantId, schoolId: f.schoolId, legalEntityId: f.legalEntityId, method: data.method, status: data.method === 'CHEQUE' ? 'RECEIVED' : 'PENDING_VERIFICATION', payerName: data.payerName ?? data.cheque?.payerName ?? null, amountPaise: data.amountPaise,
-            unallocatedPaise: 0, receivedOn, reference, referenceNorm, bankAccountId: bank?._id ?? null, cashAccountId: cashAccount?._id ?? null, shiftId, locationId, studentIds, advanceStudentId, plan: planInput.map((a) => ({ studentId: a.studentId, documentId: a.documentId ?? null, amountPaise: a.amountPaise })),
+            unallocatedPaise: 0, receivedOn, reference, referenceNorm, bankAccountId: bank?._id ?? null, cashAccountId: cashAccount?._id ?? null, shiftId, locationId, studentIds, advanceStudentId, plan: planInput.map((a) => ({ studentId: a.studentId, documentId: a.documentId ?? null, amountPaise: a.amountPaise, asAdvance: a.asAdvance ?? false })),
             autoAllocate: Boolean(data.autoAllocate), flags, cheque: data.cheque ? { ...data.cheque, payerName: data.cheque.payerName ?? null } : null, provisionalNumber, idempotencyKey, createdBy: ctx.userId,
           },
         ],
@@ -629,8 +637,8 @@ export async function applyAdvance(ctx: ServiceContext, studentId: string, data:
   return withTransaction(async (db) => {
     let advance = await advanceOf(f, studentId, db);
     const bills = await openBills(f, studentId, db, data.documentIds);
-    const pool = await Collection.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId, advanceStudentId: studentId, status: { $in: [...FUNDED_STATUSES] }, unallocatedPaise: { $gt: 0 } }).sort({ receivedOn: 1, createdAt: 1 }).session(db).lean<CollectionDoc[]>();
-    const room = new Map(pool.map((p) => [p._id, p.unallocatedPaise]));
+    const pool = await advancePools(f, db, studentId);
+    const room = new Map(pool.map((p) => [p.collectionId, p.roomPaise]));
     let applied = 0;
     let touched = 0;
     for (const bill of bills) {
@@ -638,10 +646,10 @@ export async function applyAdvance(ctx: ServiceContext, studentId: string, data:
       if (need <= 0) break;
       touched += 1;
       for (const p of pool) {
-        const take = Math.min(need, room.get(p._id) ?? 0);
+        const take = Math.min(need, room.get(p.collectionId) ?? 0);
         if (take <= 0) continue;
-        await allocateInTx(f, db, { collectionId: p._id, items: [{ studentId, documentId: bill._id, amountPaise: take }], date, batchKey: randomUUID(), note: 'Advance applied to a bill' });
-        room.set(p._id, (room.get(p._id) ?? 0) - take);
+        await allocateInTx(f, db, { collectionId: p.collectionId, items: [{ studentId, documentId: bill._id, amountPaise: take }], date, batchKey: randomUUID(), note: 'Advance applied to a bill' });
+        room.set(p.collectionId, (room.get(p.collectionId) ?? 0) - take);
         need -= take; advance -= take; applied += take;
       }
       if (need > 0) {

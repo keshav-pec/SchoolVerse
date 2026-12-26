@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ClientSession } from 'mongoose';
-import { plural, FUNDED_STATUSES, type FeeDocumentStatus } from '@shared';
+import { ADVANCE_LEDGER_KINDS, plural, FUNDED_STATUSES, type FeeDocumentStatus } from '@shared';
 import { AppError } from '../../../core/errors';
 import { rolesMap } from '../core/chart.service';
 import { auditFinance, emitFinance, type FinanceCtx } from '../core/context';
@@ -143,16 +143,27 @@ export function mergeLines(lines: PostLine[]): PostLine[] {
 }
 
 /**
+ * The payments that hold advance money of this student, oldest first, with how much of each is theirs. One payment can hold money for
+ * two children of a family, so a child's part is what the ledger says came in for them from that payment, less what was used.
+ */
+export async function advancePools(f: FinanceCtx, db: ClientSession, studentId: string): Promise<{ collectionId: string; roomPaise: number }[]> {
+  const pool = await Collection.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId, studentIds: studentId, status: { $in: [...FUNDED_STATUSES] }, unallocatedPaise: { $gt: 0 } }).sort({ receivedOn: 1, createdAt: 1 }).session(db).lean<CollectionDoc[]>();
+  const rows = await StudentLedgerEntry.find({ tenantId: f.tenantId, studentId, collectionId: { $in: pool.map((p) => p._id) }, kind: { $in: [...ADVANCE_LEDGER_KINDS] } }).session(db).select('collectionId amountPaise').lean<{ collectionId: string; amountPaise: number }[]>();
+  return pool
+    .map((p) => ({ collectionId: p._id, roomPaise: Math.min(p.unallocatedPaise, 0 - rows.filter((r) => r.collectionId === p._id).reduce((s, r) => s + r.amountPaise, 0)) }))
+    .filter((p) => p.roomPaise > 0);
+}
+
+/**
  * Takes `amountPaise` out of the student's advance pool: the unallocated money of their collections, oldest first. Used when the
  * advance moves somewhere else (a refund, a transfer to a sibling). Each collection is changed by a guarded update.
  */
 export async function drawFromPool(f: FinanceCtx, db: ClientSession, studentId: string, amountPaise: number): Promise<number> {
   let left = amountPaise;
-  const pool = await Collection.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId, advanceStudentId: studentId, status: { $in: [...FUNDED_STATUSES] }, unallocatedPaise: { $gt: 0 } }).sort({ receivedOn: 1, createdAt: 1 }).session(db).lean<CollectionDoc[]>();
-  for (const c of pool) {
+  for (const c of await advancePools(f, db, studentId)) {
     if (left <= 0) break;
-    const take = Math.min(left, c.unallocatedPaise);
-    const res = await Collection.updateOne({ _id: c._id, tenantId: f.tenantId, unallocatedPaise: { $gte: take } }, { $inc: { unallocatedPaise: -take, version: 1 } }, { session: db });
+    const take = Math.min(left, c.roomPaise);
+    const res = await Collection.updateOne({ _id: c.collectionId, tenantId: f.tenantId, unallocatedPaise: { $gte: take } }, { $inc: { unallocatedPaise: -take, version: 1 } }, { session: db });
     if (res.modifiedCount !== 1) throw new AppError('ALLOCATION_CONFLICT');
     left -= take;
   }
