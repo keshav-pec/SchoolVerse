@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type {
-  AccountingPeriodDTO, CreateFinancialYearData, FinanceAccessDTO, FinanceAuditEventDTO, FinancialYearDTO, FinanceBundle, LegalEntityDTO, SetFinanceAccessData, TaxProfileDTO, UpdateLegalEntityData, UpdateTaxProfileData,
+  AccountingPeriodDTO, CreateFinancialYearData, FinanceAccessDTO, FinanceAuditEventDTO, FinancialYearDTO, FinanceBundle, LegalEntityDTO, SetFinanceAccessData, UpdateLegalEntityData,
 } from '@shared';
-import { TAX_EXAMPLE_NOTE } from '@shared';
 import { AppError } from '../../../core/errors';
 import { withTransaction } from '../../../db/transaction';
 import type { ServiceContext } from '../../../platform/rbac/tenant-context';
@@ -10,7 +9,7 @@ import { User } from '../../../platform/users/user.model';
 import { auditFinance, emitFinance, financeCtx, monthRange, NUMBER_PREFIXES, stateNameFor } from './context';
 import { AccessGrant, AccountingPeriod, FinanceAudit, FinanceCounter, FinancialYear, LegalEntity, type AccessGrantDoc, type AccountingPeriodDoc, type FinanceAuditDoc, type FinancialYearDoc, type LegalEntityDoc } from './models';
 
-// ───────────────────────────────────────────────────────────── legal entity and tax profile (FIN-01, TAX-01)
+// ───────────────────────────────────────────────────────────── legal entity (FIN-01)
 
 export function toLegalEntityDTO(e: LegalEntityDoc): LegalEntityDTO {
   return { legalEntityId: e._id, name: e.name, legalForm: e.legalForm, pan: e.pan ? `XXXXX${e.pan.slice(5)}` : null, gstin: e.gstin, gstRegistered: e.gstRegistered, stateCode: e.stateCode, stateName: stateNameFor(e.stateCode), address: e.address, currency: 'INR', fyStartMonth: e.fyStartMonth, status: e.status };
@@ -42,27 +41,6 @@ export async function updateLegalEntity(ctx: ServiceContext, data: UpdateLegalEn
     });
   });
   return getLegalEntity(ctx);
-}
-
-export const toTaxProfileDTO = (e: LegalEntityDoc): TaxProfileDTO => ({ gstRegistered: e.gstRegistered, gstin: e.gstin, stateCode: e.stateCode, stateName: stateNameFor(e.stateCode), note: TAX_EXAMPLE_NOTE });
-
-export async function getTaxProfile(ctx: ServiceContext): Promise<TaxProfileDTO> {
-  return toTaxProfileDTO((await financeCtx(ctx)).entity);
-}
-
-export async function updateTaxProfile(ctx: ServiceContext, data: UpdateTaxProfileData): Promise<TaxProfileDTO> {
-  const f = await financeCtx(ctx);
-  const next = { gstRegistered: data.gstRegistered ?? f.entity.gstRegistered, gstin: data.gstin !== undefined ? data.gstin : f.entity.gstin, stateCode: data.stateCode !== undefined ? data.stateCode : f.entity.stateCode };
-  if (next.gstRegistered && !next.gstin) throw AppError.validation({ gstin: 'Enter the GSTIN of a GST-registered school.' });
-  assertGstinMatchesState(next.gstin, next.stateCode);
-  await withTransaction(async (db) => {
-    await LegalEntity.updateOne({ _id: f.legalEntityId, tenantId: f.tenantId }, { $set: { gstRegistered: next.gstRegistered, gstin: next.gstin, stateCode: next.stateCode, updatedBy: ctx.userId } }, { session: db });
-    await auditFinance(f, db, {
-      action: 'tax_profile.changed', entityType: 'legal_entity', entityId: f.legalEntityId,
-      before: { gstRegistered: f.entity.gstRegistered, gstinLast4: f.entity.gstin?.slice(-4) ?? null, stateCode: f.entity.stateCode }, after: { gstRegistered: next.gstRegistered, gstinLast4: next.gstin?.slice(-4) ?? null, stateCode: next.stateCode },
-    });
-  });
-  return getTaxProfile(ctx);
 }
 
 // ───────────────────────────────────────────────────────────── financial years and periods (FIN-02)

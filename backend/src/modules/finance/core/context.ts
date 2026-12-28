@@ -101,17 +101,23 @@ export async function emitFinance(f: FinanceCtx, db: ClientSession | undefined, 
 export const NUMBER_PREFIXES = ['BILL', 'CN', 'DN', 'JV', 'RCT', 'PSL', 'REF', 'ACK', 'EXP', 'VBL', 'VPY', 'OPN', 'PRN', 'SET'] as const;
 export type NumberPrefix = (typeof NUMBER_PREFIXES)[number];
 
+/** Bills, credit notes and debit notes are GST papers, and GST allows 16 characters: `BL/26-27/000231`. Their counters did not change. */
+const SHORT_PREFIX: Partial<Record<NumberPrefix, string>> = { BILL: 'BL', CN: 'CN', DN: 'DN' };
+
 /**
- * Gap-free numbers such as `BILL/2026-27/000231`. The counter moves in the same transaction as the document, so a rolled-back
- * document gives its number back, and a number that was issued is never used again.
+ * Gap-free numbers such as `RCT/2026-27/000231`. The counter moves in the same transaction as the document, so a rolled-back
+ * document gives its number back, and a number that was issued is never used again. A school with a second GST number gets a second
+ * series for it (`BL2/26-27/000001`), because GST wants each number's bills in their own order.
  */
-export async function nextNumber(f: FinanceCtx, db: ClientSession, prefix: NumberPrefix, fyCode: string): Promise<string> {
+export async function nextNumber(f: FinanceCtx, db: ClientSession, prefix: NumberPrefix, fyCode: string, seriesNo = 1): Promise<string> {
+  const series = seriesNo > 1 ? String(seriesNo) : '';
   const row = await FinanceCounter.findOneAndUpdate(
-    { tenantId: f.tenantId, legalEntityId: f.legalEntityId, key: `${prefix}:${fyCode}` },
+    { tenantId: f.tenantId, legalEntityId: f.legalEntityId, key: `${prefix}${series}:${fyCode}` },
     { $inc: { seq: 1 }, $setOnInsert: { schoolId: f.schoolId } },
     { upsert: true, returnDocument: 'after', session: db },
   ).lean();
-  return `${prefix}/${fyCode}/${String(row!.seq).padStart(6, '0')}`;
+  const short = SHORT_PREFIX[prefix];
+  return `${short ? `${short}${series}/${fyCode.slice(2)}` : `${prefix}/${fyCode}`}/${String(row!.seq).padStart(6, '0')}`;
 }
 
 /** The financial year a date belongs to, as `2026-27`. */

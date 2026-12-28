@@ -7,6 +7,8 @@ import { messageFor } from '@/lib/errors';
 const FIX: Record<string, { label: string; to: string }> = {
   PERIOD_CLOSED: { label: 'Open Years & Accounts', to: '/finance/settings?tab=accounts' },
   TAX_CODE_MISSING: { label: 'Fix Fee Types', to: '/finance/fees?tab=plans' },
+  GST_NUMBER_MISSING: { label: 'Add GST Number', to: '/finance/settings?tab=school' },
+  GST_EXEMPTION_NOT_ALLOWED: { label: 'Fix Fee Types', to: '/finance/fees?tab=plans' },
   PLAN_CONFLICT: { label: 'Open Fee Plans', to: '/finance/fees?tab=plans' },
   APPROVAL_REQUIRED: { label: 'Open Approvals', to: '/finance/settings?tab=approvals' },
   SELF_APPROVAL_BLOCKED: { label: 'Open Approvals', to: '/finance/settings?tab=approvals' },

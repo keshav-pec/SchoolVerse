@@ -1,6 +1,6 @@
 import { withTransaction } from '../../../db/transaction';
 import type { ServiceContext } from '../../../platform/rbac/tenant-context';
-import { seedTaxCodes } from '../tax/tax.service';
+import { seedTaxCodes } from '../../gst/tax-codes.service';
 import { seedApprovalPolicies } from './approvals.service';
 import { seedStandardChart } from './chart.service';
 import { auditFinance, financeCtx } from './context';

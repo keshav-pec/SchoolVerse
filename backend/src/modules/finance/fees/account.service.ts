@@ -1,5 +1,5 @@
 import {
-  ADVANCE_LEDGER_KINDS, DUES_LEDGER_KINDS, EXITED_STUDENT_STATUSES,
+  ADVANCE_LEDGER_KINDS, DOCUMENT_HEADING_LABELS, DUES_LEDGER_KINDS, EXITED_STUDENT_STATUSES, stateTaxLabel,
   type AgingBucket, type BalanceExplanationDTO, type FamilyDTO, type FeeDocumentDTO, type FeeDocumentListDTO, type FinancePulseDTO, type LedgerEntryDTO, type ListAccountsQuery, type ListDocumentsQuery, type OutstandingDTO, type StatementDTO, type StudentAccountDTO, type StudentAccountListDTO, type UpcomingDTO,
 } from '@shared';
 import { AppError } from '../../../core/errors';
@@ -193,13 +193,20 @@ export async function explainBalance(ctx: ServiceContext, studentId: string): Pr
 
 // ───────────────────────────────────────────────────────────── bills (list, one, pdf)
 
+/** The name and GST number printed on a paper. One made before Module 8 did not save them, so they are worked out the old way. */
+function paperOf(f: FinanceCtx, d: FeeDocumentDoc): Pick<FeeDocumentDTO, 'heading' | 'gstin'> {
+  if (d.heading) return { heading: d.heading, gstin: d.gstin };
+  const taxed = d.cgstPaise + d.sgstPaise + d.igstPaise > 0;
+  return { heading: d.kind === 'CREDIT_NOTE' ? 'CREDIT_NOTE' : d.kind === 'DEBIT_NOTE' ? 'DEBIT_NOTE' : taxed ? 'TAX_INVOICE' : 'FEE_BILL', gstin: taxed ? f.entity.gstin : null };
+}
+
 async function toDocumentDTOs(f: FinanceCtx, docs: FeeDocumentDoc[], withLines: boolean, today: string): Promise<FeeDocumentDTO[]> {
   const [labels, lines] = await Promise.all([studentLabels(f, docs.map((d) => d.studentId)), withLines ? FeeDocumentLine.find({ tenantId: f.tenantId, documentId: { $in: docs.map((d) => d._id) } }).sort({ lineNo: 1 }).lean<FeeDocumentLineDoc[]>() : Promise.resolve([] as FeeDocumentLineDoc[])]);
   return docs.map((d) => ({
     documentId: d._id, number: d.number, kind: d.kind, studentId: d.studentId, studentName: labels.get(d.studentId)?.name ?? 'Student', periodKey: d.periodKey, issueDate: d.issueDate, dueDate: d.dueDate, status: d.status,
     totalPaise: d.totalPaise, paidPaise: d.paidPaise, creditedPaise: d.creditedPaise, balancePaise: d.balancePaise, overdue: isOverdue(d, today), parentDocumentId: d.parentDocumentId, journalId: d.journalId,
-    isTaxInvoice: d.cgstPaise + d.sgstPaise + d.igstPaise > 0,
-    lines: lines.filter((l) => l.documentId === d._id).map((l) => ({ lineId: l._id, feeHeadId: l.feeHeadId, description: l.description, basePaise: l.basePaise, discountPaise: l.discountPaise, taxableValuePaise: l.taxableValuePaise, cgstPaise: l.cgstPaise, sgstPaise: l.sgstPaise, igstPaise: l.igstPaise, taxPaise: l.taxPaise, totalPaise: l.totalPaise, explanation: l.explanation })),
+    isTaxInvoice: d.cgstPaise + d.sgstPaise + d.igstPaise > 0, ...paperOf(f, d),
+    lines: lines.filter((l) => l.documentId === d._id).map((l) => ({ lineId: l._id, feeHeadId: l.feeHeadId, description: l.description, basePaise: l.basePaise, discountPaise: l.discountPaise, taxableValuePaise: l.taxableValuePaise, cgstPaise: l.cgstPaise, sgstPaise: l.sgstPaise, igstPaise: l.igstPaise, taxPaise: l.taxPaise, totalPaise: l.totalPaise, explanation: l.explanation, gst: l.gstKind ? { kind: l.gstKind, rateBps: l.rateBps, hsnSac: l.hsnSac, unit: l.unit, gstin: l.gstin, reason: l.gstReason ?? '' } : null })),
   }));
 }
 
@@ -235,19 +242,25 @@ export async function getDocument(ctx: ServiceContext, id: string): Promise<FeeD
   return { ...dto!, history: history.map((h) => ({ adjustmentId: h._id, type: h.type, amountPaise: h.amountPaise, reason: h.reason, newDocumentId: h.newDocumentId, createdAt: new Date(h.createdAt).toISOString() })) };
 }
 
-/** A tax invoice shows the GSTIN and the tax split when any line carries tax; otherwise it is a plain fee bill. */
+const PDF_LINES = 44;
+
+/** The bill as a PDF. With a GST number it shows the number, each line's HSN or SAC code, and the tax split; without one it is a plain fee bill. */
 export async function documentPdf(ctx: ServiceContext, id: string): Promise<{ buffer: Buffer; fileName: string }> {
   const f = await financeCtx(ctx);
   const doc = await loadDocument(ctx, f, id);
-  const [dto] = await toDocumentDTOs(f, [doc], true, await todayFor(ctx));
-  const d = dto!;
-  const title = d.kind === 'CREDIT_NOTE' ? 'CREDIT NOTE' : d.kind === 'DEBIT_NOTE' ? 'DEBIT NOTE' : d.isTaxInvoice ? 'TAX INVOICE' : 'FEE BILL';
-  const lines = [
-    f.entity.name, ...(d.isTaxInvoice && f.entity.gstin ? [`GSTIN: ${f.entity.gstin}`] : []), '', title, `Number: ${d.number}`, `Date: ${d.issueDate}   Due: ${d.dueDate}`, `Student: ${d.studentName}`, '',
-    ...d.lines.flatMap((l) => [`${l.description}  ${formatMoney(l.basePaise)}`, ...(l.discountPaise ? [`   Concession  -${formatMoney(l.discountPaise)}`] : []), ...(d.isTaxInvoice && l.taxPaise ? [`   GST (CGST ${formatMoney(l.cgstPaise)}, SGST ${formatMoney(l.sgstPaise)}${l.igstPaise ? `, IGST ${formatMoney(l.igstPaise)}` : ''})`] : [])]),
-    '', `Total: ${formatMoney(d.totalPaise)}`, `Paid: ${formatMoney(d.paidPaise)}   Balance: ${formatMoney(d.balancePaise)}`,
-  ];
-  return { buffer: simplePdf(lines.slice(0, 44)), fileName: `${d.number.replace(/\//g, '-')}.pdf` };
+  const d = (await toDocumentDTOs(f, [doc], true, await todayFor(ctx)))[0]!;
+  const stateTax = stateTaxLabel(d.gstin?.slice(0, 2));
+  const gstOf = (l: FeeDocumentDTO['lines'][number]) => {
+    const tax = l.taxPaise ? `GST (CGST ${formatMoney(l.cgstPaise)}, ${stateTax} ${formatMoney(l.sgstPaise)}${l.igstPaise ? `, IGST ${formatMoney(l.igstPaise)}` : ''})` : '';
+    return d.gstin ? [l.gst?.hsnSac ? `HSN/SAC ${l.gst.hsnSac}` : '', tax].filter(Boolean).join('  ') : tax;
+  };
+  const head = [f.entity.name, ...(d.gstin ? [`GSTIN: ${d.gstin}`] : []), '', DOCUMENT_HEADING_LABELS[d.heading].toUpperCase(), `Number: ${d.number}`, `Date: ${d.issueDate}   Due: ${d.dueDate}`, `Student: ${d.studentName}`, ''];
+  const body = d.lines.flatMap((l) => [`${l.description}  ${formatMoney(l.basePaise)}`, ...(l.discountPaise ? [`   Concession  -${formatMoney(l.discountPaise)}`] : []), ...(gstOf(l) ? [`   ${gstOf(l)}`] : [])]);
+  const foot = ['', `Total: ${formatMoney(d.totalPaise)}`, `Paid: ${formatMoney(d.paidPaise)}   Balance: ${formatMoney(d.balancePaise)}`];
+  // One page only: a very long bill loses its last lines, never its total.
+  const room = PDF_LINES - head.length - foot.length;
+  const shown = body.length > room ? [...body.slice(0, room - 1), 'More lines are on the bill in SchoolVerse.'] : body;
+  return { buffer: simplePdf([...head, ...shown, ...foot]), fileName: `${d.number.replace(/\//g, '-')}.pdf` };
 }
 
 // ───────────────────────────────────────────────────────────── outstanding and aging (FEE-14)

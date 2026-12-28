@@ -1,17 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import type { GstHead, GstPaymentDTO, ReportDTO, TaxReviewQueueDTO } from '@shared';
-import { AppError } from '../../../core/errors';
-import { withTransaction } from '../../../db/transaction';
-import { can, type ServiceContext } from '../../../platform/rbac/tenant-context';
-import { todayFor } from '../../staff/status';
-import { rolesMap } from '../core/chart.service';
-import { auditFinance, financeCtx, financeScope, monthRange, scopeFilter, type FinanceCtx } from '../core/context';
-import { BankAccount, JournalEntry, JournalLine, TaxCode, type BankAccountDoc, type TaxCodeDoc } from '../core/models';
-import { formatMoney } from '../core/money';
-import { postJournal } from '../core/posting';
-import { BASIS, makeReport, reportCsv, sumRows } from '../core/report';
-import { FeeDocument, FeeDocumentLine, FeeHead, type FeeDocumentDoc, type FeeDocumentLineDoc, type FeeHeadDoc } from '../fees/models';
-import { GstPayment, TaxLine, type GstPaymentDoc, type TaxLineDoc } from './models';
+import { AppError } from '../../core/errors';
+import { withTransaction } from '../../db/transaction';
+import { can, type ServiceContext } from '../../platform/rbac/tenant-context';
+import { todayFor } from '../staff/status';
+import { rolesMap } from '../finance/core/chart.service';
+import { auditFinance, financeCtx, financeScope, monthRange, type FinanceCtx } from '../finance/core/context';
+import { BankAccount, JournalEntry, JournalLine, TaxCode, type BankAccountDoc, type TaxCodeDoc } from '../finance/core/models';
+import { formatMoney } from '../finance/core/money';
+import { postJournal } from '../finance/core/posting';
+import { BASIS, makeReport, reportCsv, sumRows } from '../finance/core/report';
+import { GstPayment, type GstPaymentDoc } from '../finance/accounting/models';
+import { GstRegistration } from './models';
+import { inwardLines, outwardLines, taxCodeUses } from './sources';
 
 /**
  * GST records and reports (TAX-04 to 09). Nothing is filed from here: no e-invoice, no filing, no ITC reversal rules (Rule 42 and 43 are an
@@ -76,22 +77,22 @@ interface Outward {
   igstPaise: number;
 }
 
-async function outwardFor(f: FinanceCtx, month: string | null, scopeLocs: string[] | null): Promise<Outward[]> {
+/** Each line reports what was saved with it. A line from before GST records were saved falls back to its tax code. */
+async function outwardFor(f: FinanceCtx, month: string | null, locationIds: string[] | null): Promise<Outward[]> {
   const range = month ? monthRange(month) : null;
-  const docs = await FeeDocument.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId, kind: { $in: ['BILL', 'LATE_FEE', 'DEBIT_NOTE', 'CREDIT_NOTE'] }, ...(range ? { issueDate: { $gte: range.start, $lte: range.end } } : {}), ...(scopeLocs ? { locationId: { $in: scopeLocs } } : {}) }).select('_id kind').lean<Pick<FeeDocumentDoc, '_id' | 'kind'>[]>();
-  const kind = new Map(docs.map((d) => [d._id, d.kind]));
-  const lines = await FeeDocumentLine.find({ tenantId: f.tenantId, documentId: { $in: docs.map((d) => d._id) }, isDeposit: false }).lean<FeeDocumentLineDoc[]>();
+  const lines = await outwardLines(f, { from: range?.start, to: range?.end, locationIds });
   const codes = new Map((await TaxCode.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId }).lean<TaxCodeDoc[]>()).map((c) => [c._id, c]));
   const out = new Map<string, Outward>();
   for (const l of lines) {
-    const sign = kind.get(l.documentId) === 'CREDIT_NOTE' ? -1 : 1;
     const code = l.taxCodeId ? codes.get(l.taxCodeId) : undefined;
-    const key = `${l.taxCodeId ?? 'none'}|${l.rateBps}`;
-    const row = out.get(key) ?? { taxCodeId: l.taxCodeId, name: code?.name ?? 'No tax code', category: code?.category ?? 'OUT_OF_SCOPE', rateBps: l.rateBps, hsnSac: code?.hsnSac ?? null, taxablePaise: 0, cgstPaise: 0, sgstPaise: 0, igstPaise: 0 };
-    row.taxablePaise += sign * l.taxableValuePaise;
-    row.cgstPaise += sign * l.cgstPaise;
-    row.sgstPaise += sign * l.sgstPaise;
-    row.igstPaise += sign * l.igstPaise;
+    const category = l.kind ?? code?.category ?? 'OUT_OF_SCOPE';
+    const hsnSac = l.kind ? l.hsnSac : code?.hsnSac ?? null;
+    const key = `${l.taxCodeId ?? 'none'}|${category}|${l.rateBps}|${hsnSac ?? ''}`;
+    const row = out.get(key) ?? { taxCodeId: l.taxCodeId, name: code?.name ?? 'No tax code', category, rateBps: l.rateBps, hsnSac, taxablePaise: 0, cgstPaise: 0, sgstPaise: 0, igstPaise: 0 };
+    row.taxablePaise += l.sign * l.taxableValuePaise;
+    row.cgstPaise += l.sign * l.cgstPaise;
+    row.sgstPaise += l.sign * l.sgstPaise;
+    row.igstPaise += l.sign * l.igstPaise;
     out.set(key, row);
   }
   return [...out.values()];
@@ -131,13 +132,15 @@ export async function gstReport(ctx: ServiceContext, type: string, query: { mont
       return makeReport({ type, title: `${WORKING_COPY}: HSN/SAC summary, ${month}`, basis: BASIS.JOURNALS, ...base, columns: [text('hsn', 'HSN or SAC'), money('taxablePaise', 'Taxable value'), money('taxPaise', 'Tax')], rows: out, totals: sumRows(out, ['taxablePaise', 'taxPaise']) });
     }
     case 'itc-register': {
-      const lines = await TaxLine.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId, month, voided: false, ...scopeFilter(scope) }).sort({ date: 1 }).lean<TaxLineDoc[]>();
+      const range = monthRange(month);
+      const lines = (await inwardLines(f, { from: range.start, to: range.end, locationIds: locs })).sort((a, b) => a.date.localeCompare(b.date));
       const out = lines.map((l) => ({ date: l.date, source: l.sourceNumber, taxablePaise: l.taxableValuePaise, cgstPaise: l.cgstPaise, sgstPaise: l.sgstPaise, igstPaise: l.igstPaise, status: l.itcStatus }));
       return makeReport({ type, title: `${WORKING_COPY}: input tax credit register, ${month}`, basis: BASIS.JOURNALS, ...base, columns: [{ key: 'date', label: 'Date', kind: 'date' }, text('source', 'Source'), money('taxablePaise', 'Taxable value'), money('cgstPaise', 'CGST'), money('sgstPaise', 'SGST'), money('igstPaise', 'IGST'), text('status', 'Input credit')], rows: out, totals: sumRows(out, ['taxablePaise', 'cgstPaise', 'sgstPaise', 'igstPaise']), notes: ['Only ELIGIBLE lines are claimed. A school with mostly exempt income may claim very little: ask your accountant. Rule 42 and 43 are not worked out here.'] });
     }
     case 'liability-summary': {
       const outward = (await outwardFor(f, month, locs)).filter((r) => r.category === 'TAXABLE');
-      const lines = await TaxLine.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId, month, voided: false, itcStatus: 'ELIGIBLE' }).lean<TaxLineDoc[]>();
+      const range = monthRange(month);
+      const lines = (await inwardLines(f, { from: range.start, to: range.end, locationIds: null })).filter((l) => l.itcStatus === 'ELIGIBLE');
       const paid = await GstPayment.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId, month }).lean<GstPaymentDoc[]>();
       const out = (['CGST', 'SGST', 'IGST'] as GstHead[]).map((h) => {
         const key = `${h.toLowerCase()}Paise` as 'cgstPaise';
@@ -166,17 +169,17 @@ export async function gstReportCsv(ctx: ServiceContext, type: string, query: { m
 export async function reviewQueue(ctx: ServiceContext): Promise<TaxReviewQueueDTO> {
   const f = await financeCtx(ctx);
   const scope = await financeScope(ctx);
-  const [heads, itc, outward] = await Promise.all([
-    FeeHead.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId, status: 'ACTIVE', taxCodeId: null, isRefundableDeposit: false }).lean<FeeHeadDoc[]>(),
-    TaxLine.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId, voided: false, itcStatus: 'NEEDS_REVIEW', ...scopeFilter(scope) }).lean<TaxLineDoc[]>(),
-    outwardFor(f, null, scope.all ? null : scope.locationIds),
-  ]);
+  const locs = scope.all ? null : scope.locationIds;
+  const [uses, inward, outward, numbers] = await Promise.all([taxCodeUses(f), inwardLines(f, { locationIds: locs }), outwardFor(f, null, locs), GstRegistration.countDocuments({ tenantId: f.tenantId, legalEntityId: f.legalEntityId })]);
+  const heads = uses.filter((u) => !u.taxCodeId);
+  const itc = inward.filter((l) => l.itcStatus === 'NEEDS_REVIEW');
   const taxable = outward.filter((o) => o.category === 'TAXABLE');
+  const noNumber = numbers === 0;
   const taxableTotal = taxable.reduce((s, o) => s + o.cgstPaise + o.sgstPaise + o.igstPaise, 0);
   const groups: TaxReviewQueueDTO['groups'] = [
-    { key: 'FEE_HEADS_WITHOUT_TAX_CODE', title: 'Fee types with no tax setting', count: heads.length, items: heads.map((h) => ({ id: h._id, label: h.name, fix: { label: 'Add A Tax Code', path: '/finance/fees?tab=plans' } })) },
-    { key: 'ITC_NEEDS_REVIEW', title: 'Input tax waiting for a decision', count: itc.length, items: itc.map((l) => ({ id: l._id, label: `${l.sourceNumber} · ${formatMoney(l.taxPaise)} tax`, fix: { label: 'Decide', path: '/finance/accounting?tab=gst' } })) },
-    { key: 'TAXABLE_WITHOUT_GSTIN', title: 'Taxable fees but no GST registration on record', count: taxableTotal > 0 && (!f.entity.gstRegistered || !f.entity.gstin) ? 1 : 0, items: taxableTotal > 0 && (!f.entity.gstRegistered || !f.entity.gstin) ? [{ id: f.legalEntityId, label: 'Add the school\'s GSTIN', fix: { label: 'Open School & Tax', path: '/finance/settings?tab=school' } }] : [] },
+    { key: 'FEE_HEADS_WITHOUT_TAX_CODE', title: 'Fee types with no tax setting', count: heads.length, items: heads.map((h) => ({ id: h.id, label: h.label, fix: { label: 'Add A Tax Code', path: '/finance/fees?tab=plans' } })) },
+    { key: 'ITC_NEEDS_REVIEW', title: 'Input tax waiting for a decision', count: itc.length, items: itc.map((l) => ({ id: l.lineId, label: `${l.sourceNumber} · ${formatMoney(l.taxPaise)} tax`, fix: { label: 'Decide', path: '/finance/accounting?tab=gst' } })) },
+    { key: 'TAXABLE_WITHOUT_GSTIN', title: 'Taxable fees but no GST registration on record', count: taxableTotal > 0 && noNumber ? 1 : 0, items: taxableTotal > 0 && noNumber ? [{ id: f.legalEntityId, label: 'Add the school\'s GSTIN', fix: { label: 'Open School & Tax', path: '/finance/settings?tab=school' } }] : [] },
   ];
   // The GST on bills must equal what the books hold for the same bills. A difference means something was posted outside the normal flow.
   const roles = await rolesMap(f);

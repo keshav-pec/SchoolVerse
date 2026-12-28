@@ -431,8 +431,13 @@ export interface TaxCodeDoc extends BaseDoc, FinanceCommon, AuditFields {
   code: string;
   name: string;
   category: TaxCategory;
+  /** The rate the code started with. Later rates are in `gst_rate_versions`, each from its own date. */
   rateBps: number;
   hsnSac: string | null;
+  unit: string | null;
+  reason: string | null;
+  /** The exemption for recognised schools. Codes made before this field count as it when they are exempt. */
+  educationExemption: boolean | null;
   note: string;
   status: 'ACTIVE' | 'ENDED';
 }
@@ -445,6 +450,9 @@ const taxCodeSchema = new Schema<TaxCodeDoc>(
     category: { type: String, enum: TAX_CATEGORIES, required: true, immutable: true },
     rateBps: { type: Number, default: 0, immutable: true },
     hsnSac: { type: String, default: null },
+    unit: { type: String, default: null },
+    reason: { type: String, default: null },
+    educationExemption: { type: Boolean, default: null },
     note: { type: String, default: '' },
     status: { type: String, enum: ['ACTIVE', 'ENDED'], default: 'ACTIVE' },
     ...auditFields,

@@ -10,10 +10,10 @@ import { masterService } from '../../master/master.service';
 import { todayFor } from '../../staff/status';
 import { rolesMap } from '../core/chart.service';
 import { auditFinance, financeCtx, financeScope, scopeFilter, type FinanceCtx } from '../core/context';
-import { TaxCode, type TaxCodeDoc } from '../core/models';
+import { loadGstBook } from '../../gst';
 import { formatMoney, percentOf } from '../core/money';
 import { studentLabels } from '../core/people';
-import { issueDocument, isOverdue, priceLine } from './documents';
+import { issueDocument, isOverdue, priceLineOrStop } from './documents';
 import { FeeDocument, FeeDocumentLine, FeeHead, LateFeePolicy, type FeeDocumentDoc, type FeeHeadDoc, type LateFeePolicyDoc } from './models';
 
 /**
@@ -165,14 +165,12 @@ export async function commitLateFees(ctx: ServiceContext, query: { asOf?: string
   const asOf = query.asOf ?? (await todayFor(ctx));
   const { items } = await plan(f, ctx, asOf, query.locationId);
   const roles = await rolesMap(f);
-  // each rule's fee head and its tax setting, read once
-  const charging = new Map<string, { head: FeeHeadDoc; taxCode: TaxCodeDoc }>();
-  for (const feeHeadId of new Set(items.filter((i) => !i.alreadyCharged).map((i) => i.policy.feeHeadId))) {
-    const head = (await FeeHead.findOne({ _id: feeHeadId, tenantId: f.tenantId }).lean<FeeHeadDoc>())!;
-    const taxCode = head.taxCodeId ? await TaxCode.findOne({ _id: head.taxCodeId, tenantId: f.tenantId }).lean<TaxCodeDoc>() : null;
-    if (!taxCode) throw new AppError('TAX_CODE_MISSING', `${head.name} has no tax setting. Add a tax code to this fee head first.`);
-    charging.set(feeHeadId, { head, taxCode });
-  }
+  const gst = await loadGstBook(f);
+  const due = items.filter((i) => !i.alreadyCharged);
+  const heads = new Map((await FeeHead.find({ tenantId: f.tenantId, _id: { $in: [...new Set(due.map((i) => i.policy.feeHeadId))] } }).lean<FeeHeadDoc[]>()).map((h) => [h._id, h]));
+  const keyOf = (item: (typeof items)[number]) => `latefee:${item.bill._id}:${item.periodKey}`;
+  // Every line is priced before the first bill is made, so a missing tax code or GST number stops the whole run, not half of it.
+  const priced = new Map(due.map((item) => [keyOf(item), priceLineOrStop({ gst, head: heads.get(item.policy.feeHeadId)!, date: asOf, locationId: item.bill.locationId, basePaise: item.feePaise, discountPaise: 0, description: `Late fee on ${item.bill.number}`, periodKey: item.periodKey, feeItemId: null, sourceKey: keyOf(item), explain: [item.formula], awardIds: [] })]));
   let created = 0;
   let skipped = 0;
   for (const item of items) {
@@ -180,16 +178,14 @@ export async function commitLateFees(ctx: ServiceContext, query: { asOf?: string
       skipped += 1;
       continue;
     }
-    const key = `latefee:${item.bill._id}:${item.periodKey}`;
+    const key = keyOf(item);
     try {
       await withTransaction(async (db) => {
         if (await FeeDocumentLine.exists({ tenantId: f.tenantId, legalEntityId: f.legalEntityId, sourceKey: key }).session(db)) {
           skipped += 1;
           return;
         }
-        const { head, taxCode } = charging.get(item.policy.feeHeadId)!;
-        const line = priceLine({ head, taxCode, basePaise: item.feePaise, discountPaise: 0, intraState: true, description: `Late fee on ${item.bill.number}`, periodKey: item.periodKey, feeItemId: null, sourceKey: key, explain: [item.formula], awardIds: [] });
-        await issueDocument(f, db, { kind: 'LATE_FEE', student: { studentId: item.bill.studentId, enrollmentId: item.bill.enrollmentId, locationId: item.bill.locationId, sessionId: item.bill.sessionId, classOfferingId: item.bill.classOfferingId }, periodKey: item.periodKey, issueDate: asOf, dueDate: asOf, graceDays: 0, lines: [line], planVersionId: item.bill.planVersionId, runId: null, parentDocumentId: item.bill._id, journalKey: key, memo: `Late fee on ${item.bill.number}`, correlationId: ctx.requestId }, roles);
+        await issueDocument(f, db, { kind: 'LATE_FEE', student: { studentId: item.bill.studentId, enrollmentId: item.bill.enrollmentId, locationId: item.bill.locationId, sessionId: item.bill.sessionId, classOfferingId: item.bill.classOfferingId }, periodKey: item.periodKey, issueDate: asOf, dueDate: asOf, graceDays: 0, lines: [priced.get(key)!], planVersionId: item.bill.planVersionId, runId: null, parentDocumentId: item.bill._id, journalKey: key, memo: `Late fee on ${item.bill.number}`, correlationId: ctx.requestId }, roles);
         created += 1;
       });
     } catch (err) {

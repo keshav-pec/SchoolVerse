@@ -1,9 +1,9 @@
 import { Schema, model } from 'mongoose';
 import {
   ADJUSTMENT_STATUSES, ADJUSTMENT_TYPES, ASSIGNMENT_SOURCES_FEE, AWARD_STATUSES, BILLING_REASONS, BILLING_ROW_STATUSES, BILLING_RUN_STATES, CONCESSION_TYPES, CONCESSION_VALUE_TYPES, DOCUMENT_KINDS,
-  FEE_CATEGORIES, FEE_DOCUMENT_STATUSES, FEE_FREQUENCIES, FEE_HEAD_STATUSES, LATE_FEE_KINDS, LATE_FEE_PERIODS, LEDGER_KINDS, PLAN_VERSION_STATES, PRICE_MODES, PRORATION_METHODS, STACK_MODES, STUDENT_TYPES,
+  FEE_CATEGORIES, FEE_DOCUMENT_STATUSES, FEE_FREQUENCIES, FEE_HEAD_STATUSES, LATE_FEE_KINDS, LATE_FEE_PERIODS, LEDGER_KINDS, PLAN_VERSION_STATES, PRICE_MODES, PRORATION_METHODS, STACK_MODES, STUDENT_TYPES, DOCUMENT_HEADINGS, TAX_CATEGORIES,
   type AdjustmentStatus, type AdjustmentType, type AwardStatus, type BillingReason, type BillingRowStatus, type BillingRunState, type ConcessionType, type ConcessionValueType, type FeeAssignmentSource,
-  type FeeCategory, type FeeDocumentKind, type FeeDocumentStatus, type FeeFrequency, type FeeHeadStatus, type FeeStudentType, type FeeTier, type LateFeeKind, type LateFeePeriod, type LedgerKind, type PlanVersionState, type PriceMode, type ProrationMethod, type StackMode,
+  type FeeCategory, type FeeDocumentKind, type FeeDocumentStatus, type FeeFrequency, type FeeHeadStatus, type FeeStudentType, type FeeTier, type LateFeeKind, type LateFeePeriod, type LedgerKind, type PlanVersionState, type PriceMode, type ProrationMethod, type StackMode, type DocumentHeading, type TaxCategory,
 } from '@shared';
 import { auditFields, baseSchemaOptions, uuidPrimaryKey, type AuditFields, type BaseDoc } from '../../../db/plugins/base';
 import { tenantScopePlugin } from '../../../db/plugins/tenant-scope';
@@ -399,6 +399,9 @@ export interface FeeDocumentDoc extends BaseDoc, FinanceCommon {
   runId: string | null;
   parentDocumentId: string | null;
   journalId: string | null;
+  /** What the paper is called, and the school's GST number on it. Worked out once, when it is made. Empty on papers from before Module 8. */
+  heading: DocumentHeading | null;
+  gstin: string | null;
   createdBy: string | null;
 }
 const feeDocumentSchema = new Schema<FeeDocumentDoc>(
@@ -431,6 +434,8 @@ const feeDocumentSchema = new Schema<FeeDocumentDoc>(
     runId: { type: String, default: null },
     parentDocumentId: { type: String, default: null },
     journalId: { type: String, default: null },
+    heading: { type: String, enum: [...DOCUMENT_HEADINGS, null], default: null, immutable: true },
+    gstin: { type: String, default: null, immutable: true },
     createdBy: { type: String, default: null },
   },
   baseSchemaOptions('fee_documents'),
@@ -441,6 +446,7 @@ feeDocumentSchema.index({ tenantId: 1, studentId: 1, kind: 1, periodKey: 1 }, { 
 feeDocumentSchema.index({ tenantId: 1, studentId: 1, issueDate: 1 });
 feeDocumentSchema.index({ tenantId: 1, locationId: 1, status: 1, overdueAfter: 1 });
 feeDocumentSchema.index({ tenantId: 1, parentDocumentId: 1 });
+feeDocumentSchema.index({ tenantId: 1, gstin: 1, issueDate: 1 });
 feeDocumentSchema.plugin(tenantScopePlugin);
 export const FeeDocument = model<FeeDocumentDoc>('FeeDocument', feeDocumentSchema);
 
@@ -472,6 +478,12 @@ export interface FeeDocumentLineDoc extends BaseDoc, FinanceCommon {
   originalLineId: string | null;
   /** Student + fee item + period. The database refuses a second line for the same thing. */
   sourceKey: string;
+  /** The GST answer, copied when the line was made. A later change to the tax code never reaches it. `gstKind` is empty on a line with no answer. */
+  gstKind: TaxCategory | null;
+  hsnSac: string | null;
+  unit: string | null;
+  gstin: string | null;
+  gstReason: string | null;
 }
 const feeDocumentLineSchema = new Schema<FeeDocumentLineDoc>(
   {
@@ -501,6 +513,11 @@ const feeDocumentLineSchema = new Schema<FeeDocumentLineDoc>(
     concessionAwardIds: { type: [String], default: [] },
     originalLineId: { type: String, default: null },
     sourceKey: { type: String, required: true },
+    gstKind: { type: String, enum: [...TAX_CATEGORIES, null], default: null },
+    hsnSac: { type: String, default: null },
+    unit: { type: String, default: null },
+    gstin: { type: String, default: null },
+    gstReason: { type: String, default: null },
   },
   baseSchemaOptions('fee_document_lines'),
 );

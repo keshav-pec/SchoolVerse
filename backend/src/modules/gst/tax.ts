@@ -1,5 +1,5 @@
 import type { PriceMode, TaxCalculationDTO } from '@shared';
-import { formatMoney, percentOf, roundHalfUp } from '../core/money';
+import { formatMoney, percentOf, roundHalfUp } from '../finance/core/money';
 
 /**
  * TAX-03. A pure function: the same input always gives the same answer, with no database and no clock.

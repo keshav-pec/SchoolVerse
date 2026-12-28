@@ -5,6 +5,7 @@ import { registerEnrollmentHook, registerStudentHistoryCheck } from '../students
 import { onEnrollmentSaved } from './fees/assignment.service';
 import { AccessGrant, BankAccount, CashAccount, JournalLine } from './core/models';
 import { FeeDocument, StudentFeeAssignment } from './fees/models';
+import './gst-sources';
 
 let registered = false;
 
@@ -14,6 +15,7 @@ let registered = false;
  *   - a student with bills, or a fee plan, is history and cannot be hard deleted
  *   - a campus with bank or cash accounts, bills or journal lines cannot be archived, and its code is locked
  *   - a new enrollment starts or ends a fee assignment (the Module 4 hook)
+ * GST reads bills and purchases through `gst-sources.ts`, which registers itself when it is loaded.
  */
 export function registerFinanceDependencies() {
   if (registered) return;

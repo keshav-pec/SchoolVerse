@@ -12,6 +12,7 @@ import { collectionsRouter, parentCollectionsRouter } from './modules/finance/co
 import { bankingRouter } from './modules/finance/banking.routes';
 import { myPayrollRouter, payrollRouter } from './modules/finance/payroll.routes';
 import { accountingRouter } from './modules/finance/accounting.routes';
+import { gstRouter } from './modules/gst/routes';
 import { devRouter } from './modules/dependencies/dev.routes';
 import { locationRouter } from './modules/locations/location.routes';
 import { masterRouter } from './modules/master/master.routes';
@@ -58,6 +59,7 @@ mount(apiRouter, '', parentRouter);
 mount(apiRouter, '', studentRouter);
 mount(apiRouter, '', allocationRouter);
 mount(apiRouter, '', spaceRouter);
+mount(apiRouter, '/finance/gst', gstRouter);
 mount(apiRouter, '/finance', financeRouter);
 mount(apiRouter, '', parentFeesRouter);
 mount(apiRouter, '/finance', collectionsRouter);

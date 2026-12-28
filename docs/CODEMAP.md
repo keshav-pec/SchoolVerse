@@ -18,7 +18,7 @@ Read this at the start of a module or part, with that module's `docs/ModuleN.md`
 | 5 Buildings & Rooms | `spaces` | `spaces` | `Module5.md`, `spaces/CONTRACTS.md` |
 | 6 Timetable | `timetable` | `timetable` | `Module6.md`, `timetable/CONTRACTS.md` |
 | 7 Finance | `finance` | `finance` | `Module7.md`, `FINANCE_RUNBOOK.md` |
-| 8 GST (planned) | `gst` | `gst` | `Module8.md` |
+| 8 GST (Part 1 of 6 built) | `gst` | `gst` (from Part 2) | `Module8.md` |
 | 9 Attendance | `attendance` | `attendance` | `Module9.md` |
 | 10 Exams | `exams` | `exams` | `Module10.md` |
 
@@ -71,6 +71,10 @@ Every other module reads money through `financeService` (`backend/src/modules/fi
 - `financeService.getFeeSummaryForParent(ctx)` — what the signed-in parent may see for their children.
 
 A module that adds a charge (transport, a lost library book) adds a **fee head** and bills through Finance, never its own table. Money is whole paise everywhere, journals are written only by `postJournal`, and a posted journal, an issued bill, a receipt and a payslip never change: a correction is a new document.
+
+### GST for other modules
+
+Only `gstService.determine(ctx, input)` (`backend/src/modules/gst/`) decides the GST on a sale or purchase, and says why. **Never work out a tax rate, a GST number or CGST/SGST/IGST yourself.** For many lines, load the book once with `loadGstBook` and use `determineWith`. Save its answer on the line, so later rate or code changes don't alter old records. A module that sells or buys something registers its lines with `registerGstSource` (see `finance/gst-sources.ts`), and the GST reports pick them up.
 
 ## Architecture rules (carried into every module)
 

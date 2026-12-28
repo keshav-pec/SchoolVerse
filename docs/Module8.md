@@ -1,7 +1,7 @@
-# SchoolVerse — Module 8: GST (plan)
+# SchoolVerse — Module 8: GST
 
 Source of truth: `../../GrowwPilot_GST_Engine_Platform_Module_PRD_v1.0_UX_Locked.pdf` · Depends on Module 7 (Finance) and Module 1 (School & Locations).
-Status: plan, nothing built yet. Agreed on 2026-12-28: only students are billed, GST gets its own menu item, and the seed data may change. Six parts: **1 Backend · 2 Frontend · 3 Backend · 4 Frontend · 5 Backend · 6 Frontend**.
+Status: **Part 1 built** (2026-12-28); Parts 2–6 planned. Agreed on 2026-12-28: only students are billed, GST gets its own menu item, and the seed data may change. Six parts: **1 Backend · 2 Frontend · 3 Backend · 4 Frontend · 5 Backend · 6 Frontend**.
 
 **Goal:** the school sets up GST **once**. After that, SchoolVerse works out the GST on every fee bill and every purchase by itself, keeps the records, checks them against the government's file, and prepares the monthly returns. People only fix the few things that look wrong, approve the numbers, file on the government website, and save the proof.
 
@@ -351,3 +351,21 @@ SchoolVerse can't decide these. They are settings or checks, not code.
 ## Routes and screens
 
 Each part adds its routes and screens here when it is built.
+
+### Part 1 (backend)
+
+All under `/api/v1/finance/gst`. Looking needs `finance:gst:view`, changing needs `finance:tax:manage`.
+
+| Route | What it does |
+|---|---|
+| `GET /profile` · `PUT /profile` | The three setup answers, the result (Not needed / Active / Needs review), what is missing, notes, and the GST numbers |
+| `GET /registrations` · `POST /registrations` | List or add a GST number. No campuses picked = every campus without its own number |
+| `PATCH /registrations/:id` | Edit it. The number itself is locked once a bill or purchase uses it |
+| `POST /registrations/:id/end` | End it from a date. Refused if a later bill uses it |
+| `POST /tax-codes/:id/rates` | A new rate from a date. `preview: true` only lists the fee types it changes |
+| `POST /preview` | The GST on one sale or purchase, and why. Saves nothing |
+
+- **Same addresses as before:** `/finance/tax-codes`, `/finance/tax-profile` (it now writes the same GST numbers), `/finance/tax/…` reports and claims.
+- **New stops:** `GST_NUMBER_MISSING`, `GST_EXEMPTION_NOT_ALLOWED`, `GST_NUMBER_OVERLAP`, `ITC_DETAILS_MISSING` (a claim needs the vendor's GST number and bill number).
+- **Until Part 2:** the quick expense form has no vendor's bill number field, so GST on a quick expense can be recorded but not claimed. Vendor bills can be claimed.
+- **Screens:** none new. Bills show the short numbers (`BL/26-27/000001`) and the PDF shows the new headings.

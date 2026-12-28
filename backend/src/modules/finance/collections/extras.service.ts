@@ -15,7 +15,7 @@ import { formatMoney, toPaise } from '../core/money';
 import { studentLabels } from '../core/people';
 import { balancesOf, placementOf } from '../fees/account.service';
 import { bulkAssign } from '../fees/assignment.service';
-import { isOverdue, issueDocument, type BuiltLine } from '../fees/documents';
+import { isOverdue, issueDocument, lineWithoutGst, type BuiltLine } from '../fees/documents';
 import { FeeDocument, FeePlan, FeePlanVersion, type FeeDocumentDoc, type FeePlanDoc, type FeePlanVersionDoc } from '../fees/models';
 import { getStudentClearance } from '../fees/parent.service';
 import { pendingClaimsOf } from './collection.service';
@@ -51,6 +51,7 @@ export async function issueOpeningBill(f: FinanceCtx, db: Parameters<Parameters<
   const line: BuiltLine = {
     feeHeadId: 'OPENING', feeItemId: null, description: input.note ?? 'Opening balance brought forward', periodKey: null, basePaise: input.amountPaise, discountPaise: 0, taxableValuePaise: input.amountPaise, taxCodeId: null, rateBps: 0, priceMode: 'EXCLUSIVE',
     cgstPaise: 0, sgstPaise: 0, igstPaise: 0, taxPaise: 0, totalPaise: input.amountPaise, incomeAccountId: equity._id, isDeposit: false, explanation: formatMoney(input.amountPaise), concessionAwardIds: [], sourceKey,
+    ...lineWithoutGst('An old balance brought forward. Its GST belongs to the bills it came from.'),
   };
   return issueDocument(f, db, { kind: 'OPENING', student: { studentId: input.studentId, enrollmentId: null, locationId: placement.locationId, sessionId: placement.sessionId, classOfferingId: placement.classOfferingId }, periodKey: null, issueDate: input.asOf, dueDate: input.asOf, graceDays: 0, lines: [line], planVersionId: null, runId: null, parentDocumentId: null, journalKey: sourceKey, memo: `Opening balance brought forward`, correlationId: f.requestId }, await rolesMap(f, db));
 }

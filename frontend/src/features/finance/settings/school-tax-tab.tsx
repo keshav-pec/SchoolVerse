@@ -80,7 +80,7 @@ function SchoolForm({ entity, profile }: { entity: LegalEntityDTO; profile: TaxP
             <span className="block text-[13px] text-muted">Leave this off if the school has no GSTIN. GST setup is optional then.</span>
           </span>
         </label>
-        {gst && <TextField containerClassName="mt-3 max-w-sm" label="GSTIN" required value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} disabled={!canEdit} hint="15 letters and numbers, like 03AAAAA0000A1Z5." maxLength={15} error={fields.gstin} />}
+        {gst && <TextField containerClassName="mt-3 max-w-sm" label="GSTIN" required value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} disabled={!canEdit} hint="15 letters and numbers, like 03AAAAA0000A1ZC." maxLength={15} error={fields.gstin} />}
       </div>
       {error !== null && <ErrorBanner error={error} className="mt-3" />}
       <Can permission={['finance:setup:manage', 'finance:tax:manage']}>

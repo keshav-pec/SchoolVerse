@@ -4,9 +4,9 @@ import { AcademicSession, AcademicTerm } from '../../academic/session.model';
 import { addDays } from '../../../core/dates';
 import { AppError } from '../../../core/errors';
 import { monthRange, type FinanceCtx } from '../core/context';
-import { TaxCode, type TaxCodeDoc } from '../core/models';
+import { loadGstBook, type GstBook } from '../../gst';
 import { formatMoney } from '../core/money';
-import { priceLine, sumLines, type BuiltLine } from './documents';
+import { priceLine, sumLines, type BuiltLine, type PriceProblem } from './documents';
 import { computeDiscount, type AppliedAward } from './discount';
 import { ConcessionAward, ConcessionPolicy, FeeHead, FeePlan, FeePlanItem, FeePlanVersion, type ConcessionAwardDoc, type ConcessionPolicyDoc, type FeeHeadDoc, type FeePlanItemDoc, type FeePlanVersionDoc, type StudentFeeAssignmentDoc } from './models';
 import { billingPeriods, dueDateFor, periodSpan, prorate, type SessionDates, type TermDates } from './schedule';
@@ -24,24 +24,23 @@ export interface Engine {
   session: SessionDates;
   terms: TermDates[];
   heads: Map<string, FeeHeadDoc>;
-  taxCodes: Map<string, TaxCodeDoc>;
+  /** The school's GST setup: its numbers, tax codes and dated rates. */
+  gst: GstBook;
   /** Published and superseded versions of each plan, newest start date first. */
   versionsByPlan: Map<string, FeePlanVersionDoc[]>;
   planOfVersion: Map<string, string>;
   itemsByVersion: Map<string, FeePlanItemDoc[]>;
   itemById: Map<string, FeePlanItemDoc>;
-  /** The school is in one state, and student bills are always inside it. */
-  intraState: boolean;
 }
 
 export async function loadEngine(f: FinanceCtx, sessionId: string, db?: ClientSession): Promise<Engine> {
   const session = await AcademicSession.findOne({ _id: sessionId, tenantId: f.tenantId }).session(db ?? null).select('startDate endDate').lean<SessionDates>();
   if (!session) throw AppError.notFound('Academic session not found.');
   const plans = await FeePlan.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId, sessionId }).session(db ?? null).select('_id').lean<{ _id: string }[]>();
-  const [terms, heads, taxCodes, versions] = await Promise.all([
+  const [terms, heads, gst, versions] = await Promise.all([
     AcademicTerm.find({ tenantId: f.tenantId, sessionId }).session(db ?? null).select('startDate endDate locationId').lean<TermDates[]>(),
     FeeHead.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId }).session(db ?? null).lean<FeeHeadDoc[]>(),
-    TaxCode.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId }).session(db ?? null).lean<TaxCodeDoc[]>(),
+    loadGstBook(f, db),
     FeePlanVersion.find({ tenantId: f.tenantId, planId: { $in: plans.map((p) => p._id) }, state: { $in: ['PUBLISHED', 'SUPERSEDED'] } }).session(db ?? null).sort({ effectiveFrom: -1, versionNo: -1 }).lean<FeePlanVersionDoc[]>(),
   ]);
   const items = await FeePlanItem.find({ tenantId: f.tenantId, versionId: { $in: versions.map((v) => v._id) } }).session(db ?? null).sort({ sortOrder: 1 }).lean<FeePlanItemDoc[]>();
@@ -50,8 +49,8 @@ export async function loadEngine(f: FinanceCtx, sessionId: string, db?: ClientSe
   const itemsByVersion = new Map<string, FeePlanItemDoc[]>();
   for (const i of items) itemsByVersion.set(i.versionId, [...(itemsByVersion.get(i.versionId) ?? []), i]);
   return {
-    f, sessionId, session, terms, heads: new Map(heads.map((h) => [h._id, h])), taxCodes: new Map(taxCodes.map((t) => [t._id, t])), versionsByPlan,
-    planOfVersion: new Map(versions.map((v) => [v._id, v.planId])), itemsByVersion, itemById: new Map(items.map((i) => [i._id, i])), intraState: true,
+    f, sessionId, session, terms, heads: new Map(heads.map((h) => [h._id, h])), gst, versionsByPlan,
+    planOfVersion: new Map(versions.map((v) => [v._id, v.planId])), itemsByVersion, itemById: new Map(items.map((i) => [i._id, i])),
   };
 }
 
@@ -99,6 +98,8 @@ export type BillOutcome =
   | { ok: true; lines: BuiltLine[]; dueDate: string; graceDays: number; planVersionId: string; totals: ReturnType<typeof sumLines> }
   | { ok: false; reason: BillingReason; text: string; hint: string };
 
+const PROBLEM_HINT: Record<PriceProblem, string> = { TAX_CODE_MISSING: 'Add Tax Code', GST_NUMBER_MISSING: 'Add GST Number', GST_EXEMPTION_NOT_ALLOWED: 'Check GST Setup' };
+
 /** An award counts on `date` when it has started and has not run out. */
 export const awardActiveOn = (a: Pick<ConcessionAwardDoc, 'validFrom' | 'validTo'>, date: string) => (!a.validFrom || a.validFrom <= date) && (!a.validTo || a.validTo >= date);
 
@@ -121,8 +122,6 @@ export function buildBill(engine: Engine, input: BillInput): BillOutcome {
     if (!periods.includes(input.periodKey)) continue;
     const head = engine.heads.get(item.feeHeadId);
     if (!head) continue;
-    const taxCode = head.taxCodeId ? engine.taxCodes.get(head.taxCodeId) ?? null : null;
-    if (!head.isRefundableDeposit && !taxCode) return { ok: false, reason: 'TAX_CODE_MISSING', text: `${head.name} has no tax setting.`, hint: 'Add Tax Code' };
     const tier = item.tiers?.length ? item.tiers.find((t) => t.key === chosen.get(item.feeHeadId)) : null;
     if (tier === undefined) return { ok: false, reason: 'TIER_MISSING', text: `${head.name} has tiers. Pick the tier this student is on.`, hint: 'Pick Tier' };
     const label = tier ? `${head.name}, ${tier.name}` : head.name;
@@ -138,12 +137,12 @@ export function buildBill(engine: Engine, input: BillInput): BillOutcome {
     const discount = computeDiscount(base, applicable);
     const explain = [share.prorated ? share.explanation : '', discount.discountPaise > 0 ? `${formatMoney(base)} − ${discount.explanation}` : ''].filter(Boolean);
     const recurring = item.frequency !== 'ONE_TIME' && item.frequency !== 'YEARLY';
-    lines.push(
-      priceLine({
-        head, taxCode, basePaise: base, discountPaise: discount.discountPaise, intraState: engine.intraState, periodKey: input.periodKey, feeItemId: item._id,
-        description: recurring ? `${label} (${monthLabel(input.periodKey)})` : label, sourceKey: `bill:${input.studentId}:${item._id}:${input.periodKey}`, explain, awardIds: discount.awardIds,
-      }),
-    );
+    const priced = priceLine({
+      gst: engine.gst, head, date: input.issueDate, locationId: input.locationId, basePaise: base, discountPaise: discount.discountPaise, periodKey: input.periodKey, feeItemId: item._id,
+      description: recurring ? `${label} (${monthLabel(input.periodKey)})` : label, sourceKey: `bill:${input.studentId}:${item._id}:${input.periodKey}`, explain, awardIds: discount.awardIds,
+    });
+    if (!priced.ok) return { ok: false, reason: priced.code, text: priced.text, hint: PROBLEM_HINT[priced.code] };
+    lines.push(priced.line);
     dueDates.push({ date: dueDateFor(input.periodKey, item.dueDay), grace: item.graceDays });
   }
   if (lines.length === 0) return { ok: false, reason: 'NOTHING_DUE', text: 'Nothing falls due for this student this month.', hint: 'Skip' };

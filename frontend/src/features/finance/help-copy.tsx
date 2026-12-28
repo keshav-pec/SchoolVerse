@@ -205,6 +205,8 @@ export const REASON_TEXT: Record<string, string> = {
   AWARD_EXPIRED: 'A concession has ended.',
   NOTHING_DUE: 'Nothing is due this month.',
   TIER_MISSING: 'This student pays a fee with tiers, but no tier is picked.',
+  GST_NUMBER_MISSING: 'A fee has GST, but the school has no GST number for this campus.',
+  GST_EXEMPTION_NOT_ALLOWED: 'A fee uses the education exemption, but the school is marked as not recognised.',
 };
 
 /** Group titles on the billing screen. */
@@ -218,6 +220,8 @@ export const REASON_GROUP_TITLE: Record<string, string> = {
   ALREADY_BILLED: 'Already billed',
   NOTHING_DUE: 'Nothing due',
   TIER_MISSING: 'Tier not picked',
+  GST_NUMBER_MISSING: 'GST number missing',
+  GST_EXEMPTION_NOT_ALLOWED: 'Exemption not allowed',
 };
 
 export const AGING_LABELS: Record<string, string> = {

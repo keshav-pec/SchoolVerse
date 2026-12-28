@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 import { FINANCE_BUNDLE_PERMISSIONS, FINANCE_DATA_CLASSIFICATION, FINANCE_DTO_ALLOWED_CLASSES, type AccountDTO, type AdjustmentResultDTO, type ApprovalRequestDTO, type AssignmentRecommendationDTO, type BalanceExplanationDTO, type ConcessionAwardDTO, type ConcessionPolicyDTO, type ConcessionSuggestionDTO, type FamilyDTO, type FinanceReadinessDTO, type LateFeePolicyDTO, type LateFeePreviewDTO, type OutstandingDTO, type ParentFeeSummaryDTO, type ParentStudentFeesDTO, type UpcomingDTO, type BankAccountDTO, type BillingCommitDTO, type BillingRowDTO, type BillingRunDTO, type BillingValidationDTO, type BulkAssignResultDTO, type OptionalFeesDTO, type OptionalFeesResultDTO, type FeeDocumentDTO, type FeeDocumentListDTO, type FeeHeadDTO, type FeePlanDTO, type FinancialYearDTO, type JournalDetailDTO, type PlanCheckDTO, type PlanValidationDTO, type StudentAccountDTO, type StudentAccountListDTO, type FinancePulseDTO, type TrialBalanceDTO } from '@shared';
 import { AuditEvent } from '../src/modules/audit/audit.model';
 import { AccessGrant, AccountingPeriod, ApprovalPolicy, ApprovalRequest, BankAccount, CashAccount, ChartAccount, FinanceAudit, FinanceCounter, FinancialYear, JournalEntry, JournalLine, LegalEntity, TaxCode } from '../src/modules/finance/core/models';
-import { calculateTax } from '../src/modules/finance/tax/tax';
+import { calculateTax } from '../src/modules/gst/tax';
 import { formatMoney, percentOf, roundHalfUp, splitEvenly, toPaise } from '../src/modules/finance/core/money';
 import { commitRun } from '../src/modules/finance/fees/billing.service';
 import { BillingRun, BillingRunRow, ConcessionAward, ConcessionPolicy, FeeDocument, FeeDocumentLine, FeeHead, FeePlan, FeePlanItem, FeePlanVersion, FinancialAdjustment, LateFeePolicy, StudentFeeAssignment, StudentLedgerEntry } from '../src/modules/finance/fees/models';
@@ -30,12 +30,12 @@ describe('finance foundation: setup, years, accounts (FIN-01 to 04)', () => {
     const entity = await getOk<{ name: string; stateCode: string | null; stateName: string | null; currency: string; fyStartMonth: number }>(t, '/legal-entity');
     expect(entity).toMatchObject({ name: 'Greenfield Public School Trust', stateCode: '03', stateName: 'Punjab', currency: 'INR', fyStartMonth: 4 });
     expectError(await patch(t, '/tax-profile', { gstRegistered: true, gstin: 'bad' }), 400, 'VALIDATION_FAILED');
-    expectError(await patch(t, '/tax-profile', { gstRegistered: true, gstin: '06AAAAA0000A1Z5' }), 400, 'VALIDATION_FAILED');
-    const profile = data(await patch(t, '/tax-profile', { gstRegistered: true, gstin: '03AAAAA0000A1Z5' }).expect(200)) as { gstin: string; stateName: string };
-    expect(profile).toMatchObject({ gstin: '03AAAAA0000A1Z5', stateName: 'Punjab' });
-    const audits = await FinanceAudit.find({ tenantId: t.tenantId, action: 'tax_profile.changed' }).lean();
+    expectError(await patch(t, '/tax-profile', { gstRegistered: true, gstin: '06AAAAA0000A1Z6' }), 400, 'VALIDATION_FAILED');
+    const profile = data(await patch(t, '/tax-profile', { gstRegistered: true, gstin: '03AAAAA0000A1ZC' }).expect(200)) as { gstin: string; stateName: string };
+    expect(profile).toMatchObject({ gstin: '03AAAAA0000A1ZC', stateName: 'Punjab' });
+    const audits = await FinanceAudit.find({ tenantId: t.tenantId, action: 'gst_number.added' }).lean();
     expect(audits).toHaveLength(1);
-    expect(JSON.stringify(audits[0])).not.toContain('AAAAA0000A1Z5'); // only the last four digits are kept
+    expect(JSON.stringify(audits[0])).not.toContain('AAAAA0000A'); // only the last four digits are kept
   });
 
   it('QA FIN-02: a financial year makes its 12 monthly periods; a repeat or an overlap is refused', async () => {
@@ -340,7 +340,7 @@ async function feeSchool(options: { autoAssign?: boolean } = {}) {
     exam: await head({ code: 'EXAM', name: 'Examination Fee', category: 'EXAM', incomeAccountId: a['4500']!.accountId, taxCodeId: x.EXEMPT_EDU!.taxCodeId, isRecurring: true }),
     transport: await head({ code: 'TRANSPORT', name: 'Transport Fee', category: 'TRANSPORT', incomeAccountId: a['4400']!.accountId, taxCodeId: x.EXEMPT_EDU!.taxCodeId, isRecurring: true, isOptional: true }),
     deposit: await head({ code: 'DEPOSIT', name: 'Security Deposit', category: 'DEPOSIT', incomeAccountId: a['2200']!.accountId, isRefundableDeposit: true }),
-    uniform: await head({ code: 'UNIFORM', name: 'Uniform', incomeAccountId: a['4600']!.accountId, taxCodeId: x.GST_12!.taxCodeId, isOptional: true }),
+    uniform: await head({ code: 'UNIFORM', name: 'Uniform', incomeAccountId: a['4600']!.accountId, taxCodeId: x.GST_5!.taxCodeId, isOptional: true }),
     lateFee: await head({ code: 'LATEFEE', name: 'Late Fee', category: 'LATE_FEE', incomeAccountId: a['4700']!.accountId, taxCodeId: x.EXEMPT_EDU!.taxCodeId }),
   };
   const item = (h: FeeHeadDTO, rupees: number, frequency: string, extra: Record<string, unknown> = {}) => ({ feeHeadId: h.feeHeadId, amountPaise: money(rupees), frequency, dueDay: 10, ...extra });
@@ -689,7 +689,7 @@ describe('billing runs (FEE-09, 10)', () => {
     expect(result).toMatchObject({ issued: 3, failed: 0, totalPaise: money(12000), run: { state: 'ISSUED' } });
     expect(await FeeDocument.countDocuments({ tenantId: t.tenantId, kind: 'BILL' })).toBe(3);
     const bill = await getOk<FeeDocumentDTO>(t, `/fee-documents/${(await billOf(t, a.studentId)).documentId}`);
-    expect(bill).toMatchObject({ number: expect.stringMatching(/^BILL\/2026-27\/00000\d$/), totalPaise: money(4000), balancePaise: money(4000), status: 'ISSUED', isTaxInvoice: false });
+    expect(bill).toMatchObject({ number: expect.stringMatching(/^BL\/26-27\/00000\d$/), totalPaise: money(4000), balancePaise: money(4000), status: 'ISSUED', isTaxInvoice: false });
     const journal = await getOk<JournalDetailDTO>(t, `/journals/${bill.journalId}`);
     expect(journal).toMatchObject({ eventType: 'bill.issued', totalPaise: money(4000), source: { type: 'fee_document' } });
     expect(journal.lines.map((l) => [l.accountCode, l.debitPaise, l.creditPaise])).toEqual([['1100', money(4000), 0], ['4100', 0, money(4000)]]);
@@ -731,7 +731,7 @@ describe('billing runs (FEE-09, 10)', () => {
     expect(await JournalEntry.countDocuments({ tenantId: t.tenantId, eventType: 'bill.issued' })).toBe(4);
     expect(await StudentLedgerEntry.countDocuments({ tenantId: t.tenantId, kind: 'BILL' })).toBe(4);
     const numbers = (await FeeDocument.find({ tenantId: t.tenantId, kind: 'BILL' }).sort({ number: 1 }).lean()).map((d) => d.number);
-    expect(numbers).toEqual(['BILL/2026-27/000001', 'BILL/2026-27/000002', 'BILL/2026-27/000003', 'BILL/2026-27/000004']); // no gaps
+    expect(numbers).toEqual(['BL/26-27/000001', 'BL/26-27/000002', 'BL/26-27/000003', 'BL/26-27/000004']); // no gaps
   });
 
   it('QA FEE-09: a run can skip a student with a reason, and a closed period blocks the whole run with a reason per row', async () => {
@@ -751,30 +751,30 @@ describe('billing runs (FEE-09, 10)', () => {
     expect(closed.byReason).toEqual([{ reasonCode: 'PERIOD_CLOSED', count: 2 }]);
   });
 
-  it('QA FEE-10: bills number from FY counters, say "Tax invoice" only when GST is charged, and make a PDF', async () => {
+  it('QA FEE-10: bills number from FY counters, are named by what is on them, and make a PDF', async () => {
     const t = await feeSchool();
-    await patch(t, '/tax-profile', { gstRegistered: true, gstin: '03AAAAA0000A1Z5' }).expect(200);
+    await patch(t, '/tax-profile', { gstRegistered: true, gstin: '03AAAAA0000A1ZC' }).expect(200);
     const kid = await enrolled(t);
     const uniform = t.plan.publishedVersion!.items.find((i) => i.feeHeadName === 'Uniform')!;
     await patch(t, `/students/${kid.studentId}/assignment`, { optionalItemIds: [uniform.itemId], reason: 'Needs a uniform' }).expect(200);
     await issueMonth(t, { periodKey: '2026-04', issueDate: '2026-04-05' });
     const bill = await getOk<FeeDocumentDTO>(t, `/fee-documents/${(await billOf(t, kid.studentId, '2026-04')).documentId}`);
     const uni = bill.lines.find((l) => l.description === 'Uniform')!;
-    expect(uni).toMatchObject({ basePaise: money(1500), taxPaise: money(180), cgstPaise: money(90), sgstPaise: money(90), totalPaise: money(1680), explanation: '₹1,500 + 12% GST ₹180 = ₹1,680' });
-    expect(bill.isTaxInvoice).toBe(true);
+    expect(uni).toMatchObject({ basePaise: money(1500), taxPaise: money(75), cgstPaise: money(37.5), sgstPaise: money(37.5), totalPaise: money(1575), explanation: '₹1,500 + 5% GST ₹75 = ₹1,575' });
+    expect(bill).toMatchObject({ isTaxInvoice: true, heading: 'INVOICE_CUM_BILL_OF_SUPPLY' });
     const deposit = bill.lines.find((l) => l.description === 'Security Deposit')!;
     expect(deposit).toMatchObject({ taxPaise: 0, totalPaise: money(5000) });
-    // April: 4000 tuition + 8000 annual + 1500 computer + 2000 exam + 5000 deposit + 1680 uniform
-    expect(bill.totalPaise).toBe(money(4000 + 8000 + 1500 + 2000 + 5000) + money(1680));
+    // April: 4000 tuition + 8000 annual + 1500 computer + 2000 exam + 5000 deposit + 1575 uniform
+    expect(bill.totalPaise).toBe(money(4000 + 8000 + 1500 + 2000 + 5000) + money(1575));
     const journal = await getOk<JournalDetailDTO>(t, `/journals/${bill.journalId}`);
     const byCode = Object.fromEntries(journal.lines.map((l) => [l.accountCode, l.debitPaise - l.creditPaise]));
-    expect(byCode).toMatchObject({ '1100': bill.totalPaise, '2200': -money(5000), '2620': -money(90), '2610': -money(90) });
+    expect(byCode).toMatchObject({ '1100': bill.totalPaise, '2200': -money(5000), '2620': -money(37.5), '2610': -money(37.5) });
     const pdf = await t.agent.get(`${API}/finance/fee-documents/${bill.documentId}/pdf`).buffer(true).parse((res, cb) => { const chunks: Buffer[] = []; res.on('data', (c: Buffer) => chunks.push(c)); res.on('end', () => cb(null, Buffer.concat(chunks))); });
     expect(pdf.status).toBe(200);
     expect(pdf.headers['content-type']).toContain('application/pdf');
     expect((pdf.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
-    expect((pdf.body as Buffer).toString('latin1')).toContain('TAX INVOICE');
-    expect((await getOk<FeeDocumentDTO>(t, `/fee-documents/${(await billOf(t, kid.studentId, '2026-04')).documentId}`)).number).toBe('BILL/2026-27/000001');
+    expect((pdf.body as Buffer).toString('latin1')).toContain('INVOICE-CUM-BILL OF SUPPLY');
+    expect((await getOk<FeeDocumentDTO>(t, `/fee-documents/${(await billOf(t, kid.studentId, '2026-04')).documentId}`)).number).toBe('BL/26-27/000001');
   });
 
   it('QA FEE-08: a student who joins mid-month is charged for the days they are here, with the sum written out', async () => {
@@ -877,7 +877,7 @@ describe('concessions (FEE-05, 06)', () => {
     expect(detail).toMatchObject({ balancePaise: money(3000), creditedPaise: money(1000), status: 'PARTIALLY_SETTLED' });
     const credit = (await getOk<FeeDocumentListDTO>(t, `/fee-documents?studentId=${kid.studentId}&kind=CREDIT_NOTE`)).items;
     expect(credit).toHaveLength(1);
-    expect(credit[0]).toMatchObject({ number: expect.stringMatching(/^CN\/2026-27\//), totalPaise: money(1000), parentDocumentId: bill.documentId });
+    expect(credit[0]).toMatchObject({ number: expect.stringMatching(/^CN\/26-27\//), totalPaise: money(1000), parentDocumentId: bill.documentId });
     const ended = data(await post(t, `/concessions/${award.awardId}/end`, { reason: 'Left the scheme' }).expect(200)) as ConcessionAwardDTO;
     expect(ended.status).toBe('ENDED');
     expect(await FeeDocument.countDocuments({ tenantId: t.tenantId, kind: 'CREDIT_NOTE' })).toBe(1); // ending does not undo the credit
@@ -887,20 +887,20 @@ describe('concessions (FEE-05, 06)', () => {
 describe('adjustments (FEE-11)', () => {
   it('QA FEE-11: a credit note posts the mirror journal with the same tax split and lowers the balance; the bill never changes', async () => {
     const t = await feeSchool();
-    await patch(t, '/tax-profile', { gstRegistered: true, gstin: '03AAAAA0000A1Z5' }).expect(200);
+    await patch(t, '/tax-profile', { gstRegistered: true, gstin: '03AAAAA0000A1ZC' }).expect(200);
     const kid = await enrolled(t);
     const uniform = t.plan.publishedVersion!.items.find((i) => i.feeHeadName === 'Uniform')!;
     await patch(t, `/students/${kid.studentId}/assignment`, { optionalItemIds: [uniform.itemId], reason: 'Uniform' }).expect(200);
     await issueMonth(t, { periodKey: '2026-04', issueDate: '2026-04-05' });
     const bill = await getOk<FeeDocumentDTO>(t, `/fee-documents/${(await billOf(t, kid.studentId, '2026-04')).documentId}`);
     const line = bill.lines.find((l) => l.description === 'Uniform')!;
-    const result = data(await post(t, `/fee-documents/${bill.documentId}/adjustments`, { type: 'CREDIT_NOTE', reason: 'Wrong size returned', lines: [{ lineId: line.lineId, amountPaise: money(1680) }] }).expect(201)) as AdjustmentResultDTO;
-    expect(result).toMatchObject({ amountPaise: money(1680), appliedToBillPaise: money(1680), advancePaise: 0, billBalancePaise: bill.totalPaise - money(1680), newDocumentNumber: expect.stringMatching(/^CN\//) });
+    const result = data(await post(t, `/fee-documents/${bill.documentId}/adjustments`, { type: 'CREDIT_NOTE', reason: 'Wrong size returned', lines: [{ lineId: line.lineId, amountPaise: money(1575) }] }).expect(201)) as AdjustmentResultDTO;
+    expect(result).toMatchObject({ amountPaise: money(1575), appliedToBillPaise: money(1575), advancePaise: 0, billBalancePaise: bill.totalPaise - money(1575), newDocumentNumber: expect.stringMatching(/^CN\//) });
     const journal = await getOk<JournalDetailDTO>(t, `/journals/${result.journalId}`);
-    expect(journal.lines.map((l) => [l.accountCode, l.debitPaise, l.creditPaise]).sort()).toEqual([['1100', 0, money(1680)], ['2610', money(90), 0], ['2620', money(90), 0], ['4600', money(1500), 0]].sort());
+    expect(journal.lines.map((l) => [l.accountCode, l.debitPaise, l.creditPaise]).sort()).toEqual([['1100', 0, money(1575)], ['2610', money(37.5), 0], ['2620', money(37.5), 0], ['4600', money(1500), 0]].sort());
     const after = await getOk<FeeDocumentDTO>(t, `/fee-documents/${bill.documentId}`);
-    expect(after.lines.find((l) => l.description === 'Uniform')!.totalPaise).toBe(money(1680));
-    expect(after).toMatchObject({ creditedPaise: money(1680), status: 'PARTIALLY_SETTLED' });
+    expect(after.lines.find((l) => l.description === 'Uniform')!.totalPaise).toBe(money(1575));
+    expect(after).toMatchObject({ creditedPaise: money(1575), status: 'PARTIALLY_SETTLED' });
     expectError(await post(t, `/fee-documents/${bill.documentId}/adjustments`, { type: 'CREDIT_NOTE', reason: 'Again', lines: [{ lineId: line.lineId, amountPaise: 100 }] }), 422, 'ADJUSTMENT_INVALID'); // the line is already fully credited
     expect((await getOk<TrialBalanceDTO>(t, '/trial-balance')).balanced).toBe(true);
   });
@@ -945,14 +945,14 @@ describe('adjustments (FEE-11)', () => {
 
   it('QA FEE-11: a debit note adds a charge with tax; there is no route that edits a balance', async () => {
     const t = await feeSchool();
-    await patch(t, '/tax-profile', { gstRegistered: true, gstin: '03AAAAA0000A1Z5' }).expect(200);
+    await patch(t, '/tax-profile', { gstRegistered: true, gstin: '03AAAAA0000A1ZC' }).expect(200);
     const kid = await enrolled(t);
     await issueMonth(t);
     const bill = await billOf(t, kid.studentId);
     const res = data(await post(t, `/fee-documents/${bill.documentId}/adjustments`, { type: 'DEBIT_NOTE', reason: 'Lost library book', lines: [{ feeHeadId: t.heads.uniform.feeHeadId, description: 'Lost library book', amountPaise: money(1000) }] }).expect(201)) as AdjustmentResultDTO;
-    expect(res).toMatchObject({ amountPaise: money(1120), newDocumentNumber: expect.stringMatching(/^DN\//) });
+    expect(res).toMatchObject({ amountPaise: money(1050), newDocumentNumber: expect.stringMatching(/^DN\//) });
     const account = await getOk<StudentAccountDTO>(t, `/students/${kid.studentId}/account`);
-    expect(account.outstandingPaise).toBe(money(4000) + money(1120));
+    expect(account.outstandingPaise).toBe(money(4000) + money(1050));
     for (const verb of ['patch', 'put']) expect((await (t.agent as never as Record<string, (u: string) => { send: (b: object) => Promise<{ status: number }> }>)[verb]!(`${API}/finance/fee-documents/${bill.documentId}`).send({ balancePaise: 0 })).status).toBe(404);
     expect((await t.agent.patch(`${API}/finance/students/${kid.studentId}/account`).send({ outstandingPaise: 0 })).status).toBe(404);
   });
@@ -1239,13 +1239,13 @@ describe('finance readiness (FUX-01)', () => {
   it('QA FUX-01: the checklist says what is done, what needs attention and where to fix it', async () => {
     const t = await staffSchool();
     let ready = await getOk<FinanceReadinessDTO>(t, '/readiness');
-    expect(ready.items.find((i) => i.key === 'tax_profile')).toMatchObject({ status: 'NOT_NEEDED' });
+    expect(ready.items.find((i) => i.key === 'tax_profile')).toMatchObject({ status: 'NEEDS_ATTENTION', sentence: 'GST setup is not done yet.' });
     expect(ready.items.find((i) => i.key === 'chart_of_accounts')).toMatchObject({ status: 'NEEDS_ATTENTION', fix: { label: 'Use Standard Chart', path: '/finance/settings?tab=accounts' } });
     expect(ready.headline).toMatch(/^\d+ of 16 ready\. Next: /);
     await post(t, '/setup/standard').expect(200);
     await post(t, '/financial-years', { code: '2026-27' }).expect(201);
     ready = await getOk<FinanceReadinessDTO>(t, '/readiness');
-    expect(ready.items.filter((i) => i.status === 'NEEDS_ATTENTION').map((i) => i.key)).toEqual(['bank_account', 'fee_heads', 'fee_plan']);
+    expect(ready.items.filter((i) => i.status === 'NEEDS_ATTENTION').map((i) => i.key)).toEqual(['tax_profile', 'bank_account', 'fee_heads', 'fee_plan']);
     const full = await feeSchool();
     await post(full, '/bank-accounts', { label: 'A', bankName: 'HDFC', accountNumber: '1111222233', ifsc: 'HDFC0000001', purpose: 'FEES' }).expect(201);
     await enrolled(full);

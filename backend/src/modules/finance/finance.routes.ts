@@ -29,7 +29,8 @@ import * as concessions from './fees/concession.service';
 import * as lateFees from './fees/latefee.service';
 import * as optionalFees from './fees/optional-fees.service';
 import * as plans from './fees/plan.service';
-import * as tax from './tax/tax.service';
+import * as gstSetup from '../gst/setup.service';
+import * as tax from '../gst/tax-codes.service';
 
 /**
  * Module 7, Part 1 — the finance API. Every route is authenticated and names the permission it needs; the server checks it on every
@@ -54,8 +55,8 @@ financeRouter.put('/access/users/:userId', requirePermission('finance:access:man
 // ───────────────────────────────────────────────────────────── legal entity, tax profile, years
 financeRouter.get('/legal-entity', VIEW, async (req, res) => ok(res, await setup.getLegalEntity(contextOf(req))));
 financeRouter.patch('/legal-entity', requirePermission('finance:setup:manage'), validate({ body: updateLegalEntitySchema }), async (req, res) => ok(res, await setup.updateLegalEntity(contextOf(req), req.body)));
-financeRouter.get('/tax-profile', VIEW, async (req, res) => ok(res, await setup.getTaxProfile(contextOf(req))));
-financeRouter.patch('/tax-profile', requirePermission('finance:tax:manage'), validate({ body: updateTaxProfileSchema }), async (req, res) => ok(res, await setup.updateTaxProfile(contextOf(req), req.body)));
+financeRouter.get('/tax-profile', VIEW, async (req, res) => ok(res, await gstSetup.getTaxProfile(contextOf(req))));
+financeRouter.patch('/tax-profile', requirePermission('finance:tax:manage'), validate({ body: updateTaxProfileSchema }), async (req, res) => ok(res, await gstSetup.updateTaxProfile(contextOf(req), req.body)));
 financeRouter.get('/financial-years', VIEW, async (req, res) => ok(res, await setup.listFinancialYears(contextOf(req))));
 financeRouter.post('/financial-years', requirePermission('finance:setup:manage'), validate({ body: createFinancialYearSchema }), async (req, res) => created(res, await setup.createFinancialYear(contextOf(req), req.body)));
 financeRouter.get('/accounting-periods', VIEW, validate({ query: z.object({ financialYearId: uuidSchema.optional() }) }), async (req, res) => ok(res, await setup.listPeriods(contextOf(req), res.locals.query)));

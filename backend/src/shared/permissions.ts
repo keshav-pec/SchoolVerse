@@ -86,6 +86,9 @@ export const PERMISSIONS = [
   'finance:vendor:manage',
   'finance:tax:manage',
   'finance:tax:review',
+  'finance:gst:view', // GST setup, records and returns (Module 8)
+  'finance:gst:prepare', // prepare a GST return
+  'finance:gst:approve', // approve a GST return someone else prepared
   'finance:report:view',
   'finance:report:export',
   'finance:audit:view',
@@ -191,11 +194,11 @@ export const FINANCE_BUNDLE_PERMISSIONS: Record<FinanceBundle, readonly Permissi
   FEE_MANAGER: ['finance:view', 'finance:fee_plan:manage', 'finance:billing:create', 'finance:concession:manage', 'finance:adjustment:create'],
   ACCOUNTANT: [
     'finance:view', 'finance:accounting:view', 'finance:accounting:post', 'finance:reconciliation:manage', 'finance:collection:verify', 'finance:refund:request',
-    'finance:expense:record', 'finance:vendor:manage', 'finance:tax:manage', 'finance:tax:review', 'finance:report:view', 'finance:report:export', 'finance:cashier:supervise', 'finance:refund:disburse',
+    'finance:expense:record', 'finance:vendor:manage', 'finance:tax:manage', 'finance:tax:review', 'finance:gst:view', 'finance:gst:prepare', 'finance:report:view', 'finance:report:export', 'finance:cashier:supervise', 'finance:refund:disburse',
   ],
   PAYROLL_OFFICER: ['finance:view', ...PAYROLL_ALL.filter((p) => p !== 'payroll:run:approve')],
-  APPROVER: ['finance:view', ...ALL_APPROVE, 'finance:period:close'],
-  AUDITOR: ['finance:view', 'finance:audit:view', 'finance:accounting:view', 'finance:report:view'],
+  APPROVER: ['finance:view', 'finance:gst:view', ...ALL_APPROVE, 'finance:period:close'],
+  AUDITOR: ['finance:view', 'finance:gst:view', 'finance:audit:view', 'finance:accounting:view', 'finance:report:view'],
 };
 
 /** What each bundle lets a person do, in plain words (the Access tab shows these). */

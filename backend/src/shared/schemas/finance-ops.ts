@@ -239,9 +239,9 @@ export const payrollReportQuerySchema = z.object({ month: monthSchema.optional()
 // ───────────────────────────────────────────────────────────── 3D expenses, vendors and GST
 
 import { EXPENSE_PAYMENT_MODES, GST_HEADS, GST_PAYMENT_KINDS, ITC_STATUSES } from '../finance-ops';
-import { GSTIN_PATTERN, PAN_PATTERN, IFSC_PATTERN } from './finance';
+import { nullableGstinSchema, PAN_PATTERN, IFSC_PATTERN } from './finance';
 
-const gstinOpt = z.preprocess((v) => (typeof v === 'string' ? (v.trim() === '' ? null : v.trim().toUpperCase()) : v), z.string().regex(GSTIN_PATTERN, { message: 'A GSTIN has 15 letters and numbers, like 03AAAAA0000A1Z5.' }).nullable()).optional();
+const gstinOpt = nullableGstinSchema.optional();
 const panOpt = z.preprocess((v) => (typeof v === 'string' ? (v.trim() === '' ? null : v.trim().toUpperCase()) : v), z.string().regex(PAN_PATTERN, { message: 'A PAN has 10 characters, like ABCDE1234F.' }).nullable()).optional();
 const stateCodeOpt = z.string().trim().regex(/^[0-9]{2}$/, { message: 'A state code has 2 digits, like 03.' }).nullable().optional();
 
@@ -261,6 +261,8 @@ export const createExpenseSchema = z
     date: requiredDateSchema,
     description: requiredText('Description', 150),
     vendorId: uuidSchema.optional(),
+    /** The number printed on the vendor's bill. Needed to claim its GST. */
+    vendorBillNumber: optionalText(40),
     locationId: uuidSchema,
     paymentMode: z.enum(EXPENSE_PAYMENT_MODES),
     bankAccountId: uuidSchema.optional(),

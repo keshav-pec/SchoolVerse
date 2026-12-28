@@ -501,7 +501,7 @@ describe('fee extras (FEE-15 to 17)', () => {
     expect(sent.sent).toBe(1);
     const mail = (await DevOutbox.findOne({ to: 'priya.reminder@example.com', template: 'FEE_REMINDER' }).setOptions(SKIP_TENANT_SCOPE).lean())!;
     expect(mail.body).toMatch(/₹4,000 is overdue/);
-    expect(mail.body).toContain('BILL/2026-27/');
+    expect(mail.body).toContain('BL/26-27/');
     expect(mail.body).not.toMatch(/account|ifsc|journal/i);
   });
 });

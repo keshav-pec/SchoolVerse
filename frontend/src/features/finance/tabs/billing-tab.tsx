@@ -35,6 +35,8 @@ const newKey = () => globalThis.crypto?.randomUUID?.() ?? `key-${Date.now()}-${M
 function fixLink(reason: BillingReason | null): { label: string; to: string } | null {
   if (reason === 'NO_PLAN' || reason === 'PLAN_CONFLICT') return { label: 'Choose Plan', to: '/finance/fees?tab=plans' };
   if (reason === 'TAX_CODE_MISSING') return { label: 'Add Tax Code', to: '/finance/fees?tab=plans' };
+  if (reason === 'GST_NUMBER_MISSING') return { label: 'Add GST Number', to: '/finance/settings?tab=school' };
+  if (reason === 'GST_EXEMPTION_NOT_ALLOWED') return { label: 'Fix Fee Types', to: '/finance/fees?tab=plans' };
   if (reason === 'AWARD_EXPIRED') return { label: 'Open Concessions', to: '/finance/fees?tab=concessions' };
   if (reason === 'TIER_MISSING') return { label: 'Pick Tier', to: '/finance/fees?tab=optional' };
   if (reason === 'PERIOD_CLOSED') return { label: 'Open Periods', to: '/finance/settings?tab=accounts' };

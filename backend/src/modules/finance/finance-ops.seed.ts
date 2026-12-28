@@ -113,9 +113,9 @@ export async function seedFinanceOpsDemo(
   // ── spending: a vendor, an electricity bill paid from the bank, and a supplies purchase whose GST waits for a decision
   const categories = await listCategories(ctx);
   const cat = (code: string) => categories.find((c) => c.code === code)!.categoryId;
-  const vendor = await createVendor(ctx, { name: 'Sharma Electricals', gstin: '03ABCDE1234F1Z5', stateCode: '03', contactName: 'Rakesh Sharma', phone: '+91 98140 00000' });
+  const vendor = await createVendor(ctx, { name: 'Sharma Electricals', gstin: '03ABCDE1234F1ZA', stateCode: '03', contactName: 'Rakesh Sharma', phone: '+91 98140 00000' });
   await createExpense(ctx, { categoryId: cat('UTILITIES'), taxableValuePaise: 320_000, date: shift(today, -3), description: 'Electricity bill', locationId: input.mohaliId, paymentMode: 'BANK', bankAccountId: input.bankAccountId, gstRateBps: 0 });
-  await createExpense(ctx, { categoryId: cat('SUPPLIES'), taxableValuePaise: 500_000, date: shift(today, -2), description: 'Lab bulbs and wiring', vendorId: vendor.vendorId, locationId: input.mohaliId, paymentMode: 'UNPAID', gstRateBps: 1800, itcStatus: 'NEEDS_REVIEW' });
+  await createExpense(ctx, { categoryId: cat('SUPPLIES'), taxableValuePaise: 500_000, date: shift(today, -2), description: 'Lab bulbs and wiring', vendorId: vendor.vendorId, vendorBillNumber: 'SE/2026/117', locationId: input.mohaliId, paymentMode: 'UNPAID', gstRateBps: 1800, itcStatus: 'NEEDS_REVIEW' });
   await createVendorBill(ctx, { vendorId: vendor.vendorId, vendorBillNumber: 'SE/2026/118', date: shift(today, -5), dueDate: shift(today, 25), locationId: input.mohaliId, lines: [{ description: 'Annual electrical maintenance', categoryId: cat('MAINTENANCE'), taxableValuePaise: 3_000_000, gstRateBps: 0 }] });
   return { employees: salaries.length };
 }
@@ -210,9 +210,9 @@ async function seedCleanHistory(
   // ── spending this month: electricity and lab supplies paid from the bank, and a vendor bill approved but not due yet
   const categories = await listCategories(ctx);
   const cat = (code: string) => categories.find((c) => c.code === code)!.categoryId;
-  const vendor = await createVendor(ctx, { name: 'Sharma Electricals', gstin: '03ABCDE1234F1Z5', stateCode: '03', contactName: 'Rakesh Sharma', phone: '+91 98140 00000' });
+  const vendor = await createVendor(ctx, { name: 'Sharma Electricals', gstin: '03ABCDE1234F1ZA', stateCode: '03', contactName: 'Rakesh Sharma', phone: '+91 98140 00000' });
   const electricity = await createExpense(ctx, { categoryId: cat('UTILITIES'), taxableValuePaise: 320_000, date: shift(today, -3), description: 'Electricity bill', locationId: input.mohaliId, paymentMode: 'BANK', bankAccountId, gstRateBps: 0 });
-  const supplies = await createExpense(ctx, { categoryId: cat('SUPPLIES'), taxableValuePaise: 500_000, date: shift(today, -2), description: 'Lab bulbs and wiring', vendorId: vendor.vendorId, locationId: input.mohaliId, paymentMode: 'BANK', bankAccountId, gstRateBps: 1800, itcStatus: 'ELIGIBLE' });
+  const supplies = await createExpense(ctx, { categoryId: cat('SUPPLIES'), taxableValuePaise: 500_000, date: shift(today, -2), description: 'Lab bulbs and wiring', vendorId: vendor.vendorId, vendorBillNumber: 'SE/2026/117', locationId: input.mohaliId, paymentMode: 'BANK', bankAccountId, gstRateBps: 1800, itcStatus: 'ELIGIBLE' });
   lines.push(statementLine(electricity.date, 'PSPCL ELECTRICITY BILL', 'PSPCL', electricity.totalPaise, 'OUT'));
   lines.push(statementLine(supplies.date, 'NEFT DR SHARMA ELECTRICALS', 'SHARMA', supplies.totalPaise, 'OUT'));
   const bill = await createVendorBill(ctx, { vendorId: vendor.vendorId, vendorBillNumber: 'SE/2026/118', date: shift(today, -5), dueDate: shift(today, 25), locationId: input.mohaliId, lines: [{ description: 'Annual electrical maintenance', categoryId: cat('MAINTENANCE'), taxableValuePaise: 3_000_000, gstRateBps: 0 }] });

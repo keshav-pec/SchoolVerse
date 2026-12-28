@@ -17,7 +17,7 @@ import * as attn from './accounting/attention.service';
 import * as close from './accounting/close.service';
 import * as exp from './accounting/expense.service';
 import * as reports from './accounting/reports.service';
-import * as gst from './accounting/gst.service';
+import * as gst from '../gst/reports.service';
 
 /** Module 7, Part 3D and 3E: expenses, vendors, GST, close and reports. Every route names the permission it needs. */
 export const accountingRouter = Router();

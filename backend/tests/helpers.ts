@@ -662,12 +662,18 @@ export const money = (rupees: number) => rupees * 100;
 export const withKey = (agent: Agent, path: string, key: string, body: unknown) => agent.post(`${API}/finance${path}`).set('Idempotency-Key', key).send(body as object);
 
 /** A seeded school with finance set up: standard chart and tax codes, FY 2026-27 (and the year of today), a fees bank account and a cash account. */
-export const financeBase = cached(async function financeBase() {
+/** The school is registered for GST and sells taxable things too, unless `gst` is false: then GST Setup was never answered. */
+export const DEMO_GSTIN = '03AAAAA0000A1ZC';
+export const financeBase = cached(async function financeBase(options: { gst?: boolean } = {}) {
   const t = await staffSchool();
   await post(t, '/setup/standard').expect(200);
   const fy = await created<FinancialYearDTO>(await post(t, '/financial-years', { code: '2026-27' }));
   const nowCode = fyCodeFor(today(), 4);
   if (nowCode !== '2026-27') await post(t, '/financial-years', { code: nowCode }).expect(201);
+  if (options.gst !== false) {
+    await post(t, '/gst/registrations', { gstin: DEMO_GSTIN, startDate: '2026-04-01' }).expect(201);
+    await put(t, '/gst/profile', { registered: 'YES', sells: 'ALSO_TAXABLE', recognised: 'YES' }).expect(200);
+  }
   const accounts = Object.fromEntries((await getOk<AccountDTO[]>(t, '/chart-of-accounts')).map((a) => [a.code, a]));
   const taxCodes = Object.fromEntries((await getOk<TaxCodeDTO[]>(t, '/tax-codes')).map((c) => [c.code, c]));
   return { ...t, fy, accounts, taxCodes };
@@ -687,7 +693,7 @@ const heads = async (t: Awaited<ReturnType<typeof financeBase>>) => {
     tuition: await head({ code: 'TUITION', name: 'Tuition Fee', category: 'TUITION', incomeAccountId: a['4100']!.accountId, taxCodeId: x.EXEMPT_EDU!.taxCodeId, isRecurring: true }),
     annual: await head({ code: 'ANNUAL', name: 'Annual Charges', category: 'ANNUAL', incomeAccountId: a['4300']!.accountId, taxCodeId: x.EXEMPT_EDU!.taxCodeId }),
     deposit: await head({ code: 'DEPOSIT', name: 'Security Deposit', category: 'DEPOSIT', incomeAccountId: a['2200']!.accountId, isRefundableDeposit: true }),
-    uniform: await head({ code: 'UNIFORM', name: 'Uniform', incomeAccountId: a['4600']!.accountId, taxCodeId: x.GST_12!.taxCodeId, isOptional: true }),
+    uniform: await head({ code: 'UNIFORM', name: 'Uniform', incomeAccountId: a['4600']!.accountId, taxCodeId: x.GST_5!.taxCodeId, isOptional: true }),
     lateFee: await head({ code: 'LATEFEE', name: 'Late Fee', category: 'LATE_FEE', incomeAccountId: a['4700']!.accountId, taxCodeId: x.EXEMPT_EDU!.taxCodeId }),
   };
 };
@@ -696,8 +702,8 @@ const heads = async (t: Awaited<ReturnType<typeof financeBase>>) => {
  * Finance ready for money to move: a published Class VIII plan (Tuition ₹4,000 monthly, Annual ₹8,000 yearly, a ₹5,000 refundable deposit),
  * a fees bank account, a cash account, and staff logins: a cashier, a second cashier, an accountant and an approver.
  */
-export const moneySchool = cached(async function moneySchool() {
-  const t = await financeBase();
+export const moneySchool = cached(async function moneySchool(options: { gst?: boolean } = {}) {
+  const t = await financeBase(options);
   const h = await heads(t);
   const item = (head: FeeHeadDTO, rupees: number, frequency: string, extra: Record<string, unknown> = {}) => ({ feeHeadId: head.feeHeadId, amountPaise: money(rupees), frequency, dueDay: 10, ...extra });
   const planBody = {
@@ -745,6 +751,19 @@ export const key = (prefix = 'k') => `${prefix}-${Date.now()}-${(keyCounter += 1
 export const collect = async (t: MoneySchool, body: Record<string, unknown>, agent = t.cashier) => created<CollectionResultDTO>(await withKey(agent.agent, '/collections', key(), body));
 
 export const openShift = async (login: { agent: Agent }, openingFloatPaise = 0) => created<{ shiftId: string }>(await login.agent.post(`${API}/finance/cashier-shifts/open`).send({ openingFloatPaise }));
+
+// ───────────────────────────────────────────────────────────── GST (Module 8)
+
+export const gstAnswers = (t: { agent: Agent }, over: Record<string, unknown> = {}) => put(t, '/gst/profile', { registered: 'YES', sells: 'ALSO_TAXABLE', recognised: 'YES', ...over });
+/** The money school with an HSN code on the uniform's 5% tax code. `gst: false`: GST Setup was never answered, and there is no GST number. */
+export const gstSchool = cached(async function gstSchool(options: { gst?: boolean } = {}) {
+  const t = await moneySchool(options);
+  await patch(t, `/tax-codes/${t.taxCodes.GST_5!.taxCodeId}`, { hsnSac: '6203', unit: 'Sets' }).expect(200);
+  const vendor = await created<{ vendorId: string }>(await post(t, '/vendors', { name: 'City Stationers', gstin: '03CCCCC0000C1ZU' }));
+  const categoryId = (await getOk<{ code: string; categoryId: string }[]>(t, '/expense-categories')).find((c) => c.code === 'SUPPLIES')!.categoryId;
+  return { ...t, vendorId: vendor.vendorId, categoryId };
+});
+export type GstSchool = Awaited<ReturnType<typeof gstSchool>>;
 
 // ───────────────────────────────────────────────────────────── payroll (Module 7): calls under /payroll, and a school ready to pay salaries
 

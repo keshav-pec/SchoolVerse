@@ -26,7 +26,7 @@ import { sessionMonths } from './schedule';
  */
 
 const FIX: Record<BillingReason, string> = {
-  NO_PLAN: 'Choose Plan', PLAN_CONFLICT: 'Choose Plan', TAX_CODE_MISSING: 'Add Tax Code', STUDENT_NOT_ENROLLED: 'Check Enrollment', ALREADY_BILLED: 'Nothing to do', PERIOD_CLOSED: 'Open The Period', AWARD_EXPIRED: 'End Concession', NOTHING_DUE: 'Skip', TIER_MISSING: 'Pick Tier',
+  NO_PLAN: 'Choose Plan', PLAN_CONFLICT: 'Choose Plan', TAX_CODE_MISSING: 'Add Tax Code', STUDENT_NOT_ENROLLED: 'Check Enrollment', ALREADY_BILLED: 'Nothing to do', PERIOD_CLOSED: 'Open The Period', AWARD_EXPIRED: 'End Concession', NOTHING_DUE: 'Skip', TIER_MISSING: 'Pick Tier', GST_NUMBER_MISSING: 'Add GST Number', GST_EXEMPTION_NOT_ALLOWED: 'Check GST Setup',
 };
 const TEXT: Partial<Record<BillingReason, string>> = {
   NO_PLAN: 'No fee plan for this class.', PLAN_CONFLICT: 'Two fee plans match this student.', STUDENT_NOT_ENROLLED: 'Not enrolled in this class any more.', ALREADY_BILLED: 'Already billed for this month.',
@@ -224,9 +224,6 @@ export async function commitRun(ctx: ServiceContext, runId: string, data: Commit
 
   if (run.state === 'VALIDATED') {
     if (data.confirmedReadyCount !== run.counts.ready || data.confirmedTotalPaise !== run.totalPaise) throw new AppError('PREVIEW_CHANGED', undefined, { ready: run.counts.ready, totalPaise: run.totalPaise });
-    const res = await BillingRun.updateOne({ _id: runId, tenantId: f.tenantId, state: 'VALIDATED' }, { $set: { state: 'APPROVED', commitKey: idempotencyKey, updatedBy: ctx.userId } });
-    if (res.modifiedCount === 1) await auditFinance(f, undefined, { action: 'billing_run.approved', entityType: 'billing_run', entityId: runId, after: { ready: run.counts.ready, totalPaise: run.totalPaise } });
-    run = await loadRun(f, runId);
   }
 
   const engine = await loadEngine(f, run.sessionId);
@@ -234,6 +231,20 @@ export async function commitRun(ctx: ServiceContext, runId: string, data: Commit
   const rows = await BillingRunRow.find({ tenantId: f.tenantId, runId, status: 'READY' }).sort({ rowNo: 1 }).lean<BillingRunRowDoc[]>();
   const assignments = new Map((await StudentFeeAssignment.find({ tenantId: f.tenantId, sessionId: run.sessionId, state: 'OPEN', studentId: { $in: rows.map((r) => r.studentId) } }).lean<StudentFeeAssignmentDoc[]>()).map((a) => [a.studentId, a]));
   const awards = await loadAwards(f, rows.map((r) => r.studentId));
+  const build = (row: BillingRunRowDoc, assignment: StudentFeeAssignmentDoc) => buildBill(engine, { studentId: row.studentId, assignment, locationId: run.locationId, periodKey: run.periodKey, issueDate: run.issueDate, dueOverride: run.dueDate, awards: awards.get(row.studentId) ?? [] });
+  // The same counts are not enough: a GST rate or a GST number may have changed since the check. Nobody is billed an amount they did not see.
+  const changed = rows.some((row) => {
+    const assignment = assignments.get(row.studentId);
+    const out = assignment ? build(row, assignment) : null;
+    return out && (out.ok ? out.totals.totalPaise !== row.totalPaise : out.reason === 'GST_NUMBER_MISSING' || out.reason === 'GST_EXEMPTION_NOT_ALLOWED');
+  });
+  if (changed) throw new AppError('PREVIEW_CHANGED', undefined, { ready: run.counts.ready, totalPaise: run.totalPaise });
+  if (run.state === 'VALIDATED') {
+    const res = await BillingRun.updateOne({ _id: runId, tenantId: f.tenantId, state: 'VALIDATED' }, { $set: { state: 'APPROVED', commitKey: idempotencyKey, updatedBy: ctx.userId } });
+    if (res.modifiedCount === 1) await auditFinance(f, undefined, { action: 'billing_run.approved', entityType: 'billing_run', entityId: runId, after: { ready: run.counts.ready, totalPaise: run.totalPaise } });
+    run = await loadRun(f, runId);
+  }
+
   let issued = 0;
   let failed = 0;
 
@@ -247,7 +258,7 @@ export async function commitRun(ctx: ServiceContext, runId: string, data: Commit
       await markFailed('NEEDS_ATTENTION', 'NO_PLAN', TEXT.NO_PLAN!);
       continue;
     }
-    const out = buildBill(engine, { studentId: row.studentId, assignment, locationId: run.locationId, periodKey: run.periodKey, issueDate: run.issueDate, dueOverride: run.dueDate, awards: awards.get(row.studentId) ?? [] });
+    const out = build(row, assignment);
     if (!out.ok) {
       await markFailed(out.reason === 'NOTHING_DUE' ? 'SKIPPED' : 'NEEDS_ATTENTION', out.reason, out.text);
       continue;

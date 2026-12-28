@@ -9,10 +9,13 @@ import { StudentAdmission, StudentEnrollment, StudentGuardianLink } from '../stu
 import { createBankAccount } from './core/bank.service';
 import { listAccounts } from './core/chart.service';
 import { addMonths, financeCtx } from './core/context';
-import { setAccess, createFinancialYear, updateTaxProfile } from './core/setup.service';
+import { setAccess, createFinancialYear } from './core/setup.service';
 import { useStandardSetup } from './core/standard-setup.service';
 import { AccessGrant, AccountingPeriod, ApprovalPolicy, ApprovalRequest, BankAccount, CashAccount, ChartAccount, FinanceAudit, FinanceCounter, FinancialYear, JournalEntry, JournalLine, LegalEntity, TaxCode } from './core/models';
-import { listTaxCodes } from './tax/tax.service';
+import { GstProfile, GstRateVersion, GstRegistration } from '../gst/models';
+import { createRegistration, saveProfile } from '../gst/setup.service';
+import { createTaxCode, listTaxCodes } from '../gst/tax-codes.service';
+import './gst-sources';
 import { bulkAssign } from './fees/assignment.service';
 import { commitRun, createRun, validateRun } from './fees/billing.service';
 import { awardMany, createPolicy, recommendConcessions } from './fees/concession.service';
@@ -24,16 +27,16 @@ import { BillingRun, BillingRunRow, ConcessionAward, ConcessionPolicy, FeeDocume
 /** Every finance collection, so the demo reset can clear a tenant. Immutable ones go through the raw collection (the model refuses deletes). */
 const FINANCE_MODELS = [
   LegalEntity, AccessGrant, FinancialYear, AccountingPeriod, ChartAccount, BankAccount, CashAccount, JournalEntry, JournalLine, ApprovalPolicy, ApprovalRequest, FinanceAudit, FinanceCounter, TaxCode,
-  FeeHead, FeePlan, FeePlanVersion, FeePlanItem, StudentFeeAssignment, ConcessionPolicy, ConcessionAward, LateFeePolicy, BillingRun, BillingRunRow, FeeDocument, FeeDocumentLine, StudentLedgerEntry, FinancialAdjustment,
+  FeeHead, FeePlan, FeePlanVersion, FeePlanItem, StudentFeeAssignment, ConcessionPolicy, ConcessionAward, LateFeePolicy, BillingRun, BillingRunRow, FeeDocument, FeeDocumentLine, StudentLedgerEntry, FinancialAdjustment, GstProfile, GstRegistration, GstRateVersion,
 ];
 export async function wipeFinanceTenant(tenantId: string) {
   await Promise.all([...FINANCE_MODELS, ...FINANCE_OPS_MODELS].map((m) => m.collection.deleteMany({ tenantId })));
 }
 
 /**
- * Demo finance for Greenfield: the standard setup, the GST profile, FY 2026-27, a State Bank account (••••1234), the fee types and the
+ * Demo finance for Greenfield: the standard setup, the GST setup, FY 2026-27, a State Bank account (••••1234), the fee types and the
  * Class VIII plan (Tuition ₹4,000 a month, Annual ₹8,000 a year, Computer ₹1,500 a quarter, Exam ₹2,000 a term), a sibling concession,
- * a late-fee rule, an Accountant and an Approver. Deliberate exceptions for the demo: students in other classes have no plan, one
+ * a late-fee rule, an Accountant and an Approver. The school is registered for GST, and the uniform is the one fee with GST (5%). Deliberate exceptions for the demo: students in other classes have no plan, one
  * student matches two plans, and one student's plan uses a fee head that has no tax code. Tax values are EXAMPLES.
  *
  * `clean` (what `npm run seed` uses) has no deliberate exceptions: every class at both campuses has a plan, the last two finished months
@@ -42,7 +45,9 @@ export async function wipeFinanceTenant(tenantId: string) {
  */
 export async function seedFinanceDemo(ctx: ServiceContext, input: { mohaliId: string; chandigarhId?: string; userIdsByEmail: Record<string, string> }, opts: { clean?: boolean } = {}) {
   await useStandardSetup(ctx);
-  await updateTaxProfile(ctx, { gstRegistered: true, gstin: '03AAAAA0000A1Z5' });
+  // A made-up GST number (its last character is right, so the check accepts it). It covers both campuses.
+  await createRegistration(ctx, { gstin: '03AAAAA0000A1ZC', startDate: '2026-04-01', locationIds: [], filing: 'MONTHLY' });
+  await saveProfile(ctx, { registered: 'YES', sells: 'ALSO_TAXABLE', recognised: 'YES', note: 'Demo answers. Confirm with your accountant.' });
   await createFinancialYear(ctx, { code: '2026-27' });
   // Clean: one State Bank account serves both campuses, so Chandigarh's fees and salaries go through it too.
   const bankCampuses = opts.clean && input.chandigarhId ? [input.mohaliId, input.chandigarhId] : [input.mohaliId];
@@ -50,6 +55,8 @@ export async function seedFinanceDemo(ctx: ServiceContext, input: { mohaliId: st
 
   const f = await financeCtx(ctx);
   const accounts = Object.fromEntries((await listAccounts(ctx)).map((a: AccountDTO) => [a.code, a.accountId]));
+  // Each thing sold has its own code, so its HSN (goods) or SAC (services) code goes on the bill. The values are examples.
+  const uniformCode = await createTaxCode(ctx, { code: 'UNIFORM_5', name: 'Uniforms – GST 5%', category: 'TAXABLE', rateBps: 500, hsnSac: '6203', unit: 'Sets', reason: 'Clothes that cost up to ₹2,500 each' });
   const tax = Object.fromEntries((await listTaxCodes(ctx)).map((c) => [c.code, c.taxCodeId]));
   const head = (body: Parameters<typeof createFeeHead>[1]) => createFeeHead(ctx, body);
   const base = { isRecurring: false, isOptional: false, isRefundableDeposit: false, priceMode: 'EXCLUSIVE' as const, category: 'OTHER' as const };
@@ -60,7 +67,7 @@ export async function seedFinanceDemo(ctx: ServiceContext, input: { mohaliId: st
     exam: await head({ ...base, code: 'EXAM', name: 'Examination Fee', category: 'EXAM', incomeAccountId: accounts['4500']!, taxCodeId: tax.EXEMPT_EDU!, isRecurring: true }),
     transport: await head({ ...base, code: 'TRANSPORT', name: 'Transport Fee', category: 'TRANSPORT', incomeAccountId: accounts['4400']!, taxCodeId: tax.EXEMPT_EDU!, isRecurring: true, isOptional: true }),
     deposit: await head({ ...base, code: 'DEPOSIT', name: 'Security Deposit', category: 'DEPOSIT', incomeAccountId: accounts['2200']!, taxCodeId: null, isRefundableDeposit: true }),
-    uniform: await head({ ...base, code: 'UNIFORM', name: 'Uniform', incomeAccountId: accounts['4600']!, taxCodeId: tax.GST_12!, isOptional: true }),
+    uniform: await head({ ...base, code: 'UNIFORM', name: 'Uniform', incomeAccountId: accounts['4600']!, taxCodeId: uniformCode.taxCodeId, isOptional: true }),
     lateFee: await head({ ...base, code: 'LATEFEE', name: 'Late Fee', category: 'LATE_FEE', incomeAccountId: accounts['4700']!, taxCodeId: tax.EXEMPT_EDU! }),
     sports: await head({ ...base, code: 'SPORTS', name: 'Sports Fee', incomeAccountId: accounts['4600']!, taxCodeId: tax.EXEMPT_EDU! }),
   };

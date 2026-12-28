@@ -5,6 +5,8 @@
  * Dates are `YYYY-MM-DD` text, the same as Modules 2–5. Screens show rupees; the API never does.
  */
 
+import type { DocumentHeading, GstRateDTO, GstSnapshotDTO } from './gst';
+
 // ───────────────────────────────────────────────────────────── enums
 
 export const ACCOUNT_TYPES = ['ASSET', 'LIABILITY', 'INCOME', 'EXPENSE', 'EQUITY'] as const;
@@ -94,7 +96,7 @@ export const BILLING_RUN_STATES = ['DRAFT', 'VALIDATED', 'APPROVED', 'ISSUED', '
 export type BillingRunState = (typeof BILLING_RUN_STATES)[number];
 export const BILLING_ROW_STATUSES = ['READY', 'NEEDS_ATTENTION', 'ISSUED', 'SKIPPED'] as const;
 export type BillingRowStatus = (typeof BILLING_ROW_STATUSES)[number];
-export const BILLING_REASONS = ['NO_PLAN', 'PLAN_CONFLICT', 'TAX_CODE_MISSING', 'STUDENT_NOT_ENROLLED', 'ALREADY_BILLED', 'PERIOD_CLOSED', 'AWARD_EXPIRED', 'NOTHING_DUE', 'TIER_MISSING'] as const;
+export const BILLING_REASONS = ['NO_PLAN', 'PLAN_CONFLICT', 'TAX_CODE_MISSING', 'STUDENT_NOT_ENROLLED', 'ALREADY_BILLED', 'PERIOD_CLOSED', 'AWARD_EXPIRED', 'NOTHING_DUE', 'TIER_MISSING', 'GST_NUMBER_MISSING', 'GST_EXEMPTION_NOT_ALLOWED'] as const;
 export type BillingReason = (typeof BILLING_REASONS)[number];
 
 export const DOCUMENT_KINDS = ['BILL', 'LATE_FEE', 'CREDIT_NOTE', 'DEBIT_NOTE', 'OPENING'] as const;
@@ -322,8 +324,17 @@ export interface TaxCodeDTO {
   code: string;
   name: string;
   category: TaxCategory;
+  /** The rate in force today. */
   rateBps: number;
+  /** Every rate this code has had or will have, oldest first. */
+  rates: GstRateDTO[];
   hsnSac: string | null;
+  /** Goods only: Pieces, Sets … */
+  unit: string | null;
+  /** Why there is no GST, or which rule sets it, in the accountant's words. */
+  reason: string | null;
+  /** The exemption for recognised schools. A school that is not recognised can't use it. */
+  educationExemption: boolean;
   note: string;
   status: 'ACTIVE' | 'ENDED';
   inUse: boolean;
@@ -620,6 +631,8 @@ export interface FeeDocumentLineDTO {
   taxPaise: number;
   totalPaise: number;
   explanation: string;
+  /** The GST answer saved with the line. Null on a line made before GST records existed. */
+  gst: GstSnapshotDTO | null;
 }
 
 export interface FeeDocumentDTO {
@@ -640,6 +653,10 @@ export interface FeeDocumentDTO {
   parentDocumentId: string | null;
   journalId: string | null;
   isTaxInvoice: boolean;
+  /** The name printed at the top. */
+  heading: DocumentHeading;
+  /** The school's GST number on this paper. */
+  gstin: string | null;
   lines: FeeDocumentLineDTO[];
 }
 

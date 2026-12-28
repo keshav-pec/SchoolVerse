@@ -20,7 +20,7 @@ import { ApprovalPolicy, ApprovalRequest, BankAccount, CashAccount, ChartAccount
 import { formatMoney } from '../core/money';
 import { postJournal, reverseJournal, type PostLine } from '../core/posting';
 import { registerMatchSource } from '../banking/sources';
-import { calculateTax } from '../tax/tax';
+import { determineWith, loadGstBook, type GstBook } from '../../gst';
 import { Expense, ExpenseCategory, TaxLine, Vendor, VendorBill, VendorPayment, type ExpenseCategoryDoc, type ExpenseDoc, type TaxLineDoc, type VendorBillDoc, type VendorDoc, type VendorPaymentDoc } from './models';
 
 /**
@@ -147,20 +147,34 @@ registerApprovalExecutor('VENDOR_BANK_CHANGE', async (f, db, request) => {
 // ───────────────────────────────────────────────────────────── tax lines
 
 interface TaxInput {
+  date: string;
+  locationId: string;
   taxableValuePaise: number;
   rateBps: number;
+  vendorBillNumber: string | null;
   itcStatus?: ItcStatus | undefined;
 }
 
-function taxOf(f: FinanceCtx, vendor: VendorDoc | null, input: TaxInput, fallback: ItcStatus) {
-  const intra = !vendor?.stateCode || !f.entity.stateCode || vendor.stateCode === f.entity.stateCode;
-  const t = calculateTax({ amountPaise: input.taxableValuePaise, priceMode: 'EXCLUSIVE', rateBps: input.rateBps, intraState: intra });
-  return { ...t, itcStatus: input.rateBps > 0 ? input.itcStatus ?? fallback : ('NOT_ELIGIBLE' as ItcStatus) };
+/**
+ * The GST of one purchase, from the GST module, and what happens to it. A campus with no GST number can't claim anything, so its GST goes
+ * into the cost and nobody is asked. A claim needs the vendor's GST number and bill number; a category that claims by default waits for a
+ * person when they are missing.
+ */
+function taxOf(gst: GstBook, vendor: VendorDoc | null, input: TaxInput, fallback: ItcStatus) {
+  const answer = determineWith(gst, { source: 'PURCHASE', date: input.date, locationId: input.locationId, rateBps: input.rateBps, amountPaise: input.taxableValuePaise, otherStateCode: vendor?.stateCode, otherGstin: vendor?.gstin });
+  const saved = { vendorGstin: vendor?.gstin ?? null, vendorBillNumber: input.vendorBillNumber, gstin: answer.gstin };
+  const result = (itcStatus: ItcStatus, decisionReason: string | null = null) => ({ ...answer.amounts!, ...saved, itcStatus, decisionReason });
+  if (input.rateBps === 0) return result('NOT_ELIGIBLE');
+  if (!answer.gstin) return result('NOT_ELIGIBLE', answer.reason);
+  const wanted = input.itcStatus ?? fallback;
+  if (wanted !== 'ELIGIBLE' || (answer.canClaim && input.vendorBillNumber)) return result(wanted);
+  if (input.itcStatus === 'ELIGIBLE') throw new AppError('ITC_DETAILS_MISSING');
+  return result('NEEDS_REVIEW');
 }
 
 async function taxLineDTOs(f: FinanceCtx, rows: TaxLineDoc[]): Promise<TaxLineDTO[]> {
   const vendors = new Map((await Vendor.find({ tenantId: f.tenantId, _id: { $in: rows.map((r) => r.vendorId).filter((x): x is string => !!x) } }).select('name').lean<{ _id: string; name: string }[]>()).map((v) => [v._id, v.name]));
-  return rows.map((r) => ({ lineId: r._id, sourceType: r.sourceType, sourceId: r.sourceId, sourceNumber: r.sourceNumber, date: r.date, vendorName: r.vendorId ? vendors.get(r.vendorId) ?? null : null, taxableValuePaise: r.taxableValuePaise, rateBps: r.rateBps, cgstPaise: r.cgstPaise, sgstPaise: r.sgstPaise, igstPaise: r.igstPaise, taxPaise: r.taxPaise, itcStatus: r.itcStatus, decisionReason: r.decisionReason }));
+  return rows.map((r) => ({ lineId: r._id, sourceType: r.sourceType, sourceId: r.sourceId, sourceNumber: r.sourceNumber, date: r.date, vendorName: r.vendorId ? vendors.get(r.vendorId) ?? null : null, taxableValuePaise: r.taxableValuePaise, rateBps: r.rateBps, cgstPaise: r.cgstPaise, sgstPaise: r.sgstPaise, igstPaise: r.igstPaise, taxPaise: r.taxPaise, itcStatus: r.itcStatus, decisionReason: r.decisionReason, vendorGstin: r.vendorGstin ?? null, vendorBillNumber: r.vendorBillNumber ?? null, gstin: r.gstin ?? null }));
 }
 
 export async function listTaxLines(ctx: ServiceContext, query: { page: number; pageSize: number; itcStatus?: ItcStatus | undefined; month?: string | undefined }) {
@@ -203,7 +217,7 @@ async function expenseDTOs(f: FinanceCtx, rows: ExpenseDoc[]): Promise<ExpenseDT
   return rows.map((e) => {
     const mine = dtoLines.filter((l) => l.sourceId === e._id);
     return {
-      expenseId: e._id, number: e.number, state: e.state, categoryId: e.categoryId, categoryName: cats.find((c) => c._id === e.categoryId)?.name ?? '', vendorId: e.vendorId, vendorName: vendors.find((v) => v._id === e.vendorId)?.name ?? null, locationId: e.locationId, date: e.date, description: e.description,
+      expenseId: e._id, number: e.number, state: e.state, categoryId: e.categoryId, categoryName: cats.find((c) => c._id === e.categoryId)?.name ?? '', vendorId: e.vendorId, vendorName: vendors.find((v) => v._id === e.vendorId)?.name ?? null, vendorBillNumber: e.vendorBillNumber ?? null, locationId: e.locationId, date: e.date, description: e.description,
       taxableValuePaise: e.taxableValuePaise, taxPaise: e.taxPaise, totalPaise: e.totalPaise, paymentMode: e.paymentMode, needsApproval: e.needsApproval, approved: !e.needsApproval || Boolean(e.approvedBy), waitingForItc: mine.some((l) => l.itcStatus === 'NEEDS_REVIEW'),
       hasEvidence: Boolean(e.evidenceKey), journalId: e.journalId, createdByName: users.find((u) => u._id === e.createdBy)?.fullName ?? null, taxLines: mine, createdAt: e.createdAt.toISOString(),
     };
@@ -233,7 +247,7 @@ async function tryPostExpense(f: FinanceCtx, db: ClientSession, e: ExpenseDoc): 
   return true;
 }
 
-export async function createExpense(ctx: ServiceContext, data: { categoryId: string; taxableValuePaise: number; date: string; description: string; vendorId?: string | undefined; locationId: string; paymentMode: ExpenseDoc['paymentMode']; bankAccountId?: string | undefined; cashAccountId?: string | undefined; gstRateBps: number; itcStatus?: ItcStatus | undefined }): Promise<ExpenseDTO> {
+export async function createExpense(ctx: ServiceContext, data: { categoryId: string; taxableValuePaise: number; date: string; description: string; vendorId?: string | undefined; vendorBillNumber?: string | null | undefined; locationId: string; paymentMode: ExpenseDoc['paymentMode']; bankAccountId?: string | undefined; cashAccountId?: string | undefined; gstRateBps: number; itcStatus?: ItcStatus | undefined }): Promise<ExpenseDTO> {
   const f = await financeCtx(ctx);
   await ensureCategories(f);
   await assertInScope(ctx, await financeScope(ctx), data.locationId, 'expense', data.locationId);
@@ -245,13 +259,13 @@ export async function createExpense(ctx: ServiceContext, data: { categoryId: str
   if (!category) throw AppError.notFound('Expense category not found.');
   if (data.vendorId && !vendor) throw AppError.notFound('Vendor not found.');
   if (data.paymentMode === 'BANK' && !(await BankAccount.exists({ _id: data.bankAccountId, tenantId: f.tenantId, legalEntityId: f.legalEntityId, status: 'ACTIVE' }))) throw AppError.notFound('Bank account not found.');
-  const tax = taxOf(f, vendor, { taxableValuePaise: data.taxableValuePaise, rateBps: data.gstRateBps, itcStatus: data.itcStatus }, category.defaultItcStatus);
+  const tax = taxOf(await loadGstBook(f), vendor, { date: data.date, locationId: data.locationId, taxableValuePaise: data.taxableValuePaise, rateBps: data.gstRateBps, vendorBillNumber: data.vendorBillNumber ?? null, itcStatus: data.itcStatus }, category.defaultItcStatus);
   const total = data.taxableValuePaise + tax.taxPaise;
   const id = randomUUID();
   const row = await withTransaction(async (db) => {
     const number = await nextNumber(f, db, 'EXP', fyCodeFor(data.date, f.entity.fyStartMonth));
-    const [e] = await Expense.create([{ _id: id, tenantId: f.tenantId, schoolId: f.schoolId, legalEntityId: f.legalEntityId, number, categoryId: data.categoryId, vendorId: data.vendorId ?? null, locationId: data.locationId, date: data.date, description: data.description, taxableValuePaise: data.taxableValuePaise, taxPaise: tax.taxPaise, totalPaise: total, paymentMode: data.paymentMode, bankAccountId: data.bankAccountId ?? null, cashAccountId: data.cashAccountId ?? null, needsApproval: policyNeeds(policy, total), createdBy: ctx.userId }], { session: db });
-    if (data.gstRateBps > 0) await TaxLine.create([{ tenantId: f.tenantId, schoolId: f.schoolId, legalEntityId: f.legalEntityId, sourceType: 'expense', sourceId: id, sourceNumber: number, vendorId: data.vendorId ?? null, locationId: data.locationId, date: data.date, month: data.date.slice(0, 7), taxableValuePaise: data.taxableValuePaise, rateBps: data.gstRateBps, cgstPaise: tax.cgstPaise, sgstPaise: tax.sgstPaise, igstPaise: tax.igstPaise, taxPaise: tax.taxPaise, itcStatus: tax.itcStatus }], { session: db });
+    const [e] = await Expense.create([{ _id: id, tenantId: f.tenantId, schoolId: f.schoolId, legalEntityId: f.legalEntityId, number, categoryId: data.categoryId, vendorId: data.vendorId ?? null, vendorBillNumber: data.vendorBillNumber ?? null, locationId: data.locationId, date: data.date, description: data.description, taxableValuePaise: data.taxableValuePaise, taxPaise: tax.taxPaise, totalPaise: total, paymentMode: data.paymentMode, bankAccountId: data.bankAccountId ?? null, cashAccountId: data.cashAccountId ?? null, needsApproval: policyNeeds(policy, total), createdBy: ctx.userId }], { session: db });
+    if (data.gstRateBps > 0) await TaxLine.create([{ tenantId: f.tenantId, schoolId: f.schoolId, legalEntityId: f.legalEntityId, sourceType: 'expense', sourceId: id, sourceNumber: number, vendorId: data.vendorId ?? null, locationId: data.locationId, date: data.date, month: data.date.slice(0, 7), taxableValuePaise: data.taxableValuePaise, rateBps: data.gstRateBps, cgstPaise: tax.cgstPaise, sgstPaise: tax.sgstPaise, igstPaise: tax.igstPaise, taxPaise: tax.taxPaise, itcStatus: tax.itcStatus, decisionReason: tax.decisionReason, vendorGstin: tax.vendorGstin, vendorBillNumber: tax.vendorBillNumber, gstin: tax.gstin }], { session: db });
     await auditFinance(f, db, { action: 'expense.recorded', entityType: 'expense', entityId: id, after: { number, totalPaise: total, needsApproval: policyNeeds(policy, total) } });
     await tryPostExpense(f, db, e!.toObject() as ExpenseDoc);
     return (await Expense.findOne({ _id: id, tenantId: f.tenantId }).session(db).lean<ExpenseDoc>())!;
@@ -359,6 +373,7 @@ export async function reviewItc(ctx: ServiceContext, data: { lineIds: string[]; 
     for (const l of lines) {
       await assertInScope(ctx, scope, l.locationId, 'tax_line', l._id);
       if (l.itcStatus !== 'NEEDS_REVIEW') throw new AppError('COLLECTION_STATE_INVALID', 'This tax line was already decided. A posted entry is corrected by reversing it.');
+      if (data.decision === 'ELIGIBLE' && !(l.gstin && l.vendorGstin && l.vendorBillNumber)) throw new AppError('ITC_DETAILS_MISSING', `${l.sourceNumber} can't be claimed: it needs a vendor with a GST number and the number on the vendor's bill. Choose Don't Claim, or reject it and enter it again with them.`);
     }
     await TaxLine.updateMany({ tenantId: f.tenantId, _id: { $in: lines.map((l) => l._id) }, itcStatus: 'NEEDS_REVIEW' }, { $set: { itcStatus: data.decision, decidedBy: ctx.userId, decisionReason: data.reason } }, { session: db });
     await auditFinance(f, db, { action: 'itc.decided', entityType: 'tax_line', entityId: lines[0]!._id, after: { decision: data.decision, lines: lines.length, reason: data.reason } });
@@ -409,10 +424,11 @@ export async function createVendorBill(ctx: ServiceContext, data: { vendorId: st
   if (!vendor) throw AppError.notFound('Vendor not found.');
   const cats = new Map((await ExpenseCategory.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId, _id: { $in: data.lines.map((l) => l.categoryId) } }).lean<ExpenseCategoryDoc[]>()).map((c) => [c._id, c]));
   const policy = await ApprovalPolicy.findOne({ tenantId: f.tenantId, legalEntityId: f.legalEntityId, action: 'VENDOR_BILL' }).lean<ApprovalPolicyDoc>();
+  const gst = await loadGstBook(f);
   const computed = data.lines.map((l) => {
     const c = cats.get(l.categoryId);
     if (!c) throw AppError.validation({ lines: 'An expense category was not found.' });
-    return { l, tax: taxOf(f, vendor, { taxableValuePaise: l.taxableValuePaise, rateBps: l.gstRateBps, itcStatus: l.itcStatus }, c.defaultItcStatus) };
+    return { l, tax: taxOf(gst, vendor, { date: data.date, locationId: data.locationId, taxableValuePaise: l.taxableValuePaise, rateBps: l.gstRateBps, vendorBillNumber: data.vendorBillNumber, itcStatus: l.itcStatus }, c.defaultItcStatus) };
   });
   const taxable = computed.reduce((s, c) => s + c.l.taxableValuePaise, 0);
   const tax = computed.reduce((s, c) => s + c.tax.taxPaise, 0);
@@ -421,7 +437,7 @@ export async function createVendorBill(ctx: ServiceContext, data: { vendorId: st
     const row = await withTransaction(async (db) => {
       const number = await nextNumber(f, db, 'VBL', fyCodeFor(data.date, f.entity.fyStartMonth));
       const [b] = await VendorBill.create([{ _id: id, tenantId: f.tenantId, schoolId: f.schoolId, legalEntityId: f.legalEntityId, number, vendorId: data.vendorId, vendorBillNumber: data.vendorBillNumber, date: data.date, dueDate: data.dueDate, locationId: data.locationId, lines: computed.map((c) => ({ description: c.l.description, categoryId: c.l.categoryId, taxableValuePaise: c.l.taxableValuePaise, rateBps: c.l.gstRateBps, taxPaise: c.tax.taxPaise })), taxableValuePaise: taxable, taxPaise: tax, totalPaise: taxable + tax, balancePaise: taxable + tax, needsApproval: policyNeeds(policy, taxable + tax), createdBy: ctx.userId }], { session: db });
-      const taxLines = computed.flatMap((c, i) => (c.l.gstRateBps > 0 ? [{ tenantId: f.tenantId, schoolId: f.schoolId, legalEntityId: f.legalEntityId, sourceType: 'vendor_bill' as const, sourceId: id, sourceNumber: `${number}#${i + 1}`, vendorId: data.vendorId, locationId: data.locationId, date: data.date, month: data.date.slice(0, 7), taxableValuePaise: c.l.taxableValuePaise, rateBps: c.l.gstRateBps, cgstPaise: c.tax.cgstPaise, sgstPaise: c.tax.sgstPaise, igstPaise: c.tax.igstPaise, taxPaise: c.tax.taxPaise, itcStatus: c.tax.itcStatus }] : []));
+      const taxLines = computed.flatMap((c, i) => (c.l.gstRateBps > 0 ? [{ tenantId: f.tenantId, schoolId: f.schoolId, legalEntityId: f.legalEntityId, sourceType: 'vendor_bill' as const, sourceId: id, sourceNumber: `${number}#${i + 1}`, vendorId: data.vendorId, locationId: data.locationId, date: data.date, month: data.date.slice(0, 7), taxableValuePaise: c.l.taxableValuePaise, rateBps: c.l.gstRateBps, cgstPaise: c.tax.cgstPaise, sgstPaise: c.tax.sgstPaise, igstPaise: c.tax.igstPaise, taxPaise: c.tax.taxPaise, itcStatus: c.tax.itcStatus, decisionReason: c.tax.decisionReason, vendorGstin: c.tax.vendorGstin, vendorBillNumber: c.tax.vendorBillNumber, gstin: c.tax.gstin }] : []));
       if (taxLines.length) await TaxLine.create(taxLines, { session: db, ordered: true });
       await auditFinance(f, db, { action: 'vendor_bill.recorded', entityType: 'vendor_bill', entityId: id, after: { number, totalPaise: taxable + tax } });
       await tryPostBill(f, db, b!.toObject() as VendorBillDoc);

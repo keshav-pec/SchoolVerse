@@ -664,14 +664,14 @@ describe('the whole chain, from setup to a closed month', () => {
     expect((await billOf(t, siblingId, m)).totalPaise).toBe(money(3600));
     const bill = await billOf(t, elderId, m);
     const uniform = await created<AdjustmentResultDTO>(await post(t, `/fee-documents/${bill.documentId}/adjustments`, { type: 'DEBIT_NOTE', reason: 'School uniform', lines: [{ feeHeadId: t.heads.uniform.feeHeadId, description: 'School uniform', amountPaise: money(1500) }] }));
-    expect(uniform.amountPaise).toBe(money(1680)); // ₹1,500 + 12% GST
-    expect((await getOk<StudentAccountDTO>(t, `/students/${elderId}/account`)).outstandingPaise).toBe(money(4000) + money(1680));
+    expect(uniform.amountPaise).toBe(money(1575)); // ₹1,500 + 5% GST
+    expect((await getOk<StudentAccountDTO>(t, `/students/${elderId}/account`)).outstandingPaise).toBe(money(4000) + money(1575));
 
     // ── a UPI payment is reported, checked and applied, and the receipt is made only now
-    const claim = await created<ClaimDTO>(await post(t.cashier, '/payment-claims', { students: [{ studentId: elderId, amountPaise: money(5680) }], method: 'UPI', amountPaise: money(5680), paidOn: today(), reference: 'UTR CHAIN 001' }).then(async (r) => (r.status === 403 ? post(t, '/payment-claims', { students: [{ studentId: elderId, amountPaise: money(5680) }], method: 'UPI', amountPaise: money(5680), paidOn: today(), reference: 'UTR CHAIN 001' }) : r)));
+    const claim = await created<ClaimDTO>(await post(t.cashier, '/payment-claims', { students: [{ studentId: elderId, amountPaise: money(5575) }], method: 'UPI', amountPaise: money(5575), paidOn: today(), reference: 'UTR CHAIN 001' }).then(async (r) => (r.status === 403 ? post(t, '/payment-claims', { students: [{ studentId: elderId, amountPaise: money(5575) }], method: 'UPI', amountPaise: money(5575), paidOn: today(), reference: 'UTR CHAIN 001' }) : r)));
     expect(await getOk(t, '/receipts')).toMatchObject({ total: 0 });
-    const verified = await ok<CollectionResultDTO>(await post(t.accountant, `/payment-claims/${claim.claimId}/verify`, { amountSeenPaise: money(5680), evidence: { seenOn: today(), note: 'Seen in the bank app' } }));
-    expect(verified.receipt!.amountPaise).toBe(money(5680));
+    const verified = await ok<CollectionResultDTO>(await post(t.accountant, `/payment-claims/${claim.claimId}/verify`, { amountSeenPaise: money(5575), evidence: { seenOn: today(), note: 'Seen in the bank app' } }));
+    expect(verified.receipt!.amountPaise).toBe(money(5575));
     expect((await getOk<StudentAccountDTO>(t, `/students/${elderId}/account`)).outstandingPaise).toBe(0);
 
     // ── the younger child's family pays part in cash at the counter
@@ -682,7 +682,7 @@ describe('the whole chain, from setup to a closed month', () => {
     await ok(await post(t.cashier, `/cashier-shifts/${shift.shiftId}/close`, { countedPaise: money(1000) }));
 
     // ── import the bank statement: the UPI credit matches itself
-    const csv = `Date,Narration,Chq/Ref No,Withdrawal Amt,Deposit Amt\r\n${dateText(today())},UPI CR PRIYA,UTR CHAIN 001,,5680`;
+    const csv = `Date,Narration,Chq/Ref No,Withdrawal Amt,Deposit Amt\r\n${dateText(today())},UPI CR PRIYA,UTR CHAIN 001,,5575`;
     await t.accountant.agent.post(`${API}/finance/bank-accounts/${t.bank.bankAccountId}/statements`).attach('file', Buffer.from(csv), 'chain.csv').expect(201);
     const matched = await ok<AutoMatchResultDTO>(await post(t.accountant, '/reconciliation/auto-match', { bankAccountId: t.bank.bankAccountId }));
     expect(matched).toMatchObject({ confirmed: 1, unmatched: 0 });
@@ -710,7 +710,8 @@ describe('the whole chain, from setup to a closed month', () => {
 
     // ── an expense with input tax: it waits for the decision, then posts
     const cat = (await getOk<{ code: string; categoryId: string }[]>(t, '/expense-categories')).find((c) => c.code === 'SUPPLIES')!;
-    const expense = await created<ExpenseDTO>(await post(t.accountant, '/expenses', { categoryId: cat.categoryId, taxableValuePaise: money(10000), date: today(), description: 'Printer for the office', locationId: t.moh.locationId, paymentMode: 'BANK', bankAccountId: t.bank.bankAccountId, gstRateBps: 1800 }));
+    const shop = await created<{ vendorId: string }>(await post(t.accountant, '/vendors', { name: 'City Computers', gstin: '03CCCCC0000C1ZU' }));
+    const expense = await created<ExpenseDTO>(await post(t.accountant, '/expenses', { vendorId: shop.vendorId, vendorBillNumber: 'CC-77', categoryId: cat.categoryId, taxableValuePaise: money(10000), date: today(), description: 'Printer for the office', locationId: t.moh.locationId, paymentMode: 'BANK', bankAccountId: t.bank.bankAccountId, gstRateBps: 1800 }));
     expect(expense.state).toBe('PENDING');
     await ok(await post(t.accountant, '/tax/itc-review', { lineIds: [expense.taxLines[0]!.lineId], decision: 'ELIGIBLE', reason: 'Used for the school office' }));
 

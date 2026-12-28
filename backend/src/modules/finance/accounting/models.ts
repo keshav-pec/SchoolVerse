@@ -75,6 +75,10 @@ export interface TaxLineDoc extends BaseDoc, FinanceCommon {
   itcStatus: ItcStatus;
   decidedBy: string | null;
   decisionReason: string | null;
+  /** The vendor's GST number and bill number, and the school's own GST number, as they were when this was entered. */
+  vendorGstin: string | null;
+  vendorBillNumber: string | null;
+  gstin: string | null;
   /** True once the expense or bill it belongs to was reversed. The line stays, for the history, but no report counts it. */
   voided: boolean;
 }
@@ -97,12 +101,16 @@ const taxLineSchema = new Schema<TaxLineDoc>(
     itcStatus: { type: String, enum: ITC_STATUSES, required: true },
     decidedBy: { type: String, default: null },
     decisionReason: { type: String, default: null },
+    vendorGstin: { type: String, default: null },
+    vendorBillNumber: { type: String, default: null },
+    gstin: { type: String, default: null },
     voided: { type: Boolean, default: false },
   },
   baseSchemaOptions('tax_lines'),
 );
 taxLineSchema.index({ tenantId: 1, sourceType: 1, sourceId: 1 });
 taxLineSchema.index({ tenantId: 1, legalEntityId: 1, itcStatus: 1, month: 1 });
+taxLineSchema.index({ tenantId: 1, gstin: 1, date: 1 });
 taxLineSchema.plugin(tenantScopePlugin);
 export const TaxLine = model<TaxLineDoc>('TaxLine', taxLineSchema);
 
@@ -111,6 +119,7 @@ export interface ExpenseDoc extends BaseDoc, FinanceCommon {
   state: ExpenseState;
   categoryId: string;
   vendorId: string | null;
+  vendorBillNumber: string | null;
   locationId: string;
   date: string;
   description: string;
@@ -136,6 +145,7 @@ const expenseSchema = new Schema<ExpenseDoc>(
     state: { type: String, enum: EXPENSE_STATES, default: 'PENDING' },
     categoryId: { type: String, required: true, immutable: true },
     vendorId: { type: String, default: null, immutable: true },
+    vendorBillNumber: { type: String, default: null, immutable: true },
     locationId: { type: String, required: true, immutable: true },
     date: { type: String, required: true, immutable: true },
     description: { type: String, required: true },

@@ -4,6 +4,7 @@ import {
   ACCOUNT_TYPES, AGING_BUCKETS, APPROVAL_ACTIONS, BANK_PURPOSES, BILLING_ROW_STATUSES, CONCESSION_TYPES, CONCESSION_VALUE_TYPES, DOCUMENT_KINDS, FEE_DOCUMENT_STATUSES,
   FEE_CATEGORIES, FEE_FREQUENCIES, LATE_FEE_KINDS, LATE_FEE_PERIODS, LEGAL_FORMS, PLAN_VERSION_STATES, PRICE_MODES, PRORATION_METHODS, STACK_MODES, STUDENT_TYPES, TAX_CATEGORIES,
 } from '../finance';
+import { GSTIN_EXAMPLE, gstinCheckOk } from '../gst';
 import { paginationQuerySchema, uuidSchema } from './common';
 import { optionalDateSchema, optionalText, requiredDateSchema, requiredText } from './fields';
 
@@ -27,10 +28,14 @@ export const IFSC_PATTERN = /^[A-Z]{4}0[A-Z0-9]{6}$/;
 export const FY_CODE_PATTERN = /^(\d{4})-(\d{2})$/;
 export const PERIOD_KEY_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-const gstin = z.preprocess(
-  (v) => (typeof v === 'string' ? emptyToNull(v.trim().toUpperCase()) : v),
-  z.string().regex(GSTIN_PATTERN, { message: 'A GSTIN has 15 letters and numbers, like 03AAAAA0000A1Z5.' }).nullable(),
-);
+/** Format first, then the last character, which is worked out from the other 14. */
+export const gstinSchema = z
+  .string({ message: 'Enter the GSTIN.' })
+  .trim()
+  .toUpperCase()
+  .regex(GSTIN_PATTERN, { message: `A GSTIN has 15 letters and numbers, like ${GSTIN_EXAMPLE}.` })
+  .refine((v) => !GSTIN_PATTERN.test(v) || gstinCheckOk(v), { message: 'This GSTIN has a typing mistake: the last character does not fit the rest. Check it against the certificate.' });
+export const nullableGstinSchema = z.preprocess(emptyToNull, gstinSchema.nullable());
 const pan = z.preprocess(
   (v) => (typeof v === 'string' ? emptyToNull(v.trim().toUpperCase()) : v),
   z.string().regex(PAN_PATTERN, { message: 'A PAN has 10 characters, like ABCDE1234F.' }).nullable(),
@@ -61,7 +66,7 @@ export const updateLegalEntitySchema = z
 export type UpdateLegalEntityData = z.output<typeof updateLegalEntitySchema>;
 
 export const updateTaxProfileSchema = z
-  .object({ gstRegistered: z.boolean().optional(), gstin: gstin.optional(), stateCode: z.string().trim().regex(/^[0-9]{2}$/, { message: 'A state code has 2 digits, like 03.' }).nullable().optional() })
+  .object({ gstRegistered: z.boolean().optional(), gstin: nullableGstinSchema.optional(), stateCode: z.string().trim().regex(/^[0-9]{2}$/, { message: 'A state code has 2 digits, like 03.' }).nullable().optional() })
   .strict()
   .superRefine((v, ctx) => {
     if (v.gstRegistered === true && v.gstin === null) ctx.addIssue({ code: 'custom', path: ['gstin'], message: 'Enter the GSTIN of a GST-registered school.' });
@@ -188,14 +193,20 @@ export const listAuditQuerySchema = paginationQuerySchema.extend({ entityType: z
 
 // ───────────────────────────────────────────────────────────── tax (TAX-01 to 03)
 
+const hsnSac = z.preprocess(emptyToNull, z.string().trim().regex(/^[0-9]{4,8}$/, { message: 'An HSN or SAC code has 4 to 8 digits.' }).nullable()).optional();
+
 export const createTaxCodeSchema = z
   .object({
     code: z.string().trim().toUpperCase().min(2).max(24).regex(/^[A-Z0-9_]+$/, { message: 'Use capital letters, numbers and underscores.' }),
     name: requiredText('Name', 100),
     category: z.enum(TAX_CATEGORIES),
     rateBps: bpsSchema.default(0),
-    hsnSac: optionalText(12),
+    hsnSac,
+    unit: optionalText(20),
+    reason: optionalText(200),
     note: optionalText(200),
+    /** An exempt code only: false when the exemption is not the one for recognised schools. */
+    educationExemption: z.boolean().optional(),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -203,7 +214,8 @@ export const createTaxCodeSchema = z
     if (v.category !== 'TAXABLE' && v.rateBps !== 0) ctx.addIssue({ code: 'custom', path: ['rateBps'], message: 'Only a taxable code has a rate.' });
   });
 export type CreateTaxCodeData = z.output<typeof createTaxCodeSchema>;
-export const updateTaxCodeSchema = z.object({ name: requiredText('Name', 100).optional(), hsnSac: optionalText(12), note: optionalText(200), status: z.enum(['ACTIVE', 'ENDED']).optional() }).strict();
+export const updateTaxCodeSchema = z.object({ name: requiredText('Name', 100).optional(), hsnSac, unit: optionalText(20), reason: optionalText(200), note: optionalText(200), educationExemption: z.boolean().optional(), status: z.enum(['ACTIVE', 'ENDED']).optional() }).strict();
+export type UpdateTaxCodeData = z.output<typeof updateTaxCodeSchema>;
 
 // ───────────────────────────────────────────────────────────── fee heads and plans (FEE-01 to 04)
 

@@ -25,6 +25,8 @@ export * from './schemas/space-allocation';
 export * from './finance';
 export * from './schemas/finance';
 export * from './finance-ops';
+export * from './gst';
+export * from './schemas/gst';
 export * from './schemas/finance-ops';
 export * from './timetable';
 export * from './schemas/timetable';

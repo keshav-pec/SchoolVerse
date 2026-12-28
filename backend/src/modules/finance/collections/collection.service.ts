@@ -22,7 +22,7 @@ import { formatMoney } from '../core/money';
 import { studentLabels } from '../core/people';
 import { postJournal, reverseJournal, type PostLine } from '../core/posting';
 import { loadStudentFor, placementOf, balancesOf } from '../fees/account.service';
-import { issueDocument, nextSeq, type BuiltLine } from '../fees/documents';
+import { issueDocument, lineWithoutGst, nextSeq, type BuiltLine } from '../fees/documents';
 import { FeeDocument, StudentLedgerEntry, type FeeDocumentDoc } from '../fees/models';
 import { advanceOf, advancePools, allocateInTx, drawFromPool, mergeLines, openBills, planOldestFirst, reverseAllocationInTx, type AllocItem } from './alloc';
 import { Collection, CollectionAllocation, PaymentClaim, Receipt, ReceiptCancellation, type CollectionDoc, type PaymentClaimDoc, type ReceiptCancellationDoc, type ReceiptDoc, type CollectionAllocationDoc } from './models';
@@ -580,6 +580,7 @@ export async function returnCheque(ctx: ServiceContext, collectionId: string, da
         const line: BuiltLine = {
           feeHeadId: 'CHEQUE_RETURN', feeItemId: null, description: `Returned cheque charge (${fresh.cheque?.number ?? ''})`, periodKey: null, basePaise: charge, discountPaise: 0, taxableValuePaise: charge, taxCodeId: null, rateBps: 0, priceMode: 'EXCLUSIVE',
           cgstPaise: 0, sgstPaise: 0, igstPaise: 0, taxPaise: 0, totalPaise: charge, incomeAccountId: bankCharges._id, isDeposit: false, explanation: formatMoney(charge), concessionAwardIds: [], sourceKey: `chequereturn:${fresh._id}`,
+          ...lineWithoutGst('A returned cheque charge has no tax code. Ask the accountant whether it needs GST.'),
         };
         await issueDocument(f, db, { kind: 'DEBIT_NOTE', student: { studentId: fresh.advanceStudentId, enrollmentId: null, locationId: placement.locationId, sessionId: placement.sessionId, classOfferingId: placement.classOfferingId }, periodKey: null, issueDate: date, dueDate: date, graceDays: 0, lines: [line], planVersionId: null, runId: null, parentDocumentId: null, journalKey: `chequereturn:${fresh._id}`, memo: `Charge for returned cheque ${fresh.cheque?.number ?? ''}`, correlationId: ctx.requestId }, await rolesMap(f, db));
       }

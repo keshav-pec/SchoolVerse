@@ -11,7 +11,7 @@ import { AcademicSession } from '../../academic/session.model';
 import { ApprovalPolicy, type ApprovalPolicyDoc } from '../core/models';
 import { auditFinance, financeCtx, type FinanceCtx } from '../core/context';
 import { studentLabels } from '../core/people';
-import { calculateTax } from '../tax/tax';
+import { calculateTax } from '../../gst/tax';
 import { applyCreditNote } from './adjustment.service';
 import { computeDiscount, type AppliedAward } from './discount';
 import { awardActiveOn, loadAwards } from './engine';

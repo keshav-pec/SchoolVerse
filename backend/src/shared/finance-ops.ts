@@ -721,6 +721,10 @@ export interface TaxLineDTO {
   taxPaise: number;
   itcStatus: ItcStatus;
   decisionReason: string | null;
+  vendorGstin: string | null;
+  vendorBillNumber: string | null;
+  /** The school's own GST number the purchase belongs to. */
+  gstin: string | null;
 }
 
 export interface ExpenseDTO {
@@ -731,6 +735,7 @@ export interface ExpenseDTO {
   categoryName: string;
   vendorId: string | null;
   vendorName: string | null;
+  vendorBillNumber: string | null;
   locationId: string;
   date: string;
   description: string;

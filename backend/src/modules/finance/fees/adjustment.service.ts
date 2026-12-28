@@ -7,13 +7,12 @@ import type { ServiceContext } from '../../../platform/rbac/tenant-context';
 import { todayFor } from '../../staff/status';
 import { checkApproval, consumeApproval } from '../core/approvals.service';
 import { rolesMap } from '../core/chart.service';
-import { assertInScope, auditFinance, emitFinance, financeCtx, financeScope, fyCodeFor, nextNumber, type FinanceCtx } from '../core/context';
-import type { TaxCodeDoc } from '../core/models';
+import { assertInScope, auditFinance, emitFinance, financeCtx, financeScope, type FinanceCtx } from '../core/context';
 import { formatMoney, proportion } from '../core/money';
 import { postJournal } from '../core/posting';
-import { creditSideOf, issueDocument, nextSeq, priceLine, type BuiltLine } from './documents';
+import { creditSideOf, issueDocument, nextPaperNumber, nextSeq, priceLineOrStop, type BuiltLine } from './documents';
 import { FeeDocument, FeeDocumentLine, FeeHead, FinancialAdjustment, StudentLedgerEntry, type FeeDocumentDoc, type FeeDocumentLineDoc, type FeeHeadDoc } from './models';
-import { TaxCode } from '../core/models';
+import { loadGstBook } from '../../gst';
 
 /**
  * Adjustments (FEE-11). An issued bill never changes. A mistake or a discount after billing is a NEW linked paper:
@@ -65,6 +64,7 @@ function buildCreditLines(requests: CreditRequest[], lines: FeeDocumentLineDoc[]
       feeHeadId: line.feeHeadId, feeItemId: line.feeItemId, description: `Credit: ${line.description}`, periodKey: line.periodKey, basePaise: taxableFixed, discountPaise: 0, taxableValuePaise: taxableFixed, taxCodeId: line.taxCodeId,
       rateBps: line.rateBps, priceMode: line.priceMode, cgstPaise: cgst, sgstPaise: sgst, igstPaise: igst, taxPaise: tax, totalPaise: r.amountPaise, incomeAccountId: line.incomeAccountId, isDeposit: line.isDeposit,
       explanation: tax > 0 ? `${formatMoney(taxableFixed)} + GST ${formatMoney(tax)} = ${formatMoney(r.amountPaise)}` : formatMoney(r.amountPaise), concessionAwardIds: [], originalLineId: line._id, sourceKey: `credit:${creditId}:${line._id}`,
+      gstKind: line.gstKind ?? null, hsnSac: line.hsnSac ?? null, unit: line.unit ?? null, gstin: line.gstin ?? null, gstReason: line.gstReason ?? null,
     };
     return { line, built };
   });
@@ -117,10 +117,11 @@ export async function applyCreditNote(f: FinanceCtx, db: ClientSession, input: C
     ],
   });
 
-  const number = await nextNumber(f, db, 'CN', fyCodeFor(issueDate, f.entity.fyStartMonth));
+  const gstin = built.find((l) => l.gstin)?.gstin ?? null;
+  const number = await nextPaperNumber(f, db, 'CN', issueDate, gstin);
   const base = { tenantId: f.tenantId, schoolId: f.schoolId, legalEntityId: f.legalEntityId };
   await FeeDocument.create(
-    [{ _id: creditId, ...base, number, studentId: current.studentId, enrollmentId: current.enrollmentId, locationId: current.locationId, sessionId: current.sessionId, classOfferingId: current.classOfferingId, kind: 'CREDIT_NOTE', periodKey: current.periodKey, issueDate, dueDate: issueDate, graceDays: 0, overdueAfter: issueDate, basePaise: built.reduce((s, l) => s + l.basePaise, 0), discountPaise: 0, taxableValuePaise: built.reduce((s, l) => s + l.taxableValuePaise, 0), cgstPaise: built.reduce((s, l) => s + l.cgstPaise, 0), sgstPaise: built.reduce((s, l) => s + l.sgstPaise, 0), igstPaise: built.reduce((s, l) => s + l.igstPaise, 0), totalPaise: total, paidPaise: 0, creditedPaise: 0, balancePaise: 0, status: 'SETTLED', planVersionId: current.planVersionId, runId: null, parentDocumentId: current._id, journalId: journal._id, createdBy: f.system ? null : f.userId }],
+    [{ _id: creditId, ...base, number, studentId: current.studentId, enrollmentId: current.enrollmentId, locationId: current.locationId, sessionId: current.sessionId, classOfferingId: current.classOfferingId, kind: 'CREDIT_NOTE', periodKey: current.periodKey, issueDate, dueDate: issueDate, graceDays: 0, overdueAfter: issueDate, basePaise: built.reduce((s, l) => s + l.basePaise, 0), discountPaise: 0, taxableValuePaise: built.reduce((s, l) => s + l.taxableValuePaise, 0), cgstPaise: built.reduce((s, l) => s + l.cgstPaise, 0), sgstPaise: built.reduce((s, l) => s + l.sgstPaise, 0), igstPaise: built.reduce((s, l) => s + l.igstPaise, 0), totalPaise: total, paidPaise: 0, creditedPaise: 0, balancePaise: 0, status: 'SETTLED', planVersionId: current.planVersionId, runId: null, parentDocumentId: current._id, journalId: journal._id, heading: 'CREDIT_NOTE', gstin, createdBy: f.system ? null : f.userId }],
     { session: db },
   );
   await FeeDocumentLine.create(built.map((l, i) => ({ ...base, documentId: creditId, studentId: current.studentId, lineNo: i + 1, qty: 1, ...l })), { session: db, ordered: true });
@@ -148,13 +149,12 @@ export async function createAdjustment(ctx: ServiceContext, documentId: string, 
   if (data.type === 'DEBIT_NOTE') {
     if (doc.kind === 'CREDIT_NOTE') throw new AppError('ADJUSTMENT_INVALID', 'A debit note cannot be added to a credit note.');
     const heads = new Map((await FeeHead.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId, _id: { $in: data.lines.map((l) => l.feeHeadId) } }).lean<FeeHeadDoc[]>()).map((h) => [h._id, h]));
-    const codes = new Map((await TaxCode.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId }).lean<TaxCodeDoc[]>()).map((c) => [c._id, c]));
+    const gst = await loadGstBook(f);
     const debitId = randomUUID();
     const lines = data.lines.map((l, i) => {
       const head = heads.get(l.feeHeadId);
       if (!head) throw AppError.validation({ [`lines.${i}.feeHeadId`]: 'This fee head was not found.' });
-      if (!head.isRefundableDeposit && !head.taxCodeId) throw new AppError('TAX_CODE_MISSING');
-      return priceLine({ head, taxCode: head.taxCodeId ? codes.get(head.taxCodeId) ?? null : null, basePaise: l.amountPaise, discountPaise: 0, intraState: true, description: l.description, periodKey: doc.periodKey, feeItemId: null, sourceKey: `debit:${debitId}:${i}`, explain: [], awardIds: [] });
+      return priceLineOrStop({ gst, head, date: issueDate, locationId: doc.locationId, basePaise: l.amountPaise, discountPaise: 0, description: l.description, periodKey: doc.periodKey, feeItemId: null, sourceKey: `debit:${debitId}:${i}`, explain: [], awardIds: [] });
     });
     return withTransaction(async (db) => {
       const roles = await rolesMap(f, db);
