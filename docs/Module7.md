@@ -49,7 +49,7 @@ Status: complete (Parts 1–4). Routes and screens: end of this file. Operations
 | Employee attendance | Monthly paid-days summary, typed or CSV; missing is an exception | Attendance feed |
 | Bank files | One generic CSV; making it pays nobody | Bank layouts |
 | GST | Classification, calculation, ITC register, summaries and "working copy" CSVs. No e-invoice, e-way bill, filing or Rule 42/43 maths | Filing connectors |
-| "Apply advance automatically at next bill" | Not built (apply by hand) | Setting |
+| Using an advance on older unpaid bills | By hand. Money paid ahead is used by the next new bill by itself | Setting |
 | Import, events, MFA | CSV in one request; `outbox_events`; MFA skipped | Excel, broker, MFA |
 
 ## Behaviour worth knowing
@@ -69,7 +69,7 @@ Status: complete (Parts 1–4). Routes and screens: end of this file. Operations
 - **Expenses and GST:** expense input tax defaults to NEEDS_REVIEW and blocks posting and approval until decided (Claim / Don't Claim). Vendor state decides CGST + SGST or IGST. A GST payment needs a `head` and can't exceed what is owed or available; PAY_LIABILITY credits the bank, USE_ITC credits input GST. Reports say "Working copy — not a filed return".
 - **Close:** close readiness lists BLOCKER and WARNING checks with fix links; `CLOSE_BLOCKED` names the blocking ones. Close and reopen use `checkApproval`; locking is final. A closed period refuses back-dated journals (`PERIOD_CLOSED`); a reversal of an old journal goes into the open month. Opening balances: one CSV (`kind,reference,debit,credit`), must balance, once per entity. A manual journal's approval is bound to its lines by a hash.
 - **Reports and search:** each report states its basis (posted journals vs money received) and ties back to journal lines; CSV formula cells are escaped and exports need `finance:report:export`. Finance search is filtered by permission and field (no salary hits without payroll permission). Needs Attention groups: Fee Setup, Billing, Collections, Banking, Payroll, Payouts, Approvals, Tax, Close.
-- **UI (after the simplification pass, 2026-12-15):** Finance group, eight items: **Overview** (money tiles, the **To do** list that used to be Needs Attention, "Finish the setup" only while something is missing; rarely used numbers behind Show More Numbers), **Student Fees** (Students, Billing with Corrections to bills, Fee Plans, Concessions, **Late Fees**; student account page and family view), **Collect Payments** (Take Payment, To Check = verification + cheques, Receipts & Refunds, My Shift), **Payroll** (Monthly Payroll in numbered steps: Days Worked → Work Out Salaries → Pay Salaries → Payslips; Salary Setup with advances; Reports), **Expenses**, **Bank Matching**, **Reports & Books** (Reports, GST, Month Close, Books = Entries / Account Ledger / Trial Balance) and **Settings** (Setup Checklist, School & Tax, Bank & Cash, Years & Accounts, Approvals & Access). `/me/salary` for employees; Fees, Report Payment and Receipts for parents. Shared pieces in `components/finance/` (`Money`, `ReportTable`, `ExplainDrawer`, `ApprovalBanner` …), `features/finance/approval-flow.tsx` (`useApprovalFlow`) and `features/finance/tab-param.ts` (`useTabParam`: the tab in the address, with old tab names as aliases). Wording in `features/finance/help-copy.tsx`.
+- **UI:** eight Finance items, listed under "Routes and screens". Shared pieces: `components/finance/` (`Money`, `MoneyField`, `ReportTable`, `ExplainDrawer`, `ApprovalBanner`, `ReasonDialog`, `ExceptionHeader`, `ImpactPreview`, `FinanceStatusPill`), `features/finance/approval-flow.tsx` (`useApprovalFlow`), `features/finance/tab-param.ts` (`useTabParam`: the tab in the address, with old tab names as aliases), `useCampusRuns(month)` in `payroll/shared.tsx` (payroll runs of the campus in the bar; use it instead of `runs.items[0]`). `ErrorBanner` turns error codes into plain words with a link to the fix. Wording in `features/finance/help-copy.tsx`.
 - **Seed:** `finance.seed.ts` and `finance-ops.seed.ts`. `accounts@greenfield.demo` = Accountant + Fee Manager + Collector + Payroll Officer; `approver@` is linked to the Principal (ADM-001) for Mohali scope. Deliberate exception students (default seed only) are Class 8 students outside the demo parent's family.
 - **E2E:** `finance.spec.ts` runs its blocks in order on one shared database: the whole chain (closes October) → fees and billing → limits → collecting money → reconciliation → visual. They call `financeBar(page)` to pick 2026-27 + Mohali (the academics spec activates a newer session). People specs hire Mohali staff with no salary, so the chain holds anyone with "No salary set". Use `exact: true` for "Approve" (approver@'s account menu says "Anita Kapoor"). `pickOption` needs a regex when an option has a `hint`.
 - **Tests:** `finance.test.ts` (foundation, tax, fees, billing), `finance-money.test.ts` (collections, banking), `finance-spending.test.ts` (payroll, expenses, GST), `finance-books.test.ts` (close, reports, invariants, the whole chain). Frontend helper `renderFinance(route, handlers, session?)` with `staffWith([...bundles])`.
@@ -87,181 +87,65 @@ Status: complete (Parts 1–4). Routes and screens: end of this file. Operations
 
 ## Routes and screens
 
-Moved here from the README. New parts add theirs to this section.
-
-### Parts
-
-| Part | Scope | Status |
-|---|---|---|
-| 1 | Finance foundation: legal entity, years and periods, chart of accounts, bank accounts, immutable journal engine, approvals and audit, GST classification and calculation, fee heads, versioned plans, auto-assignment, concessions, late fees, proration, idempotent billing runs, bills, adjustments, student ledger with balance explanation, parent fee reads (API) | ✅ Done |
-| 2 | Finance workspace: Setup Checklist and guided setup, School & Tax, Chart, Years, Bank & Cash, Approvals, Access, fee plan builder, smart assignment, concessions, exception-first billing, adjustments, student accounts with Explain This Balance, family view, parent fee view | ✅ Done |
-| 3 | Collections, banking, payroll, expenses, GST, close and reports (API) | ✅ Done |
-| 4 | Collections, banking, payroll, tax, close and reports screens, My Salary, parent payment reports, e2e (the whole chain), finance-data security gate | ✅ Done |
-
-### Finance screens (Part 2)
+Every finance screen follows one bar: a bold **financial year**, its dates and school year, and the campus. The school year is the one that shares the most days with the financial year (`sessionForYear` in `features/finance/context.tsx`). Picking a year also moves the Students screens. Changing campus or year starts the screen fresh.
 
 | Route | Who | What |
 |---|---|---|
-| `/finance` | `finance:view` | **Finance Overview:** three tiles (Billed this month, Outstanding, Overdue), the Setup Checklist card with a fix link for what is missing, and how late the unpaid bills are. |
-| `/finance/fees` | `finance:view` | Tab in the address (`?tab=`): **Accounts** (default), **Billing**, **Fee Plans**, **Concessions**, **Adjustments**. |
-| `/finance/fees?tab=accounts&family=:personId` | `finance:view` | The family view: each linked child on their own line, with an added-up total. "Each child has a separate account." |
-| `/finance/fees/students/:studentId` | `finance:view` | One student's account: Billed, Concession, Tax, Paid, Outstanding, Overdue, plus Advance and **Expected later** kept apart. Bills, timeline, **Explain This Balance**, Download Statement, Fee Options, and (Part 4) **Collect**, **Report Claim**, **Refund**, **Send Reminder**. |
-| `/finance/settings` | `finance:view` | Tab in the address: **Setup Checklist** (default, with **Guide Me** and **Use The Standard Setup**), **School & Tax**, **Chart of Accounts**, **Years & Periods**, **Bank & Cash**, **Approvals**, **Access** (only for `finance:access:manage`). |
-| `/parent/fees` | Parent | "Total due ₹8,500: Aarav ₹5,000 · Riya ₹3,500", each child's bills with the maths, and **How to pay**. Only children whose parent link allows fees are shown. |
+| `/finance` | `finance:view` | **Overview:** money tiles (rarely used ones behind Show More Numbers), the **To do** list (every group from the API, each row with a **Fix**; sidebar badge), "Finish the setup" only while something is missing |
+| `/finance/fees?tab=` | `finance:view` | **Student Fees**: Students `accounts`, Billing `billing` (with corrections to bills), Fee Plans `plans`, Optional Fees `optional`, Concessions `concessions`, Late Fees `latefees`. `&family=:personId` is the family view |
+| `/finance/fees/students/:studentId` | `finance:view` | One student: Billed, Concession, Tax, Paid, Outstanding, Overdue; Advance and *Expected later* kept apart. Bills, timeline, **Explain This Balance**, Download Statement, Fee Options, Collect, Report Claim, Refund, Send Reminder |
+| `/finance/collect?tab=` | `finance:view`, each tab its own permission | **Collect Payments**: Take Payment `take`, To Check `verify` (claims, counter payments, cheques), Receipts & Refunds `receipts`, My Shift `shift` |
+| `/finance/payroll?tab=` | any payroll permission | **Payroll**: Monthly Payroll `month` with numbered steps (`&step=inputs\|run\|pay\|payslips`: Days Worked → Work Out Salaries → Pay Salaries → Payslips), Salary Setup `setup` (with advances and loans), Reports `reports`. A run is for the campus in the bar |
+| `/finance/expenses` | `finance:expense:record` | **Expenses**: Add Expense in one panel, Vendors & Bills, part payments, aging |
+| `/finance/banking` | `finance:reconciliation:manage` | **Bank Matching**: import a statement, match by itself, fix the exceptions in the inspector (bank line beside our record), printable reconciliation statement. `/finance/banking/imports/:importId` is one file |
+| `/finance/accounting?tab=` | accounting, report, tax or close permission | **Reports & Books**: Reports `reports`, GST `gst` (moves to its own page in Module 8), Month Close `close`, Books `books` (`&view=entries\|ledger\|trial`) |
+| `/finance/settings?tab=` | `finance:view` | **Settings**: Setup Checklist `checklist` (**Guide Me** in four steps, **Use The Standard Setup**), School & Tax `school`, Bank & Cash `bank`, Years & Accounts `accounts`, Approvals & Access `approvals` |
+| `/me/salary` | any employee login | **My Salary**: own published payslips, advance recovery, tax declaration |
+| `/parent/fees` | Parent | Total due per child, each bill with its sums, how to pay, **Report a Payment** ("Awaiting school verification" until checked), Receipts |
 
-The **year and campus bar** is the Module 4 bar with one more box, the **financial year** ("FY 2026-27"), remembered on the device. Nobody picks a campus or year again inside a form.
+**Finance search** in the top bar (`finance:view`) finds a receipt, UTR, cheque, student, bill, vendor or payslip. **Old addresses** still work: `/finance/attention` and `/finance/tax` redirect, and old `?tab=` names open the merged tab.
 
-**Reusable pieces** (`frontend/src/components/finance/`, Part 4 reuses them): `Money` and `MoneyField` (rupees in, whole paise out; `lib/money.ts` is the only place money is turned into text and back), `FinanceStatusPill` (one word and colour per state), `ExceptionHeader` ("2,796 ready · 54 need attention"), `ImpactPreview` ("what will change" in rupees), `ExplainDrawer`, `ApprovalBanner`. Wording for these screens is in `frontend/src/features/finance/help-copy.tsx`; `ErrorBanner` turns `PERIOD_CLOSED`, `TAX_CODE_MISSING`, `PLAN_CONFLICT`, `APPROVAL_REQUIRED` and `SELF_APPROVAL_BLOCKED` into plain words with a link to the fix.
+### Fee plans
 
-**Billing** is exception-first: pick the month and classes, **Check**, look only at "Needs a look" (grouped by reason, each with Choose Plan, Add Tax Code or Skip), then **Issue N Bills**. The confirm shows the money first and sends the checked count and total with an `Idempotency-Key`, so pressing twice or reloading never bills anyone twice. A second Check for the same month reads "0 ready".
+- **Publish straight away.** Publish checks the plan as it stands on the screen, shows how many students it covers and the money expected, then asks to confirm. Any later edit throws that check away. Problems open a pop-up with **Save As Draft**, **Fix It Now** and **Open Fee Types**; nothing is saved until the person chooses.
+- **Classes** can change until the first publish. A new version that starts today or later begins the day after the running one.
+- **Drafts** are deleted (**Delete Draft**: a plan never published goes for good; a draft of a running plan goes alone). **Published plans** can only be archived and brought back (`PLAN_CONFLICT` when another plan now covers the same students).
+- **Tiers:** a fee line can have up to 20 named amounts ("Up to 5 km ₹800") and is then always optional. A tier keeps its `key` across versions, so students stay on it. The same fee type on two optional lines is refused (`OPTIONAL_TWICE`).
+- **Optional fees** are ticked by **fee type**, so a tick carries over to the next plan version. A tiered fee with no valid tier is never guessed: the billing row says `TIER_MISSING` with **Pick Tier**.
 
-**Things that differ from the plan.**
-- The Accounts list and the Overview tiles need two small API reads that Part 1 did not have: `GET /finance/accounts` (students of one campus with Billed, Paid, Outstanding, Overdue, found by name, admission number or parent, no Students permission needed) and `GET /finance/pulse` (billed this month).
-- Concession proof: when a rule needs a document, the award form picks one from the student's own Documents (so it needs `student:view`). Others are told to ask the office to upload it first. There is no upload endpoint in finance yet.
-- The guided first-time flow reuses the real tabs inside a dialog, so what is saved in it is saved for good. Back and Skip are always there.
+### Billing, late fees and payments
 
-### Finance screens (Part 4)
+- **Billing:** pick the month and classes, **Check**, look only at "Needs a look", then **Issue N Bills**. A run for some classes ignores other classes' students. A bill made after its plan's due day is due 10 days after its bill date (`LATE_BILL_DUE_DAYS`).
+- **Late fee rules:** several can be on. Each has an amount or percent, how often, days of grace, an optional most-it-can-reach, and which campuses and classes (`locationIds`, `classIds`; empty = all). The **most specific** rule wins (classes, then campus, then school); two at the same level for the same bills are refused (`LATE_FEE_RULE_OVERLAP`). A rule is turned off, never deleted. **Check Who Gets One**, then **Charge**: nothing is charged by itself, and never twice.
+- **Taking a payment:** open bills list their fee types. **Add All** puts brothers and sisters on one payment; one payment covers one family only.
+- **Paying ahead:** ticked coming months become allocations with `asAdvance: true`, one per child, in order. `commitRun` uses that money for the new run's bills only. If the month is closed for entries, the bill stands and the advance stays. `advancePools` (`collections/alloc.ts`) works out each child's part.
+- **Concession proof** is picked from the student's own Documents (needs `student:view`).
 
-| Route | Who | What |
-|---|---|---|
-| `/finance/attention` | `finance:view` | **Needs Attention**: every group from the API (fee setup, billing, collections, banking, payroll, payouts, approvals, tax, close), each row with a **Fix** that opens the exact screen. Sidebar badge. "Nothing needs attention." when empty. |
-| `/finance/collect` | `finance:view` (each tab its own permission) | Tab in the address: **Take Payment** (one screen: find a student or family, open bills oldest first, method, live breakdown, "₹1,500 will be kept as advance", Open Shift right there for cash, **Save Payment** / **Save And Verify**, a result card with Print, Share, Download, Next Payment; double-click safe), **Waiting for Verification** (claims and counter payments, oldest first, the suggested bank line, duplicate warning, Fast Verify, Verify, Mismatch, Reject), **Cheques**, **Receipts** (cancel with approval), **Refunds** (refundable amount and why, approve, Record Payment), **My Shift** (close with counted cash, the shortage in rupees, supervisor sign-off and bank deposit). **Send Reminders** previews who and how much. |
-| `/finance/banking` | `finance:reconciliation:manage` | Account picker, the headline ("432 imported · 407 matched · 18 waiting for verification · 4 amount mismatches · 3 possible duplicates"), **Resolve N Exceptions**, **Import Statement**, **Match Automatically**, the **Reconciliation Inspector** (bank line vs SchoolVerse record, confidence and reasons in words, Confirm, Pick Another, Verify And Match, Record Bank Charge, Record Interest, Ignore with approval), timing differences apart, system matches folded with **Undo**, and a printable **Reconciliation statement**. `/finance/banking/imports/:importId` shows one file. |
-| `/finance/payroll` | any payroll permission | Tabs: **Payroll Runs** (headline, Gross / Deductions / Employer Cost / Net, change vs last month, Needs action first with a fix per person, Ready folded, **Salary Explanation** drawer, Approve by a different person, **Finalize** with the journal effect in rupees), **Salary Setup** (statutory rules with a red "Demo values" banner, structures, **Assign Suggested Salaries**, pay changes with approval), **Inputs** (month grid, **Mark Everyone Present**, CSV import), **Advances**, **Payments** (**Create Payment Batch**, **Download Bank File** "does not pay anyone", **Record Payment**, a second person **Verifies**; **Full & final**), **Payslips** (**Publish Payslips**), **Reports**. The month and campus follow the address and the bar. |
-| `/finance/expenses` | `finance:expense:record` | **Add Expense** in one panel (amount, category, date, vendor, receipt photo; campus and account filled in; GST only when ticked, with Claim / Don't Claim / Decide Later), recent expenses with Approve/Reject; **Vendors & Bills** (vendors with what is owed, bank change needs approval, vendor bills, part payments, aging). |
-| `/finance/tax` | `finance:tax:*` or `finance:report:view` | Month picker, **Needs Review** first (ITC decisions in bulk), Outward Summary, Exempt Fees, ITC Register, Liability Summary, HSN, CSV labelled "Working copy — not a filed return", GST payments. |
-| `/finance/accounting` | `finance:accounting:view`, `finance:report:view` or `finance:period:close` | **Journals** (open one to see its lines and the source it came from; New Entry with approval), **Ledger**, **Trial Balance** (green "Balanced"), **Close** (readiness: Must fix / Can accept / Good to know with a Fix button; Close Period and Reopen need a second person; opening balances import with a balance check), **Reports** (each with its basis line and a CSV button for `finance:report:export`). |
-| `/me/salary` | any employee login | **My Salary**: each published payslip (Gross, Deductions, Net Pay, payment status, View Breakdown, Download Payslip), advance recovery, a simple tax declaration. Only the signed-in person; the API reads them from the session. |
-| `/parent/fees` | Parent | Adds **Report a Payment** (child, amount, date, UPI or bank reference, screenshot) that says **"Awaiting school verification"** until the school checks it, then "Payment verified · Receipt available" with the receipt, and a **Receipts** list. |
+### Payroll, vendors and month close
 
-The **finance search** box in the top bar (people with `finance:view`) finds a receipt, UTR, cheque, student, bill, vendor or payslip. Reusable pieces added: `ReportTable` (basis line, totals, CSV), `useApprovalFlow` (the "Waiting for an approver" banner and the "… Again" button), `ChoiceCards`, `PaymentResultCard`, `PayslipLines`.
+- Payroll has no "Send For Approval" step: a calculated run with no blockers waits for a different person to press Approve. Full & Final sits behind "Someone left the school?".
+- The quick expense form pays now (bank or cash); "pay later" is a vendor bill. The API still has UNPAID. `?open=true` lists PENDING vendor bills too. New vendor bank details apply by themselves once approved.
+- Month Close opens on the oldest finished open month. The current month can't be closed from the screen (the API allows it; tests use that). Reopen and Lock For Good sit behind **Reopen This Month**; opening balances behind "Moving from another system?".
 
-**Things that differ from the plan.**
-- Two small API reads were added: `GET /finance/verification-queue` (claims and counter payments, oldest first, each with the bank line that looks like it, `finance:collection:verify`) and a `paymentStatus` on the employee's own payslips (`GET /me/payslips`). Close readiness also says who closed the month.
-- An approved request is used by the same person asking again for exactly the same change, so closing a dialog never loses an approval (`checkApproval`).
-- Payroll has no separate "Send For Approval" step on the server: a calculated run with no blockers simply waits for a different person to press Approve, and the screen says so.
-- A monthly payroll run is for the campus in the bar at the top.
-- A vendor's new bank details apply by themselves once approved; nothing else is saved by that request.
+### Form behaviour (use it on every new finance screen)
 
-Runbook for the finance office and on-call: [`docs/FINANCE_RUNBOOK.md`](docs/FINANCE_RUNBOOK.md).
+- **`SaveButton`** (`components/sv/save-button.tsx`) is never grey. Pressing it says what is missing (`needs`) or wrong (`problem`) and sends nothing.
+- **`ChipPicker`** (tick several) and **`FilterPills`** (pick one view) from `components/sv/chips.tsx`; **`ReasonDialog`** for every "say why"; `todayLocal()` and `formatMonth()` from `lib/format.ts`.
+- Lists show an error with Retry, never an empty list. An error shown in the form isn't repeated in a toast (`quiet: true`).
 
-### Simplification pass and late fee rules
-
-The finance screens were simplified without removing any job. Fewer places to look: 10 sidebar items became 8 and about 35 tabs became 22. Every old address still lands in the right place.
-
-| Before | Now |
-|---|---|
-| `/finance/attention` (Needs Attention) | The **To do** card on `/finance` (the sidebar badge moved to Overview). The old address redirects. |
-| `/finance/tax` (Tax & GST) | `/finance/accounting?tab=gst`. The old address redirects. GST payments are behind **Record GST Payment**. |
-| Accounting & Reports: Journals, Ledger, Trial Balance, Close, Reports | **Reports & Books**: Reports (first), GST, Month Close, Books (`?view=entries\|ledger\|trial`). `?tab=journals\|ledger\|trial` open Books. |
-| Student Fees: Accounts, …, Adjustments | Students, Billing, Fee Plans, Concessions, **Late Fees** (`?tab=latefees`). Corrections to bills (credit and debit notes, **Correct A Bill**) sit on Billing; `?tab=adjustments` opens Billing. The Assign fee plans panel shows on Students only when somebody needs a plan. |
-| Collect: Take Payment, Waiting for Verification, Cheques, Receipts, Refunds, My Shift | Take Payment, **To Check** (verification + cheques), **Receipts & Refunds**, My Shift. `?tab=cheques\|pending` → To Check, `?tab=refunds` → Receipts & Refunds, `?tab=shifts` → My Shift. |
-| Payroll: Payroll Runs, Salary Setup, Inputs, Advances, Payments, Payslips, Reports | **Monthly Payroll** with numbered steps (`?tab=month&step=inputs\|run\|pay\|payslips`), **Salary Setup** (with Advances and loans), Reports. Old `?tab=` names open the matching step. |
-| Settings: Checklist, School & Tax, Chart, Years, Bank & Cash, Approvals, Access | Setup Checklist, School & Tax, Bank & Cash, **Years & Accounts**, **Approvals & Access**. The guided setup has four steps. |
-| Banking | Shown as **Bank Matching** (same address). |
-
-The server's Fix links (`attention.service.ts`, `close.service.ts`, `gst.service.ts`, `readiness.service.ts`) point at the new names. Several of them pointed at tab names that never existed (`?tab=pending`, `?tab=shifts`, `?tab=salaries`, `?tab=school-tax`, `?tab=opening` …); those now land right too.
-
-**Late fee rules** (`/finance/fees?tab=latefees`, FEE-07):
-
-- A school can have **several rules switched on**. Each has a name, a fixed amount or a percent of what is unpaid, how often (once, every day, every month), days of grace, an optional most-it-can-reach, and which bills: every campus or one, every class or some (`locationIds`, `classIds`; empty = all; classes are the stable `classId`).
-- A bill uses the **most specific** switched-on rule that covers it: chosen classes beat a chosen campus, which beats the whole school. Two switched-on rules at the same level that cover the same bills are refused with `LATE_FEE_RULE_OVERLAP` (on create, on change, and on turning a rule back on).
-- A rule is turned off and on, never deleted. Rules made before this pass have no name (shown as "Late fee") and cover the whole school. Kind and fee head can now be changed; late fees already charged keep the sum written on them.
-- The screen: the rules in one sentence each ("₹100 once, starting 5 days after the due date."), **Use ₹100 After 5 Days** when there is none, a form with a live example ("a ₹5,000 bill paid 20 days after the due date gets ₹100"), the late-fee fee type picked for you (behind More Options), and **Charge late fees**: Check Who Gets One (each line with its rule and sum), then Charge with a confirm. Nothing is charged by itself, and pressing it twice never charges twice. The old Late Fee Preview drawer on Billing is gone.
-- The preview items carry `policyId` and `ruleName`. Seed: one rule, "Late fee for the whole school".
-
-### Demo-ready pass (2026-12-18)
-
-Fixes and tidy-ups before the product demo. No feature was removed; a few rarely used ones moved behind a button.
-
-- **Billing:**
-  - A run for some classes no longer marks students of other classes "not enrolled". Only students with no open enrollment at all get `STUDENT_NOT_ENROLLED`.
-  - A bill made after its plan's due day is due **10 days after its bill date** (`LATE_BILL_DUE_DAYS`), so it is never overdue on the day it is made.
-  - `GET /finance/billing-runs` adds `issuedTotalPaise`. Past runs show "Every class · 35 bills · ₹1.28 lakh" for this campus, without cancelled runs.
-  - The bill journal memo names the month ("Fee bill for November 2026").
-- **Vendor bills:** `?open=true` includes PENDING bills, so a bill waiting for approval is listed with its Approve button. Pills read "To Pay" and "Waiting for Approval". The Pay dialog skips pending bills.
-- **Expenses:** the quick form offers Paid from bank or Paid in cash only. "Pay later" points to a vendor bill. The UNPAID mode still works in the API.
-- **Payroll:**
-  - `useCampusRuns(month)` (`payroll/shared.tsx`): another campus's run no longer hides this campus's Start Payroll.
-  - Same net pay reads "Net pay is the same as October."
-  - Statutory rules read as sentences.
-  - Full & Final sits behind "Someone left the school? Settle Full & Final".
-  - Advances are one card.
-- **Month Close:** the month in view defaults to the oldest finished open month. A month that has not ended shows "still running" instead of Close Period. Reopen and Lock sit behind **Reopen This Month**. Opening balances sit behind "Moving from another system?".
-- **Smaller tidy-ups:**
-  - Approval rules are one line each with **Change**.
-  - Bank Matching shows only the counts that are not zero.
-  - Reports start at the year's first day, name a one-month period, and list income, spending and surplus under the table.
-  - The repeated GST "Working copy" banner is gone ("Download Working Copy").
-  - Empty supervisor cards are hidden, and the fee-plan cards are tighter.
-- **Clean seed** (`npm run seed`): see `DEMO_DATA.md`. The default (test and e2e) seed keeps its deliberate exceptions.
-
-### Publish-first and consistency pass (2026-12-25)
-
-**Fee plans: publish right away.** A plan no longer has to be saved as a draft before it can be published.
-
-- **Publish** checks the plan as it stands on the screen, shows how many students it covers and the money expected, and publishes after a confirm. Any later edit throws the old check away, so the prices published are always the prices on the screen.
-- When something is wrong, the pop-up "This plan cannot be published yet" lists it in words, with **Save As Draft**, **Fix It Now** and **Open Fee Types** (when a fee type needs a tax code). Nothing is saved until the person chooses.
-- Closing with unsaved changes asks first.
-- **Classes** can be changed until the first version is published.
-- **Archive Plan** and **Bring Back**: archived plans sit behind "Show Archived Plans (N)". Bringing one back is refused (`PLAN_CONFLICT`) when another plan now covers the same students, and an archived plan cannot be published.
-- A new version of a plan that starts today or later begins the day after it (it used to be refused every time).
+### API routes added after the first build
 
 | Route | What it does |
 |---|---|
-| `POST /finance/fee-plans/check` (`finance:fee_plan:manage`) | Checks a plan that may not be saved yet. Saves nothing. Returns `{ ok, problems: [{ code, message, itemIndex? }], impact: { students, expectedPaise } }`. |
-| `PATCH /finance/fee-plans/:id` | Now also takes `appliesTo` (only before the first publish) and brings an archived plan back. |
+| `GET /finance/accounts` · `GET /finance/pulse` | Students of a campus with their amounts; billed this month |
+| `GET /finance/verification-queue` (`finance:collection:verify`) | Claims and counter payments, oldest first, with the likely bank line |
+| `POST /finance/fee-plans/check` | Checks an unsaved plan. Returns `{ ok, problems, impact: { students, expectedPaise } }` |
+| `PATCH /finance/fee-plans/:id` | Also takes `appliesTo` (before the first publish) and brings an archived plan back |
+| `DELETE /finance/fee-plan-versions/:id` | Deletes a draft. Returns `{ planDeleted }` |
+| `GET /finance/optional-fees?sessionId&locationId&classId?&feeHeadId?` · `POST /finance/optional-fees` | Who pays an optional fee; up to 500 ticks at once, returns `{ done, skipped }` |
+| `PATCH /finance/students/:id/assignment` | Also takes `tierChoices: [{ itemId, tierKey }]` |
+| `POST /finance/collections` | `allocations[].asAdvance` pays ahead for that child (never with a `documentId`) |
+| `GET /finance/billing-runs` · `POST /finance/billing-runs/:id/commit` | Also return `issuedTotalPaise` · `advanceUsedPaise` |
+| `GET /finance/fee-documents?withLines=true` | Adds the fee lines to each bill in the list |
 
-**The same behaviour on every finance screen:**
-
-- **`SaveButton`** (`components/sv/save-button.tsx`): the main button of a form is never grey. Pressing it says "Still needed: Amount, Category." (`needs`) or what is wrong (`problem`), and sends nothing.
-- **`ChipPicker`** (tick several) and **`FilterPills`** (pick one view), in `components/sv/chips.tsx`.
-- **`ReasonDialog`** (`components/finance/reason-dialog.tsx`): every "say why" pop-up.
-- `todayLocal()` and `formatMonth()` in `lib/format.ts` replace the copies in each screen.
-- Every list shows an error with a Retry, not an empty list. Errors shown in a form are not repeated in a toast.
-- Changing the campus or school year starts the screen fresh, so nothing typed for one campus is saved to another.
-
-**Edge cases now handled:**
-
-- **Expenses:** a receipt photo that fails to upload is said out loud and can be sent again. A GST % that is not a number is refused (it counted as 0).
-- **Vendors:** lines can be removed. A payment above what is left, or a due date before the bill date, is stopped on the screen.
-- **Payroll:** assigning many salaries carries on past one failure and lists who failed. Days that are not numbers are refused (they were saved as 0). Repayments cannot exceed what is left. Cancel Run asks first.
-- **Books and settings:** Lock For Good and switching an account off ask first. "To" before "From" is explained.
-
-### Tiers, optional fees, one year, and paying ahead (2026-12-26)
-
-**Fee plans**
-
-- **Delete Draft** (with a confirm) replaces Archive Plan on drafts. A plan that was never published goes for good. A draft of a running plan goes alone, and the running version stays. Published plans can only be archived.
-- **New Version** no longer fails when a fee type was switched off since. The draft is made, and Publish names the line to fix. A generic "Some fields need your attention." now shows the server's own field messages.
-- **Tiers:** a fee line can have up to 20 named amounts ("Up to 5 km ₹800"). A line with tiers is always optional. A tier keeps its `key` from version to version, so students stay on their tier when its price or name changes. The bill line reads "Transport Fee, Up to 5 km (Nov 2026)".
-- The same fee type on two optional lines is refused (`OPTIONAL_TWICE`).
-
-**Optional fees**
-
-- A tick is matched by **fee type**, not by line, so it carries over to the next version of the plan.
-- A student who pays a tiered fee but has no valid tier is not billed a guessed price: the row needs attention with `TIER_MISSING` and the fix **Pick Tier**.
-
-**One year for Finance**
-
-- The bar shows one bold financial year, its dates and its school year. The school year is the one that shares the most days with it (`sessionForYear` in `features/finance/context.tsx`). Picking a year also moves the Students screens. "Not this year" shows on any other year.
-- Finance screens read the school year from `useStudentContext()` as before; `StudentContextOverride` puts the derived one there.
-
-**Taking a payment**
-
-- Each open bill lists its fee types on the page. **Add All** puts every brother and sister on the payment. One payment still covers one family only.
-- **Pay For Coming Months:** ticked months become allocations with `asAdvance: true`, one per child. Months are paid in order.
-- **Money paid ahead is used by the next bill by itself.** `commitRun` applies it to that run's bills only; older unpaid bills are not touched. If the month is closed for entries, the bill stands and the advance stays.
-- One payment can hold money for two children. `advancePools` (`collections/alloc.ts`) works out each child's part from the ledger.
-- The payer's name is behind a button.
-
-| Route or screen | What it does |
-|---|---|
-| `/finance/fees?tab=optional` | Optional Fees: pick the fee, tick students (Select All, class filter, search), pick tiers, save once. |
-| `GET /finance/optional-fees?sessionId&locationId&classId?&feeHeadId?` (`finance:fee_plan:manage`) | The optional fees of a campus and who pays one of them. |
-| `POST /finance/optional-fees` (`finance:fee_plan:manage`) | Up to 500 ticks in one request. Returns `{ done, skipped }`. |
-| `DELETE /finance/fee-plan-versions/:id` (`finance:fee_plan:manage`) | Deletes a draft. Returns `{ planDeleted }`. |
-| `PATCH /finance/students/:id/assignment` | Now also takes `tierChoices: [{ itemId, tierKey }]`. |
-| `POST /finance/collections` | `allocations[].asAdvance` pays ahead for that child (never with a `documentId`). |
-| `POST /finance/billing-runs/:id/commit` | Also returns `advanceUsedPaise`. |
-| `GET /finance/fee-documents?withLines=true` | Adds the fee lines to each bill in the list. |
+The plan-changing routes (check, PATCH, DELETE and optional fees) need `finance:fee_plan:manage`.

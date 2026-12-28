@@ -11,7 +11,9 @@ The friendly School ERP.
 | 5 · Building, Floor & Room Setup | [Module5.md](docs/Module5.md) | ✅ Done |
 | 6 · Timetable & Scheduling | [Module6.md](docs/Module6.md) | ✅ Done |
 | 7 · Fees, Billing, Collections, Payroll, Tax & Accounting | [Module7.md](docs/Module7.md) · [runbook](docs/FINANCE_RUNBOOK.md) | ✅ Done |
-| 9 · Student Attendance | [Module9.md](docs/Module9.md) | 🚧 Part 1 of 4 done |
+| 8 · GST | [Module8.md](docs/Module8.md) | 📝 Planned |
+| 9 · Student Attendance | [Module9.md](docs/Module9.md) | ✅ Done |
+| 10 · Exams, Marks & Report Cards | [Module10.md](docs/Module10.md) | ✅ Done |
 
 Each module doc ends with its **routes and screens**. How the code fits together, the rules every module follows and the services other modules must use: [docs/CODEMAP.md](docs/CODEMAP.md). The demo school in detail: [docs/DEMO_DATA.md](docs/DEMO_DATA.md).
 

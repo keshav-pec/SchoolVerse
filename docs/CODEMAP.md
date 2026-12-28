@@ -18,6 +18,7 @@ Read this at the start of a module or part, with that module's `docs/ModuleN.md`
 | 5 Buildings & Rooms | `spaces` | `spaces` | `Module5.md`, `spaces/CONTRACTS.md` |
 | 6 Timetable | `timetable` | `timetable` | `Module6.md`, `timetable/CONTRACTS.md` |
 | 7 Finance | `finance` | `finance` | `Module7.md`, `FINANCE_RUNBOOK.md` |
+| 8 GST (planned) | `gst` | `gst` | `Module8.md` |
 | 9 Attendance | `attendance` | `attendance` | `Module9.md` |
 | 10 Exams | `exams` | `exams` | `Module10.md` |
 
