@@ -1,7 +1,7 @@
 # SchoolVerse — Module 8: GST
 
 Source of truth: `../../GrowwPilot_GST_Engine_Platform_Module_PRD_v1.0_UX_Locked.pdf` · Depends on Module 7 (Finance) and Module 1 (School & Locations).
-Status: **Part 1 built** (2026-12-28); Parts 2–6 planned. Agreed on 2026-12-28: only students are billed, GST gets its own menu item, and the seed data may change. Six parts: **1 Backend · 2 Frontend · 3 Backend · 4 Frontend · 5 Backend · 6 Frontend**.
+Status: **Parts 1 and 2 built** (2026-12-28); Parts 3–6 planned. Agreed on 2026-12-28: only students are billed, GST gets its own menu item, and the seed data may change. Six parts: **1 Backend · 2 Frontend · 3 Backend · 4 Frontend · 5 Backend · 6 Frontend**.
 
 **Goal:** the school sets up GST **once**. After that, SchoolVerse works out the GST on every fee bill and every purchase by itself, keeps the records, checks them against the government's file, and prepares the monthly returns. People only fix the few things that look wrong, approve the numbers, file on the government website, and save the proof.
 
@@ -367,5 +367,27 @@ All under `/api/v1/finance/gst`. Looking needs `finance:gst:view`, changing need
 
 - **Same addresses as before:** `/finance/tax-codes`, `/finance/tax-profile` (it now writes the same GST numbers), `/finance/tax/…` reports and claims.
 - **New stops:** `GST_NUMBER_MISSING`, `GST_EXEMPTION_NOT_ALLOWED`, `GST_NUMBER_OVERLAP`, `ITC_DETAILS_MISSING` (a claim needs the vendor's GST number and bill number).
-- **Until Part 2:** the quick expense form has no vendor's bill number field, so GST on a quick expense can be recorded but not claimed. Vendor bills can be claimed.
 - **Screens:** none new. Bills show the short numbers (`BL/26-27/000001`) and the PDF shows the new headings.
+
+### Part 2 (frontend, with a few small routes)
+
+| Route | Permission | What it does |
+|---|---|---|
+| `POST /finance/fee-heads/tax-code` | `finance:tax:manage` | One tax code on several fee types in one save. All or nothing; a deposit is refused |
+| `GET /finance/fee-documents/:id/paper` | `finance:view` | One bill, credit note or debit note as it prints |
+| `GET /parent/fees/bills/:id/paper` | Parent, own children | The same paper for the family |
+| `POST /finance/gst/preview` | now `finance:view` | The expense form and the "Why?" panels use it |
+
+| Screen | Who | What it shows |
+|---|---|---|
+| `/finance/gst?tab=overview` | `finance:gst:view` | The three questions until they are answered; then "GST is set up", "GST returns are not needed", or what is left with a button for each. Fee types that need a tax code show below |
+| `/finance/gst?tab=records` | plus a tax or report permission | Needs review, the month's summaries, GST payments. Hidden for a school that never had a GST number. `&month=2026-12` |
+| `/finance/gst?tab=settings` | `finance:gst:view`; changes need `finance:tax:manage` | GST numbers, tax codes (**Change A Rate** lists what it affects first), fee types (tick several, one save) |
+
+- **No GST permission:** the page says the accountant looks after GST, so a Fix link never ends at "Not found".
+- **Old addresses:** `/finance/tax`, and `?tab=gst` or `?tab=tax` of Reports & Books, open Records. The `month` is kept.
+- **Finance Settings → School Details** (was School & Tax) keeps the legal name, state and address, and links to GST Settings.
+- **Why?** (`features/gst/why-gst.tsx`) sits on bill lines, fee types, expenses and vendor bills.
+- **Print Bill** (`features/finance/bill-paper.tsx`) is on the bill drawer and in Parent → Fees. `usePrintArea` (`components/sv/print-area.tsx`) is shared with report cards.
+- **Add Expense:** a bill with GST has the vendor's bill number. A campus with no GST number isn't asked about claiming.
+- **Browser test:** `e2e/gst.spec.ts`.

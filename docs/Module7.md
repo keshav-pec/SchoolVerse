@@ -98,12 +98,12 @@ Every finance screen follows one bar: a bold **financial year**, its dates and s
 | `/finance/payroll?tab=` | any payroll permission | **Payroll**: Monthly Payroll `month` with numbered steps (`&step=inputs\|run\|pay\|payslips`: Days Worked → Work Out Salaries → Pay Salaries → Payslips), Salary Setup `setup` (with advances and loans), Reports `reports`. A run is for the campus in the bar |
 | `/finance/expenses` | `finance:expense:record` | **Expenses**: Add Expense in one panel, Vendors & Bills, part payments, aging |
 | `/finance/banking` | `finance:reconciliation:manage` | **Bank Matching**: import a statement, match by itself, fix the exceptions in the inspector (bank line beside our record), printable reconciliation statement. `/finance/banking/imports/:importId` is one file |
-| `/finance/accounting?tab=` | accounting, report, tax or close permission | **Reports & Books**: Reports `reports`, GST `gst` (moves to its own page in Module 8), Month Close `close`, Books `books` (`&view=entries\|ledger\|trial`) |
-| `/finance/settings?tab=` | `finance:view` | **Settings**: Setup Checklist `checklist` (**Guide Me** in four steps, **Use The Standard Setup**), School & Tax `school`, Bank & Cash `bank`, Years & Accounts `accounts`, Approvals & Access `approvals` |
+| `/finance/accounting?tab=` | accounting, report, tax or close permission | **Reports & Books**: Reports `reports`, Month Close `close`, Books `books` (`&view=entries\|ledger\|trial`) |
+| `/finance/settings?tab=` | `finance:view` | **Settings**: Setup Checklist `checklist` (**Guide Me** in four steps, **Use The Standard Setup**), School Details `school`, Bank & Cash `bank`, Years & Accounts `accounts`, Approvals & Access `approvals` |
 | `/me/salary` | any employee login | **My Salary**: own published payslips, advance recovery, tax declaration |
 | `/parent/fees` | Parent | Total due per child, each bill with its sums, how to pay, **Report a Payment** ("Awaiting school verification" until checked), Receipts |
 
-**Finance search** in the top bar (`finance:view`) finds a receipt, UTR, cheque, student, bill, vendor or payslip. **Old addresses** still work: `/finance/attention` and `/finance/tax` redirect, and old `?tab=` names open the merged tab.
+**Finance search** in the top bar (`finance:view`) finds a receipt, UTR, cheque, student, bill, vendor or payslip. **Old addresses** still work: `/finance/attention` redirects, GST addresses open the GST page (`Module8.md`), and old `?tab=` names open the merged tab.
 
 ### Fee plans
 

@@ -47,7 +47,7 @@ export async function attention(ctx: ServiceContext, query: { locationId?: strin
     const without = enrollments.filter((e) => !assigned.has(e.studentId));
     const labels = await studentLabels(f, cap(without).map((e) => e.studentId));
     group('FEE_SETUP', 'Fee setup', [
-      ...heads.map((h) => ({ id: h._id, label: `${h.name} has no tax setting`, fix: { action: 'ADD_TAX_CODE', label: 'Add A Tax Code', path: '/finance/fees?tab=plans' } })),
+      ...heads.map((h) => ({ id: h._id, label: `${h.name} has no tax setting`, fix: { action: 'ADD_TAX_CODE', label: 'Add A Tax Code', path: '/finance/gst?tab=settings' } })),
       ...cap(without).map((e) => ({ id: e.studentId, label: `${labels.get(e.studentId)?.name ?? 'A student'} has no fee plan`, fix: { action: 'ASSIGN_PLAN', label: 'Assign A Plan', path: '/finance/fees?tab=accounts' } })),
     ], heads.length + without.length);
   }
@@ -117,7 +117,7 @@ export async function attention(ctx: ServiceContext, query: { locationId?: strin
   if (can(ctx, 'finance:tax:review')) {
     const lines = await TaxLine.find({ ...t, voided: false, itcStatus: 'NEEDS_REVIEW', ...loc }).lean<{ _id: string; sourceNumber: string }[]>();
     const noCode = await FeeHead.countDocuments({ ...t, status: 'ACTIVE', taxCodeId: null, isRefundableDeposit: false });
-    group('TAX', 'Tax', [...lines.map((l) => ({ id: l._id, label: `Input tax on ${l.sourceNumber} needs a decision`, fix: { action: 'DECIDE_ITC', label: 'Decide', path: '/finance/accounting?tab=gst' } })), ...(noCode ? [{ id: 'codes', label: `${noCode} fee type${noCode === 1 ? ' has' : 's have'} no tax setting`, fix: { action: 'ADD_TAX_CODE', label: 'Add A Tax Code', path: '/finance/fees?tab=plans' } }] : [])], lines.length + noCode);
+    group('TAX', 'Tax', [...lines.map((l) => ({ id: l._id, label: `Input tax on ${l.sourceNumber} needs a decision`, fix: { action: 'DECIDE_ITC', label: 'Decide', path: '/finance/gst?tab=records' } })), ...(noCode ? [{ id: 'codes', label: `${noCode} fee type${noCode === 1 ? ' has' : 's have'} no tax setting`, fix: { action: 'ADD_TAX_CODE', label: 'Add A Tax Code', path: '/finance/fees?tab=plans' } }] : [])], lines.length + noCode);
   }
 
   if (can(ctx, 'finance:period:close') || can(ctx, 'finance:accounting:post')) {

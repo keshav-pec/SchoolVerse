@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { CircleCheck, Plus, TriangleAlert } from 'lucide-react';
+import type { TaxLineDTO } from '@shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
 import { ComboboxField, TextField, TextareaField } from '@/components/ui/field';
@@ -16,11 +17,11 @@ import { formatDateOnly, todayLocal } from '@/lib/format';
 import { bpsToPercentText, formatMoney } from '@/lib/money';
 import { SaveButton } from '@/components/sv/save-button';
 import { FilterPills } from '@/components/sv/chips';
-import { useBankAccounts, useFinanceMutation } from './api';
-import { ErrorBanner } from './error-banner';
-import { TAX_INTRO, TIP_ITC } from './help-copy';
-import { spendApi, useGstPayments, useGstReport, useTaxLines, useTaxReviewQueue } from './ops-api';
-import { MonthPicker, usePayrollMonth } from './payroll/shared';
+import { useBankAccounts, useFinanceMutation } from '../finance/api';
+import { ErrorBanner } from '../finance/error-banner';
+import { spendApi, useGstPayments, useGstReport, useTaxLines, useTaxReviewQueue } from '../finance/ops-api';
+import { MonthPicker, usePayrollMonth } from '../finance/payroll/shared';
+import { RECORDS_INTRO, TIP_ITC } from './help-copy';
 
 const REPORTS = [
   { value: 'outward-summary', label: 'Outward Summary' },
@@ -29,6 +30,12 @@ const REPORTS = [
   { value: 'liability-summary', label: 'Liability Summary' },
   { value: 'hsn-summary', label: 'HSN Summary' },
 ];
+
+/** Why this purchase can't be claimed at all. The same three facts the server asks for. */
+const claimGap = (l: TaxLineDTO) => {
+  const gaps = [!l.vendorGstin && 'no vendor GSTIN', !l.vendorBillNumber && 'no vendor’s bill number', !l.gstin && 'the school has no GST number for it'].filter(Boolean);
+  return gaps.length ? gaps.join(', ') : null;
+};
 
 /** Purchase lines waiting for the ITC decision: tick some, choose Claim or Don't Claim, give the reason once. */
 function ItcReview() {
@@ -58,6 +65,7 @@ function ItcReview() {
               <b>{l.sourceNumber}</b>
               <span className="min-w-0 flex-1 text-muted">
                 {formatDateOnly(l.date)} · {l.vendorName ?? 'No vendor'} · {formatMoney(l.taxableValuePaise)} at {bpsToPercentText(l.rateBps)}%
+                {claimGap(l) && <span className="block text-[13px]">Can’t be claimed: {claimGap(l)}.</span>}
               </span>
               <span>
                 GST <Money paise={l.taxPaise} strong />
@@ -156,66 +164,79 @@ function GstPayments({ month }: { month: string }) {
   );
 }
 
-/**
- * The GST tab of Reports & Books (it was the Tax & GST page): Needs Review first, then the month's summaries. Every download says it is
- * a working copy, not a filed return.
- */
-export function TaxTab() {
-  const [month] = usePayrollMonth();
+/** The items that need someone, and the ITC decision. For the people who review tax. */
+function NeedsReview() {
   const queue = useTaxReviewQueue();
-  const [report, setReport] = useState('outward-summary');
-  const r = useGstReport(report, month);
   const groups = (queue.data?.groups ?? []).filter((g) => g.count > 0);
   return (
-      <div className="space-y-4">
-        <TabIntro title="How this works">{TAX_INTRO}</TabIntro>
-        <MonthPicker />
-        <Card aria-label="Needs review">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              {groups.length ? <TriangleAlert className="size-5 text-warning" aria-hidden="true" /> : <CircleCheck className="size-5 text-success" aria-hidden="true" />} Needs review
-            </CardTitle>
-          </CardHeader>
-          {queue.isLoading && <Skeleton className="h-16" />}
-          {queue.isError && <ErrorState error={queue.error} onRetry={() => void queue.refetch()} retrying={queue.isFetching} />}
-          {queue.data && groups.length === 0 && <p className="text-sm text-success">Nothing needs review.</p>}
-          {groups.length > 0 && (
-            <>
-              <p className="mb-2 text-[15px]" data-testid="tax-headline">
-                {groups.map((g) => `${g.count} ${g.title.toLowerCase()}`).join(', ')}
-              </p>
-              <ul className="mb-3 space-y-1 text-sm">
-                {groups
-                  .filter((g) => g.key !== 'ITC_NEEDS_REVIEW')
-                  .flatMap((g) => g.items.map((i) => ({ ...i, group: g.title })))
-                  .map((i) => (
-                    <li key={i.id} className="flex flex-wrap gap-x-2">
-                      <span>{i.label}</span>
-                      {i.fix && (
-                        <Link to={i.fix.path} className="font-semibold text-brand hover:underline">
-                          {i.fix.label}
-                        </Link>
-                      )}
-                    </li>
-                  ))}
-              </ul>
-              <Can permission="finance:tax:review">
-                <ItcReview />
-              </Can>
-            </>
-          )}
-        </Card>
+    <Card aria-label="Needs review">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          {groups.length ? <TriangleAlert className="size-5 text-warning" aria-hidden="true" /> : <CircleCheck className="size-5 text-success" aria-hidden="true" />} Needs review
+        </CardTitle>
+      </CardHeader>
+      {queue.isLoading && <Skeleton className="h-16" />}
+      {queue.isError && <ErrorState error={queue.error} onRetry={() => void queue.refetch()} retrying={queue.isFetching} />}
+      {queue.data && groups.length === 0 && <p className="text-sm text-success">Nothing needs review.</p>}
+      {groups.length > 0 && (
+        <>
+          <p className="mb-2 text-[15px]" data-testid="tax-headline">
+            {groups.map((g) => `${g.count} ${g.title.toLowerCase()}`).join(', ')}
+          </p>
+          <ul className="mb-3 space-y-1 text-sm">
+            {groups
+              .filter((g) => g.key !== 'ITC_NEEDS_REVIEW')
+              .flatMap((g) => g.items)
+              .map((i) => (
+                <li key={i.id} className="flex flex-wrap gap-x-2">
+                  <span>{i.label}</span>
+                  {i.fix && (
+                    <Link to={i.fix.path} className="font-semibold text-brand hover:underline">
+                      {i.fix.label}
+                    </Link>
+                  )}
+                </li>
+              ))}
+          </ul>
+          <ItcReview />
+        </>
+      )}
+    </Card>
+  );
+}
 
-        <Card aria-label="GST summaries">
-          <div className="mb-3">
-            <FilterPills label="GST report" options={REPORTS} value={report} onChange={setReport} />
-          </div>
-          <ReportTable query={r} csvPath={`/finance/tax/reports/${report}?month=${month}`} fileName={`gst-${report}-${month}-working-copy.csv`} csvLabel="Download Working Copy" />
-        </Card>
-
-        <Can permission="finance:tax:manage">
-          <GstPayments month={month} />
-        </Can>
+function Summaries({ month }: { month: string }) {
+  const [report, setReport] = useState('outward-summary');
+  const r = useGstReport(report, month);
+  return (
+    <Card aria-label="GST summaries">
+      <div className="mb-3">
+        <FilterPills label="GST report" options={REPORTS} value={report} onChange={setReport} />
       </div>
+      <ReportTable query={r} csvPath={`/finance/tax/reports/${report}?month=${month}`} fileName={`gst-${report}-${month}-working-copy.csv`} csvLabel="Download Working Copy" />
+    </Card>
+  );
+}
+
+/**
+ * The Records tab (it was the GST tab of Reports & Books): Needs review first, then the month's summaries and payments. Each part is for the
+ * people who may use it. Every download says it is a working copy, not a filed return.
+ */
+export function RecordsTab() {
+  const [month] = usePayrollMonth();
+  return (
+    <div className="space-y-4">
+      <TabIntro title="How this works">{RECORDS_INTRO}</TabIntro>
+      <MonthPicker label="GST month" />
+      <Can permission="finance:tax:review">
+        <NeedsReview />
+      </Can>
+      <Can permission="finance:report:view">
+        <Summaries month={month} />
+      </Can>
+      <Can permission="finance:tax:manage">
+        <GstPayments month={month} />
+      </Can>
+    </div>
   );
 }

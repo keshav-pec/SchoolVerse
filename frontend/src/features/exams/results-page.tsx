@@ -11,6 +11,7 @@ import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
 import { HelpHeading, TabIntro } from '@/components/sv/help';
 import { PageHeader } from '@/components/sv/page-header';
+import { usePrintArea } from '@/components/sv/print-area';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -29,7 +30,7 @@ import { EX, examApi, useExam, useExamMutation, useExams, useGrace, useReportCar
 import { DeadEnd, ExamStatusBadge } from './bits';
 import { CARD_TONES, COPY, DECISION_TONES, OUTCOME_TONES } from './help-copy';
 import { examDates, nextStep } from './overview-page';
-import { ReportCardDialog, ReportCardView, staffCardPdf, useFileDownload, usePrintArea } from './report-card-view';
+import { ReportCardDialog, ReportCardView, staffCardPdf, useFileDownload } from './report-card-view';
 import { GraceDialog, graceCapText, RejectDialog, ReleaseDialog, SupplementaryDialog } from './results-dialogs';
 import { StudentResultPanel, subjectText } from './results-student';
 

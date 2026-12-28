@@ -30,9 +30,9 @@ export function usePayrollMonth(): [string, (m: string) => void] {
   ];
 }
 
-export function MonthPicker() {
+export function MonthPicker({ label = 'Payroll month' }: { label?: string }) {
   const [month, setMonth] = usePayrollMonth();
-  return <Combobox aria-label="Payroll month" className="h-10 w-52" value={month} onChange={setMonth} options={monthOptions()} searchPlaceholder="Search months…" />;
+  return <Combobox aria-label={label} className="h-10 w-52" value={month} onChange={setMonth} options={monthOptions()} searchPlaceholder="Search months…" />;
 }
 
 /**

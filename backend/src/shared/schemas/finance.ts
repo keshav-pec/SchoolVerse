@@ -246,6 +246,9 @@ export const updateFeeHeadSchema = z
   })
   .strict();
 export type UpdateFeeHeadData = z.output<typeof updateFeeHeadSchema>;
+/** One tax code for many fee types, from the GST page. */
+export const setFeeHeadTaxCodeSchema = z.object({ feeHeadIds: z.array(uuidSchema).min(1, { message: 'Tick at least one fee type.' }).max(100), taxCodeId: uuidSchema }).strict();
+export type SetFeeHeadTaxCodeData = z.output<typeof setFeeHeadTaxCodeSchema>;
 
 export const feePlanItemSchema = z
   .object({

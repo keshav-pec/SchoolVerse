@@ -192,23 +192,16 @@ describe('finance settings (FIN-01 to 07, TAX-01 to 03, FUX-01)', () => {
     expect(screen.getByRole('complementary', { name: 'How this works' })).toHaveTextContent(/GST is optional/i);
   });
 
-  it('(TAX-02) tax codes are marked "example only" and the help says tuition is usually exempt but to ask the accountant', async () => {
+  it('(TAX-02) School Details keeps the legal name and state, and sends GST to its own page', async () => {
     const user = userEvent.setup();
-    renderFinance('/finance/settings?tab=school', {
-      [`GET ${F}/legal-entity`]: { data: { legalEntityId: 'e1', name: 'Greenfield Public School Trust', legalForm: 'TRUST', pan: null, gstin: null, gstRegistered: false, stateCode: '03', stateName: 'Punjab', address: null, currency: 'INR', fyStartMonth: 4, status: 'ACTIVE' } },
-      [`GET ${F}/tax-profile`]: { data: { gstRegistered: false, gstin: null, stateCode: '03', stateName: 'Punjab', note: '' } },
-      [`GET ${F}/tax-codes`]: { data: [{ taxCodeId: 't1', code: 'EXEMPT_EDU', name: 'Exempt – educational service', category: 'EXEMPT', rateBps: 0, hsnSac: null, note: 'Example only. Confirm with your accountant.', status: 'ACTIVE', inUse: true }] },
-    });
-    expect(await screen.findByText('Exempt – educational service')).toBeInTheDocument();
-    expect(screen.getByText(/these are examples/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/confirm with your accountant/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/most school tuition is usually exempt/i)).toHaveLength(1);
-    await user.click(screen.getByRole('button', { name: /about tax codes/i }));
-    await waitFor(() => expect(screen.getAllByText(/most school tuition is usually exempt/i)).toHaveLength(2)); // the warning above, and the "i" card
-    // GST is optional: the GSTIN box only appears when the school says it is registered
+    const entity = { legalEntityId: 'e1', name: 'Greenfield Public School Trust', legalForm: 'TRUST', pan: null, gstin: null, gstRegistered: false, stateCode: '03', stateName: 'Punjab', address: null, currency: 'INR', fyStartMonth: 4, status: 'ACTIVE' };
+    const mock = renderFinance('/finance/settings?tab=school', { [`GET ${F}/legal-entity`]: { data: entity }, [`PATCH ${F}/legal-entity`]: { data: entity } });
+    const card = await screen.findByRole('region', { name: 'School details' });
     expect(screen.queryByRole('textbox', { name: /gstin/i })).toBeNull();
-    await user.click(screen.getByRole('checkbox', { name: /registered for gst/i }));
-    expect(screen.getByRole('textbox', { name: /gstin/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open GST Settings' })).toHaveAttribute('href', '/finance/gst?tab=settings');
+    await user.type(within(card).getByRole('textbox', { name: 'Address' }), 'Phase 7, Mohali');
+    await user.click(within(card).getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(mock.callsTo('/legal-entity', 'PATCH')[0]!.body).toEqual({ name: 'Greenfield Public School Trust', legalForm: 'TRUST', address: 'Phase 7, Mohali', stateCode: '03' }));
   });
 
   it('(FIN-04) a bank account shows only its last four digits; Show asks for a reason first and writes it down', async () => {
@@ -874,11 +867,11 @@ describe('simpler finance pages (old addresses still work)', () => {
     expect(within(steps).getByRole('button', { name: /pay salaries/i })).toHaveAttribute('aria-current', 'step');
   });
 
-  it('(FIN-SIMPLE) Reports & Books opens on Reports, holds GST, and the old Journals address opens Books → Entries', async () => {
+  it('(FIN-SIMPLE) Reports & Books opens on Reports, and the old Journals address opens Books → Entries', async () => {
     renderOps('/finance/accounting?tab=journals', { [`GET ${F}/journals`]: { data: { items: [], total: 0, page: 1, pageSize: 25 } } });
     expect(await screen.findByRole('heading', { name: 'Reports & Books' })).toBeInTheDocument();
     const tabs = screen.getByRole('tablist', { name: 'Reports and books sections' });
-    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Reports', 'GST', 'Month Close', 'Books']);
+    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Reports', 'Month Close', 'Books']);
     expect(within(tabs).getByRole('tab', { name: 'Books' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('button', { name: 'Entries' })).toHaveAttribute('aria-pressed', 'true');
   });
@@ -886,7 +879,7 @@ describe('simpler finance pages (old addresses still work)', () => {
   it('(FIN-SIMPLE) Finance Settings has five tabs; Years & Accounts holds both, and the old Years address lands there', async () => {
     renderFinance('/finance/settings?tab=years', { [`GET ${F}/chart-of-accounts`]: { data: [] } });
     const tabs = await screen.findByRole('tablist', { name: 'Finance settings sections' });
-    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Setup Checklist', 'School & Tax', 'Bank & Cash', 'Years & Accounts', 'Approvals & Access']);
+    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Setup Checklist', 'School Details', 'Bank & Cash', 'Years & Accounts', 'Approvals & Access']);
     expect(within(tabs).getByRole('tab', { name: 'Years & Accounts' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByLabelText('Add a financial year')).toBeInTheDocument();
   });
@@ -976,7 +969,7 @@ describe('parent fees (FUX-08, 09)', () => {
     outstandingPaise: due,
     overduePaise: 0,
     advancePaise: 0,
-    bills: [{ documentId: `d-${id}`, number: `BILL/2026-27/${id}`, kind: 'BILL', issueDate: '2026-11-05', dueDate: '2026-11-10', status: 'ISSUED', totalPaise: due, balancePaise: due, overdue: false, lines: [{ description: 'Tuition Fee', discountPaise: 40_000, taxPaise: 0, totalPaise: due }] }],
+    bills: [{ documentId: `d-${id}`, number: `BILL/2026-27/${id}`, kind: 'BILL', issueDate: '2026-11-05', dueDate: '2026-11-10', status: 'ISSUED', totalPaise: due, balancePaise: due, overdue: false, heading: 'FEE_BILL', gstin: null, lines: [{ description: 'Tuition Fee', discountPaise: 40_000, taxPaise: 0, totalPaise: due, gst: 'not charged (education)' }] }],
     howToPay: id === 'k1' ? { bankName: 'State Bank of India', holderName: 'Greenfield Trust', accountLast4: '1234', ifsc: 'SBIN0001234', instructions: 'Pay at the school office, or send a bank transfer to State Bank of India.' } : null,
   });
 
@@ -995,6 +988,9 @@ describe('parent fees (FUX-08, 09)', () => {
     expect(await screen.findByRole('region', { name: 'Fees for Aarav Kaur' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Fees for Riya Kaur' })).toBeInTheDocument();
     expect(screen.getAllByText(/discount −₹400/i).length).toBe(2);
+    // GST is said once for each bill, not on every line
+    expect(screen.getAllByText('GST: not charged (education)')).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /^Print Bill/ })).toHaveLength(2);
     const how = await screen.findByRole('region', { name: 'How to pay' });
     expect(how).toHaveTextContent('State Bank of India');
     expect(how).toHaveTextContent('•••• 1234');

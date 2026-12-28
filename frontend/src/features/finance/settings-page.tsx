@@ -12,7 +12,7 @@ import { useTabParam } from './tab-param';
 
 const TABS = [
   { id: 'checklist', label: 'Setup Checklist' },
-  { id: 'school', label: 'School & Tax' },
+  { id: 'school', label: 'School Details' },
   { id: 'bank', label: 'Bank & Cash' },
   { id: 'accounts', label: 'Years & Accounts' },
   { id: 'approvals', label: 'Approvals & Access' },

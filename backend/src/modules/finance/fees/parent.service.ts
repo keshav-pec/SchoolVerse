@@ -7,7 +7,8 @@ import { financeCtx, type FinanceCtx } from '../core/context';
 import { BankAccount, type BankAccountDoc } from '../core/models';
 import { studentLabels } from '../core/people';
 import { pendingClaimsOf } from '../collections/collection.service';
-import { balancesOf, placementOf } from './account.service';
+import { balancesOf, paperOf, placementOf } from './account.service';
+import { gstWordsFor } from './bill-paper';
 import { isOverdue } from './documents';
 import { FeeDocument, FeeDocumentLine, type FeeDocumentDoc, type FeeDocumentLineDoc } from './models';
 
@@ -50,12 +51,13 @@ export async function getStudentFeesForParent(ctx: ServiceContext, studentId: st
     balancesOf(f, studentId, today), studentLabels(f, [studentId]), FeeDocument.find({ tenantId: f.tenantId, studentId }).sort({ issueDate: -1, number: -1 }).lean<FeeDocumentDoc[]>(), placementOf(f, studentId),
   ]);
   const lines = await FeeDocumentLine.find({ tenantId: f.tenantId, documentId: { $in: docs.map((d) => d._id) } }).sort({ lineNo: 1 }).lean<FeeDocumentLineDoc[]>();
+  const words = await gstWordsFor(f, lines);
   const bank = await BankAccount.findOne({ tenantId: f.tenantId, legalEntityId: f.legalEntityId, status: 'ACTIVE', purpose: 'FEES', $or: [{ locationIds: { $size: 0 } }, ...(placement.locationId ? [{ locationIds: placement.locationId }] : [])] }).sort({ createdAt: 1 }).lean<BankAccountDoc>();
   return {
     studentId, studentName: labels.get(studentId)?.name ?? 'Student', outstandingPaise: balances.outstandingPaise, overduePaise: balances.overduePaise, advancePaise: balances.advancePaise,
     bills: docs.map((d) => ({
-      documentId: d._id, number: d.number, kind: d.kind, issueDate: d.issueDate, dueDate: d.dueDate, status: d.status, totalPaise: d.totalPaise, balancePaise: d.balancePaise, overdue: isOverdue(d, today),
-      lines: lines.filter((l) => l.documentId === d._id).map((l) => ({ description: l.description, discountPaise: l.discountPaise, taxPaise: l.taxPaise, totalPaise: l.totalPaise })),
+      documentId: d._id, number: d.number, kind: d.kind, issueDate: d.issueDate, dueDate: d.dueDate, status: d.status, totalPaise: d.totalPaise, balancePaise: d.balancePaise, overdue: isOverdue(d, today), ...paperOf(f, d),
+      lines: lines.filter((l) => l.documentId === d._id).map((l) => ({ description: l.description, discountPaise: l.discountPaise, taxPaise: l.taxPaise, totalPaise: l.totalPaise, gst: words(l) })),
     })),
     howToPay: bank
       ? { bankName: bank.bankName, holderName: bank.holderName, accountLast4: bank.last4, ifsc: bank.ifsc, instructions: `Pay at the school office, or send a bank transfer to ${bank.bankName} (account ending ${bank.last4}, IFSC ${bank.ifsc}). Write your child's admission number in the payment note. Your payment counts once the school has checked it.` }

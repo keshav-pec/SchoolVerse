@@ -177,9 +177,9 @@ export async function reviewQueue(ctx: ServiceContext): Promise<TaxReviewQueueDT
   const noNumber = numbers === 0;
   const taxableTotal = taxable.reduce((s, o) => s + o.cgstPaise + o.sgstPaise + o.igstPaise, 0);
   const groups: TaxReviewQueueDTO['groups'] = [
-    { key: 'FEE_HEADS_WITHOUT_TAX_CODE', title: 'Fee types with no tax setting', count: heads.length, items: heads.map((h) => ({ id: h.id, label: h.label, fix: { label: 'Add A Tax Code', path: '/finance/fees?tab=plans' } })) },
-    { key: 'ITC_NEEDS_REVIEW', title: 'Input tax waiting for a decision', count: itc.length, items: itc.map((l) => ({ id: l.lineId, label: `${l.sourceNumber} · ${formatMoney(l.taxPaise)} tax`, fix: { label: 'Decide', path: '/finance/accounting?tab=gst' } })) },
-    { key: 'TAXABLE_WITHOUT_GSTIN', title: 'Taxable fees but no GST registration on record', count: taxableTotal > 0 && noNumber ? 1 : 0, items: taxableTotal > 0 && noNumber ? [{ id: f.legalEntityId, label: 'Add the school\'s GSTIN', fix: { label: 'Open School & Tax', path: '/finance/settings?tab=school' } }] : [] },
+    { key: 'FEE_HEADS_WITHOUT_TAX_CODE', title: 'Fee types with no tax setting', count: heads.length, items: heads.map((h) => ({ id: h.id, label: h.label, fix: { label: 'Add A Tax Code', path: '/finance/gst?tab=settings' } })) },
+    { key: 'ITC_NEEDS_REVIEW', title: 'Input tax waiting for a decision', count: itc.length, items: itc.map((l) => ({ id: l.lineId, label: `${l.sourceNumber} · ${formatMoney(l.taxPaise)} tax`, fix: { label: 'Decide', path: '/finance/gst?tab=records' } })) },
+    { key: 'TAXABLE_WITHOUT_GSTIN', title: 'Taxable fees but no GST registration on record', count: taxableTotal > 0 && noNumber ? 1 : 0, items: taxableTotal > 0 && noNumber ? [{ id: f.legalEntityId, label: 'Add the school\'s GSTIN', fix: { label: 'Add GST Number', path: '/finance/gst?tab=settings' } }] : [] },
   ];
   // The GST on bills must equal what the books hold for the same bills. A difference means something was posted outside the normal flow.
   const roles = await rolesMap(f);

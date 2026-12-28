@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Navigate } from 'react-router';
 import { CircleCheck, Plus, TriangleAlert, X } from 'lucide-react';
 import type { Permission } from '@shared';
 import { Button } from '@/components/ui/button';
@@ -26,7 +27,6 @@ import { useFinanceYear } from '../context';
 import { ACCOUNTING_INTRO, REPORTS_INTRO } from '../help-copy';
 import { bookApi, useCollectionReport, useFinancialReport, useGeneralLedger, useJournals, useTrialBalance } from '../ops-api';
 import { CloseTab } from './close-tab';
-import { TaxTab } from '../tax-page';
 import { useTabParam } from '../tab-param';
 import { SaveButton } from '@/components/sv/save-button';
 import { FilterPills } from '@/components/sv/chips';
@@ -317,7 +317,6 @@ function ReportsTab() {
 
 const TABS: { id: string; label: string; any: Permission[] }[] = [
   { id: 'reports', label: 'Reports', any: ['finance:report:view', 'finance:accounting:view'] },
-  { id: 'gst', label: 'GST', any: ['finance:tax:review', 'finance:tax:manage', 'finance:report:view'] },
   { id: 'close', label: 'Month Close', any: ['finance:period:close', 'finance:accounting:post', 'finance:accounting:view'] },
   { id: 'books', label: 'Books', any: ['finance:accounting:view'] },
 ];
@@ -360,16 +359,20 @@ function BooksTab() {
 }
 
 /**
- * `/finance/accounting`, shown as **Reports & Books**: Reports first (what most people want), GST (it was the Tax & GST page), Month Close
- * and the Books. Older addresses (`?tab=journals`, `/finance/tax`) still land on the right place.
+ * `/finance/accounting`, shown as **Reports & Books**: Reports first (what most people want), Month Close and the Books. Older
+ * addresses still land on the right place: `?tab=journals` opens Books, and `?tab=gst` opens the GST page.
  */
 export function AccountingPage() {
   const { can } = useAuth();
   const tabs = TABS.filter((t) => t.any.some(can));
-  const { tab, setTab } = useTabParam(
+  const { tab, setTab, raw, params } = useTabParam(
     tabs.map((t) => t.id),
-    { aliases: { journals: 'books', ledger: 'books', trial: 'books', tax: 'gst' }, clear: ['view', 'month'] },
+    { aliases: { journals: 'books', ledger: 'books', trial: 'books' }, clear: ['view'] },
   );
+  if (raw === 'gst' || raw === 'tax') {
+    const month = params.get('month');
+    return <Navigate to={`/finance/gst?tab=records${month ? `&month=${month}` : ''}`} replace />;
+  }
   return (
     <>
       <PageHeader title="Reports & Books" />
@@ -382,7 +385,6 @@ export function AccountingPage() {
           ))}
         </TabsList>
         <TabsContent value="reports">{tab === 'reports' && <ReportsTab />}</TabsContent>
-        <TabsContent value="gst">{tab === 'gst' && <TaxTab />}</TabsContent>
         <TabsContent value="close">{tab === 'close' && <CloseTab />}</TabsContent>
         <TabsContent value="books">{tab === 'books' && <BooksTab />}</TabsContent>
       </Tabs>

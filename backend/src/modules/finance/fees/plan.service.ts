@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { ClientSession } from 'mongoose';
 import { EXITED_STUDENT_STATUSES } from '@shared';
 import type {
-  CheckFeePlanData, CreateFeeHeadData, CreateFeePlanData, FeeHeadDTO, FeePlanDTO, FeePlanItemData, FeePlanItemDTO, FeePlanVersionDTO, FeeStudentType, PlanCheckDTO, PlanValidationDTO, PlanVersionState, UpdateFeeHeadData,
+  CheckFeePlanData, CreateFeeHeadData, CreateFeePlanData, FeeHeadDTO, FeePlanDTO, FeePlanItemData, FeePlanItemDTO, FeePlanVersionDTO, FeeStudentType, PlanCheckDTO, PlanValidationDTO, PlanVersionState, SetFeeHeadTaxCodeData, UpdateFeeHeadData,
   UpdateFeePlanData,
 } from '@shared';
 import { addDays } from '../../../core/dates';
@@ -84,6 +84,24 @@ export async function updateFeeHead(ctx: ServiceContext, id: string, data: Updat
     await auditFinance(f, db, { action: 'fee_head.updated', entityType: 'fee_head', entityId: id, before: Object.fromEntries(Object.keys(patch).map((k) => [k, (before as unknown as Record<string, unknown>)[k] ?? null])), after: patch });
   });
   return (await toHeadDTOs(f, [(await FeeHead.findOne({ _id: id, tenantId: f.tenantId }).lean<FeeHeadDoc>())!]))[0]!;
+}
+
+/** One tax code for many fee types in one save: all of them, or none. Bills already issued keep the GST they were made with. */
+export async function setFeeHeadTaxCode(ctx: ServiceContext, data: SetFeeHeadTaxCodeData): Promise<{ updated: number }> {
+  const f = await financeCtx(ctx);
+  await checkTaxCode(f, data.taxCodeId);
+  const ids = [...new Set(data.feeHeadIds)];
+  const updated = await withTransaction(async (db) => {
+    const rows = await FeeHead.find({ _id: { $in: ids }, tenantId: f.tenantId, legalEntityId: f.legalEntityId }).session(db).lean<FeeHeadDoc[]>();
+    if (rows.length !== ids.length) throw AppError.notFound('Fee head not found.');
+    const deposit = rows.find((h) => h.isRefundableDeposit);
+    if (deposit) throw AppError.validation({ feeHeadIds: `${deposit.name} is a refundable deposit, so it has no GST and needs no tax code.` });
+    const changed = rows.filter((h) => h.taxCodeId !== data.taxCodeId);
+    await FeeHead.updateMany({ _id: { $in: changed.map((h) => h._id) }, tenantId: f.tenantId }, { $set: { taxCodeId: data.taxCodeId, updatedBy: ctx.userId } }, { session: db });
+    for (const h of changed) await auditFinance(f, db, { action: 'fee_head.updated', entityType: 'fee_head', entityId: h._id, before: { taxCodeId: h.taxCodeId }, after: { taxCodeId: data.taxCodeId } });
+    return changed.length;
+  });
+  return { updated };
 }
 
 // ───────────────────────────────────────────────────────────── plans, versions and items (FEE-02, 03)

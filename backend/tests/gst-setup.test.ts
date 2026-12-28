@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FINANCE_BUNDLE_PERMISSIONS, GST_DATA_CLASSIFICATION, gstinCheckOk, type AddGstRateDTO, type AdjustmentResultDTO, type BillingRunDTO, type BillingValidationDTO, type ExpenseDTO, type FeeDocumentDTO, type FeePlanDTO,
-  type GstDeterminationDTO, type GstProfileDTO, type GstRegistrationDTO, type ReportDTO, type TaxCodeDTO, type VendorBillDTO,
+  FINANCE_BUNDLE_PERMISSIONS, GST_DATA_CLASSIFICATION, gstinCheckOk, type AddGstRateDTO, type AdjustmentResultDTO, type BillPaperDTO, type BillingRunDTO, type BillingValidationDTO, type ExpenseDTO, type FeeDocumentDTO, type FeeHeadDTO, type FeePlanDTO,
+  type GstDeterminationDTO, type GstProfileDTO, type GstRegistrationDTO, type ParentStudentFeesDTO, type ReportDTO, type TaxCodeDTO, type VendorBillDTO,
 } from '@shared';
 import { TaxLine } from '../src/modules/finance/accounting/models';
 import { FinanceAudit, JournalLine } from '../src/modules/finance/core/models';
@@ -9,7 +9,7 @@ import { headingOf } from '../src/modules/finance/fees/documents';
 import { FeeDocument, FeeDocumentLine } from '../src/modules/finance/fees/models';
 import { GstProfile, GstRateVersion, GstRegistration } from '../src/modules/gst/models';
 import {
-  API, billOf, collect, created, DEMO_GSTIN, enrolled, expectClassified, expectError, finalise, getOk, gstAnswers, gstSchool, issueMonth, key, money, newRun, ok, openShift, patch, payrollSchool, post, seededSchool, staffWith, today, trial, useTestDatabase, withKey, worker,
+  activatedParent, API, billOf, collect, created, DEMO_GSTIN, enrolled, expectClassified, expectError, finalise, getOk, gstAnswers, gstSchool, issueMonth, key, money, newRun, nextPhone, ok, openShift, patch, payrollSchool, post, seededSchool, staffWith, today, trial, useTestDatabase, withKey, worker,
   type GstSchool,
 } from './helpers';
 
@@ -25,16 +25,16 @@ const document = (t: GstSchool, id: string) => getOk<FeeDocumentDTO>(t, `/fee-do
 const setRate = (t: GstSchool, body: Record<string, unknown>) => post(t, `/gst/tax-codes/${t.taxCodes.GST_5!.taxCodeId}/rates`, body);
 
 /** A student whose own plan is ₹5,000 exempt tuition a month and a ₹1,000 uniform in April. */
-async function mixedStudent(t: GstSchool) {
-  const kid = await enrolled(t);
+async function mixedStudent(t: GstSchool, over: Record<string, unknown> = {}) {
+  const kid = await enrolled(t, '2026-04-01', over);
   const line = (feeHeadId: string, rupees: number, frequency: string) => ({ feeHeadId, amountPaise: money(rupees), frequency, dueDay: 10 });
   const plan = await created<FeePlanDTO>(await post(t, '/fee-plans', { name: 'Tuition and uniform', sessionId: t.sessionId, appliesTo: { locationIds: [t.moh.locationId], classIds: [], studentType: 'ALL', studentId: kid.studentId }, autoAssign: false, items: [line(t.heads.tuition.feeHeadId, 5000, 'MONTHLY'), line(t.heads.uniform.feeHeadId, 1000, 'ONE_TIME')] }));
   await post(t, `/fee-plan-versions/${plan.latestVersion!.versionId}/publish`).expect(200);
   await patch(t, `/students/${kid.studentId}/assignment`, { planVersionId: plan.latestVersion!.versionId, reason: 'Buys the uniform here' }).expect(200);
   return kid;
 }
-async function mixedBill(t: GstSchool) {
-  const kid = await mixedStudent(t);
+async function mixedBill(t: GstSchool, over: Record<string, unknown> = {}) {
+  const kid = await mixedStudent(t, over);
   await issueMonth(t, APRIL, '2026-04-05');
   return { kid, bill: await document(t, (await billOf(t, kid.studentId, APRIL)).documentId) };
 }
@@ -225,6 +225,49 @@ describe('the sums', () => {
   });
 });
 
+describe('the paper and the fee types (Part 2)', () => {
+  it('(GST-UX-04) one save sets a tax code on several fee types: all of them or none, never on a deposit, and only by someone who manages tax', async () => {
+    const t = await gstSchool();
+    const { tuition, annual, deposit } = t.heads;
+    const exempt = t.taxCodes.EXEMPT_EDU!.taxCodeId;
+    const five = t.taxCodes.GST_5!.taxCodeId;
+    const set = (feeHeadIds: string[], taxCodeId: string, who: { agent: GstSchool['agent'] } = t) => post(who, '/fee-heads/tax-code', { feeHeadIds, taxCodeId });
+    const codeOf = async () => Object.fromEntries((await getOk<FeeHeadDTO[]>(t, '/fee-heads')).map((h) => [h.feeHeadId, h.taxCodeId]));
+    expectError(await set([tuition.feeHeadId, deposit.feeHeadId], five), 400, 'VALIDATION_FAILED');
+    expectError(await set([tuition.feeHeadId, '00000000-0000-4000-8000-000000000000'], five), 404, 'NOT_FOUND');
+    expect((await codeOf())[tuition.feeHeadId]).toBe(exempt); // nothing was half saved
+    expect(ok(await set([tuition.feeHeadId, annual.feeHeadId], five, t.accountant))).toEqual({ updated: 2 });
+    expect(await codeOf()).toMatchObject({ [tuition.feeHeadId]: five, [annual.feeHeadId]: five });
+    expect(await FinanceAudit.countDocuments({ tenantId: t.tenantId, action: 'fee_head.updated', entityId: { $in: [tuition.feeHeadId, annual.feeHeadId] } })).toBe(2);
+    expect(ok(await set([tuition.feeHeadId], five))).toEqual({ updated: 0 });
+    expectError(await set([tuition.feeHeadId], exempt, t.cashier), 403, 'FORBIDDEN');
+    const other = await seededSchool('other-school');
+    expectError(await set([tuition.feeHeadId], exempt, other), 404, 'NOT_FOUND');
+  });
+
+  it('(GST-UX-05) the office and the parent get the same bill to print, with the GST in plain words; another family gets 404', async () => {
+    const t = await gstSchool();
+    const guardian = (email: string) => ({ guardian: { legalFirstName: 'Priya', legalLastName: 'Sharma', phone: nextPhone(), email, relationshipType: 'Mother' } });
+    const { kid, bill } = await mixedBill(t, guardian('mixed.parent@example.com'));
+    const paper = await getOk<BillPaperDTO>(t.cashier, `/fee-documents/${bill.documentId}/paper`);
+    expect(paper).toMatchObject({ heading: 'INVOICE_CUM_BILL_OF_SUPPLY', gstin: DEMO_GSTIN, number: bill.number, stateTax: 'SGST', against: null, totals: { taxableValuePaise: money(6000), cgstPaise: money(25), sgstPaise: money(25), igstPaise: 0, totalPaise: money(6050) } });
+    expect(paper.lines.map((l) => [l.hsnSac, l.gst])).toEqual([['9992', 'not charged (education)'], ['6203', '5%']]);
+    const note = await created<AdjustmentResultDTO>(await debit(t, bill.documentId));
+    expect(await getOk<BillPaperDTO>(t, `/fee-documents/${note.newDocumentId}/paper`)).toMatchObject({ heading: 'DEBIT_NOTE', against: { number: bill.number, date: bill.issueDate } });
+
+    const parent = await activatedParent(t, kid.studentId, 'mixed.parent@example.com');
+    const url = (id: string) => `${API}/parent/fees/bills/${id}/paper`;
+    expect(ok(await parent.agent.get(url(bill.documentId)))).toEqual(paper);
+    const fees = ok<ParentStudentFeesDTO>(await parent.agent.get(`${API}/parent/fees/students/${kid.studentId}`));
+    expect(fees.bills.find((b) => b.documentId === bill.documentId)).toMatchObject({ heading: 'INVOICE_CUM_BILL_OF_SUPPLY', gstin: DEMO_GSTIN, lines: [{ gst: 'not charged (education)' }, { gst: '5%' }] });
+
+    const stranger = await enrolled(t, '2026-04-01', guardian('other.parent@example.com'));
+    const theirs = await activatedParent(t, stranger.studentId, 'other.parent@example.com');
+    expectError(await theirs.agent.get(url(bill.documentId)), 404, 'NOT_FOUND');
+    expect((await t.agent.get(url(bill.documentId))).status).toBe(403); // the parent route is for parents only
+  });
+});
+
 describe('rates and codes that change', () => {
   it('(GST-RATE-01) a new rate from a date: the old bill keeps its rate, a new paper uses the new one, and a checked run must be checked again', async () => {
     const t = await gstSchool();
@@ -334,6 +377,7 @@ describe('who may see and change it', () => {
     expect((await profile(auditor)).result).toBe('ACTIVE');
     expectError(await gstAnswers(auditor), 403, 'FORBIDDEN');
     expectError(await t.cashier.agent.get(`${API}/finance/gst/profile`), 403, 'FORBIDDEN');
+    ok(await post(t.cashier, '/gst/preview', { date: '2026-11-05', locationId: t.moh.locationId, taxCodeId: t.taxCodes.GST_5!.taxCodeId, amountPaise: 100 })); // the Why? panel is for everyone in Finance
     ok(await gstAnswers(t.accountant));
     expect(FINANCE_BUNDLE_PERMISSIONS.ACCOUNTANT).toEqual(expect.arrayContaining(['finance:gst:view', 'finance:gst:prepare']));
     expect(FINANCE_BUNDLE_PERMISSIONS.ACCOUNTANT).not.toContain('finance:gst:approve');

@@ -15,6 +15,7 @@ import { MySalaryPage } from '@/features/me/my-salary-page';
 import { FeesPage } from '@/features/finance/fees-page';
 import { FinanceOverviewPage } from '@/features/finance/overview-page';
 import { FinanceSettingsPage } from '@/features/finance/settings-page';
+import { GstPage } from '@/features/gst/gst-page';
 import { StudentAccountPage } from '@/features/finance/student-account-page';
 import { ParentFeesPage } from '@/features/parent/parent-fees-page';
 import { MyProfilePage } from '@/features/me/my-profile-page';
@@ -496,9 +497,10 @@ const router = createBrowserRouter([
                             element: <RequireFinancePermission any={['payroll:setup:manage', 'payroll:structure:manage', 'payroll:input:manage', 'payroll:run:prepare', 'payroll:run:approve', 'payroll:disbursement:manage', 'payroll:disbursement:verify', 'payroll:report:view']} />,
                             children: [{ path: 'payroll', element: <PayrollPage /> }],
                           },
-                          // Needs Attention is now the to-do list on the Overview; Tax & GST is a tab of Reports & Books
+                          // Needs Attention is now the to-do list on the Overview; Tax & GST is the Records tab of GST
                           { path: 'attention', element: <Navigate to="/finance" replace /> },
-                          { path: 'tax', element: <Navigate to="/finance/accounting?tab=gst" replace /> },
+                          { path: 'tax', element: <Navigate to="/finance/gst?tab=records" replace /> },
+                          { path: 'gst', element: <GstPage /> },
                           {
                             element: <RequireFinancePermission any={['finance:expense:record']} />,
                             children: [{ path: 'expenses', element: <ExpensesPage /> }],

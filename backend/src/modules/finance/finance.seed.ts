@@ -20,6 +20,7 @@ import { bulkAssign } from './fees/assignment.service';
 import { commitRun, createRun, validateRun } from './fees/billing.service';
 import { awardMany, createPolicy, recommendConcessions } from './fees/concession.service';
 import { createLateFeePolicy } from './fees/latefee.service';
+import { updateOptionalFees } from './fees/optional-fees.service';
 import { createFeeHead, createPlan, publishVersion } from './fees/plan.service';
 import { FINANCE_OPS_MODELS, seedFinanceOpsDemo } from './finance-ops.seed';
 import { BillingRun, BillingRunRow, ConcessionAward, ConcessionPolicy, FeeDocument, FeeDocumentLine, FeeHead, FeePlan, FeePlanItem, FeePlanVersion, FinancialAdjustment, LateFeePolicy, StudentFeeAssignment, StudentLedgerEntry } from './fees/models';
@@ -72,6 +73,12 @@ export async function seedFinanceDemo(ctx: ServiceContext, input: { mohaliId: st
     sports: await head({ ...base, code: 'SPORTS', name: 'Sports Fee', incomeAccountId: accounts['4600']!, taxCodeId: tax.EXEMPT_EDU! }),
   };
 
+  // Clean: something with GST that is billed every month, so the recent bills have exempt and taxable lines together (an example, like every tax value here).
+  if (opts.clean) {
+    const clubCode = await createTaxCode(ctx, { code: 'COACHING_18', name: 'After-school coaching – GST 18%', category: 'TAXABLE', rateBps: 1800, hsnSac: '999293', reason: 'Extra coaching that is not part of the school curriculum' });
+    heads.club = await head({ ...base, code: 'ROBOTICS', name: 'Robotics Club', category: 'ACTIVITY', incomeAccountId: accounts['4600']!, taxCodeId: clubCode.taxCodeId, isRecurring: true, isOptional: true });
+  }
+
   const session = await AcademicSession.findOne({ tenantId: ctx.tenantId, code: '2026-27' }).lean<{ _id: string }>();
   const class8 = await ClassMaster.findOne({ canonicalCode: 'G08' }).lean<{ _id: string }>();
   if (!session || !class8) return { students: 0 };
@@ -81,6 +88,7 @@ export async function seedFinanceDemo(ctx: ServiceContext, input: { mohaliId: st
     items: [
       item(heads.tuition!, 4000, 'MONTHLY', { prorationMethod: 'CALENDAR_DAYS' }), item(heads.annual!, 8000, 'YEARLY'), item(heads.computer!, 1500, 'QUARTERLY'), item(heads.exam!, 2000, 'TERM'),
       item(heads.deposit!, 5000, 'ONE_TIME'), item(heads.transport!, 1200, 'MONTHLY', { isOptional: true }), item(heads.uniform!, 1500, 'ONE_TIME', { isOptional: true }),
+      ...(heads.club ? [item(heads.club, 800, 'MONTHLY', { isOptional: true })] : []),
     ],
   });
   await publishVersion(ctx, plan.latestVersion!.versionId);
@@ -140,6 +148,13 @@ export async function seedFinanceDemo(ctx: ServiceContext, input: { mohaliId: st
       const checked6 = await validateRun(ctx, run6.runId);
       await commitRun(ctx, run6.runId, { confirmedReadyCount: checked6.run.counts.ready, confirmedTotalPaise: checked6.run.totalPaise }, 'seed-2026-10-class6');
     }
+  }
+
+  // Clean: Arjun (the demo parent's son) and two classmates are in the Robotics Club.
+  if (heads.club) {
+    const members = [...open.filter((o) => family.has(o.studentId)), ...pool.slice(0, 2)];
+    const joined = await updateOptionalFees(ctx, { sessionId: session._id, locationId: input.mohaliId, feeHeadId: heads.club.feeHeadId, changes: members.map((o) => ({ studentId: o.studentId, chosen: true })) });
+    if (joined.skipped.length) throw new Error(`Seed: ${joined.skipped[0]!.message}`);
   }
 
   // Clean: the last two finished months are billed for every class at both campuses (this month is left for the demo to bill).

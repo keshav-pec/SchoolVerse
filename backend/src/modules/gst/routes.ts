@@ -29,8 +29,8 @@ gstRouter.post('/registrations/:id/end', MANAGE, idParams, validate({ body: endG
 
 gstRouter.post('/tax-codes/:id/rates', MANAGE, idParams, validate({ body: addGstRateSchema }), async (req, res) => ok(res, await addRate(contextOf(req), req.params.id as string, req.body)));
 
-/** "What GST would this have?" Saves nothing. */
-gstRouter.post('/preview', VIEW, limiter(120), validate({ body: previewGstSchema }), async (req, res) => {
+/** "What GST would this have?" Saves nothing. Anyone in Finance may ask: the expense form and the "Why?" panels use it. */
+gstRouter.post('/preview', requirePermission('finance:view'), limiter(120), validate({ body: previewGstSchema }), async (req, res) => {
   const ctx = contextOf(req);
   await assertLocationAccess(ctx, req.body.locationId);
   return ok(res, await determine(ctx, req.body));

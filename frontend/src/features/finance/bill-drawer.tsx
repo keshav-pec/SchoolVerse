@@ -2,6 +2,7 @@ import { Link } from 'react-router';
 import { useState } from 'react';
 import { Download } from 'lucide-react';
 import { toast } from 'sonner';
+import { DOCUMENT_HEADING_LABELS, stateTaxLabel } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Drawer, DrawerBody, DrawerContent } from '@/components/ui/drawer';
@@ -13,7 +14,9 @@ import { FinanceStatusPill } from '@/components/finance/status-pill';
 import { useAuth } from '@/lib/auth';
 import { messageFor } from '@/lib/errors';
 import { formatDateOnly } from '@/lib/format';
+import { WhyBillLine, WhyGst } from '../gst/why-gst';
 import { openPdf, useDocument, useJournal } from './api';
+import { PrintBillButton } from './bill-paper';
 import { ADJUSTMENT_TYPE_LABELS, TIP_ISSUED_BILL } from './help-copy';
 import { Modal } from '@/components/sv/modal';
 
@@ -35,7 +38,7 @@ export function BillDrawer({ documentId, onClose, onOpenJournal }: { documentId:
   };
   return (
     <Drawer open={documentId !== null} onOpenChange={(o) => !o && onClose()}>
-      <DrawerContent title={d ? `${d.kind === 'CREDIT_NOTE' ? 'Credit note' : d.kind === 'DEBIT_NOTE' ? 'Debit note' : d.isTaxInvoice ? 'Tax invoice' : 'Fee bill'} ${d.number}` : 'Bill'} description={d?.studentName}>
+      <DrawerContent title={d ? `${DOCUMENT_HEADING_LABELS[d.heading]} ${d.number}` : 'Bill'} description={d?.studentName}>
         <DrawerBody className="space-y-4">
           {q.isLoading && <Skeleton className="h-48" role="status" aria-label="Loading" />}
           {q.isError && <ErrorState error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />}
@@ -48,6 +51,7 @@ export function BillDrawer({ documentId, onClose, onOpenJournal }: { documentId:
                   Issued {formatDateOnly(d.issueDate)} · Due {formatDateOnly(d.dueDate)}
                 </span>
                 <InfoTip label="About an issued bill">{TIP_ISSUED_BILL}</InfoTip>
+                {d.gstin && <span className="basis-full text-sm text-muted">School’s GSTIN {d.gstin}</span>}
               </div>
               <div className="overflow-x-auto rounded-xl border border-line">
                 <table className="w-full text-sm">
@@ -66,13 +70,21 @@ export function BillDrawer({ documentId, onClose, onOpenJournal }: { documentId:
                         <td className="px-3 py-2">
                           <p className="font-medium">{l.description}</p>
                           {l.explanation && <p className="text-[13px] text-muted">{l.explanation}</p>}
+                          {l.gst?.hsnSac && (
+                            <p className="text-[13px] text-muted">
+                              HSN/SAC {l.gst.hsnSac}
+                              {l.gst.unit && ` · ${l.gst.unit}`}
+                            </p>
+                          )}
                           {l.taxPaise > 0 && (
                             <p className="text-[13px] text-muted">
-                              CGST <Money paise={l.cgstPaise} /> · SGST <Money paise={l.sgstPaise} />
-                              {l.igstPaise > 0 && (
+                              {l.igstPaise > 0 ? (
                                 <>
-                                  {' '}
-                                  · IGST <Money paise={l.igstPaise} />
+                                  IGST <Money paise={l.igstPaise} />
+                                </>
+                              ) : (
+                                <>
+                                  CGST <Money paise={l.cgstPaise} /> · {stateTaxLabel(d.gstin?.slice(0, 2))} <Money paise={l.sgstPaise} />
                                 </>
                               )}
                             </p>
@@ -82,7 +94,16 @@ export function BillDrawer({ documentId, onClose, onOpenJournal }: { documentId:
                           <Money paise={l.basePaise} />
                         </td>
                         <td className="px-3 py-2 text-right">{l.discountPaise > 0 ? <Money paise={-l.discountPaise} /> : '—'}</td>
-                        <td className="px-3 py-2 text-right">{l.taxPaise > 0 ? <Money paise={l.taxPaise} /> : '—'}</td>
+                        <td className="px-3 py-2 text-right">
+                          {l.taxPaise > 0 ? <Money paise={l.taxPaise} /> : '—'}
+                          {l.gst && (
+                            <span className="block text-[13px]">
+                              <WhyGst about={l.description}>
+                                <WhyBillLine line={l} date={d.issueDate} />
+                              </WhyGst>
+                            </span>
+                          )}
+                        </td>
                         <td className="px-3 py-2 text-right">
                           <Money paise={l.totalPaise} strong />
                         </td>
@@ -124,6 +145,7 @@ export function BillDrawer({ documentId, onClose, onOpenJournal }: { documentId:
                 </section>
               )}
               <div className="flex flex-wrap gap-2">
+                <PrintBillButton path={`/finance/fee-documents/${d.documentId}/paper`} number={d.number} />
                 <Button variant="outline" onClick={() => void download()} loading={busy} loadingText="Opening…">
                   <Download /> Download PDF
                 </Button>
@@ -154,7 +176,7 @@ const SOURCE_PAGE: Record<string, { word: string; path: (id: string) => string }
   expense: { word: 'Expense', path: () => '/finance/expenses' },
   vendor_bill: { word: 'Vendor bill', path: () => '/finance/expenses?tab=vendors' },
   vendor_payment: { word: 'Vendor payment', path: () => '/finance/expenses?tab=vendors' },
-  gst_payment: { word: 'GST payment', path: () => '/finance/accounting?tab=gst' },
+  gst_payment: { word: 'GST payment', path: () => '/finance/gst?tab=records' },
   bank_statement_line: { word: 'Bank line', path: () => '/finance/banking' },
 };
 

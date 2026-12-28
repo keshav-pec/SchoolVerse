@@ -143,3 +143,35 @@ export type DocumentHeading = (typeof DOCUMENT_HEADINGS)[number];
 export const DOCUMENT_HEADING_LABELS: Record<DocumentHeading, string> = {
   FEE_BILL: 'Fee Bill', TAX_INVOICE: 'Tax Invoice', BILL_OF_SUPPLY: 'Bill of Supply', INVOICE_CUM_BILL_OF_SUPPLY: 'Invoice-cum-Bill of Supply', CREDIT_NOTE: 'Credit Note', DEBIT_NOTE: 'Debit Note',
 };
+
+/** The GST on one charge in a few plain words, for parents and printed bills: "not charged (education)" or "5%". */
+export function gstWords(line: { kind: TaxCategory; rateBps: number; education: boolean; isDeposit: boolean }): string {
+  if (line.isDeposit) return 'not charged (deposit)';
+  if (line.kind === 'TAXABLE') return `${Number((line.rateBps / 100).toFixed(2))}%`;
+  if (line.kind === 'NIL_RATED') return '0%';
+  if (line.kind === 'OUT_OF_SCOPE') return 'not charged';
+  return line.education ? 'not charged (education)' : 'not charged (exempt)';
+}
+
+/** One bill, credit note or debit note as it prints, for the office and for parents. It has no internal ids. */
+export interface BillPaperDTO {
+  schoolName: string;
+  schoolAddress: string | null;
+  gstin: string | null;
+  heading: DocumentHeading;
+  number: string;
+  /** On a credit or debit note: the bill it changes. */
+  against: { number: string; date: string } | null;
+  issueDate: string;
+  /** Null on a credit note: nothing is due. */
+  dueDate: string | null;
+  studentName: string;
+  admissionNumber: string | null;
+  className: string | null;
+  /** SGST, or UTGST in a union territory. */
+  stateTax: 'SGST' | 'UTGST';
+  lines: { description: string; hsnSac: string | null; unit: string | null; basePaise: number; discountPaise: number; taxableValuePaise: number; cgstPaise: number; sgstPaise: number; igstPaise: number; taxPaise: number; totalPaise: number; gst: string | null }[];
+  totals: { taxableValuePaise: number; cgstPaise: number; sgstPaise: number; igstPaise: number; totalPaise: number };
+  paidPaise: number;
+  balancePaise: number;
+}

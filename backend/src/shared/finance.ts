@@ -621,6 +621,7 @@ export interface BillingCommitDTO {
 export interface FeeDocumentLineDTO {
   lineId: string;
   feeHeadId: string;
+  taxCodeId: string | null;
   description: string;
   basePaise: number;
   discountPaise: number;
@@ -787,7 +788,9 @@ export interface ParentStudentFeesDTO {
   outstandingPaise: number;
   overduePaise: number;
   advancePaise: number;
-  bills: { documentId: string; number: string; kind: FeeDocumentKind; issueDate: string; dueDate: string; status: FeeDocumentStatus; totalPaise: number; balancePaise: number; overdue: boolean; lines: { description: string; discountPaise: number; taxPaise: number; totalPaise: number }[] }[];
+  bills: { documentId: string; number: string; kind: FeeDocumentKind; issueDate: string; dueDate: string; status: FeeDocumentStatus; totalPaise: number; balancePaise: number; overdue: boolean; heading: DocumentHeading; gstin: string | null;
+    /** `gst` in plain words: "not charged (education)". Null when it was not saved. */
+    lines: { description: string; discountPaise: number; taxPaise: number; totalPaise: number; gst: string | null }[] }[];
   howToPay: { bankName: string; holderName: string | null; accountLast4: string; ifsc: string; instructions: string } | null;
 }
 

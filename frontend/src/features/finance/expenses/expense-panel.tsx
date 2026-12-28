@@ -16,7 +16,9 @@ import { useStudentContext } from '../../students/context';
 import { useBankAccounts, useCashAccounts, useFinanceMutation } from '../api';
 import { ChoiceCards } from '../collect/shared';
 import { ErrorBanner } from '../error-banner';
-import { EXPENSE_MODE_LABELS, TIP_ITC } from '../help-copy';
+import { useGstPreview } from '../../gst/api';
+import { TIP_ITC } from '../../gst/help-copy';
+import { EXPENSE_MODE_LABELS } from '../help-copy';
 import { spendApi, useExpenseCategories, useVendors } from '../ops-api';
 
 type Itc = 'ELIGIBLE' | 'NOT_ELIGIBLE' | 'NEEDS_REVIEW';
@@ -41,6 +43,7 @@ export function ExpensePanel() {
   const [gst, setGst] = useState(false);
   const [rate, setRate] = useState('18');
   const [itc, setItc] = useState<Itc>('NEEDS_REVIEW');
+  const [billNumber, setBillNumber] = useState('');
   const [photo, setPhoto] = useState<File | null>(null);
   const [saved, setSaved] = useState<ExpenseDTO | null>(null);
   const [photoError, setPhotoError] = useState<unknown>(null);
@@ -71,6 +74,11 @@ export function ExpensePanel() {
   const rateError = gst && (typedBps === null || typedBps < 0 || typedBps > 10_000) ? 'Enter a number, such as 18.' : undefined;
   const bps = gst && !rateError ? (typedBps ?? 0) : 0;
   const taxPaise = amount ? Math.round((amount * bps) / 10000) : 0;
+  // Only a campus with a GST number can claim. Any amount gives the same answer, so typing the amount asks nothing new.
+  const answer = useGstPreview(gst && ctx.locationId && date ? { source: 'PURCHASE', date, locationId: ctx.locationId, rateBps: 1800, amountPaise: 100_00 } : null);
+  const canClaim = !(answer.data && answer.data.gstin === null);
+  const vendor = vendors.data?.find((v) => v.vendorId === vendorId);
+  const claiming = gst && canClaim && itc === 'ELIGIBLE';
   const noAccount = mode === 'BANK' ? banks.data && activeBanks.length === 0 : cash.data && activeCash.length === 0;
 
   const reset = () => {
@@ -82,6 +90,7 @@ export function ExpensePanel() {
     setPhoto(null);
     setPhotoError(null);
     setItc('NEEDS_REVIEW');
+    setBillNumber('');
   };
   const submit = () =>
     save.mutate(
@@ -95,7 +104,8 @@ export function ExpensePanel() {
         paymentMode: mode,
         ...(mode === 'BANK' ? { bankAccountId: account } : { cashAccountId: account }),
         gstRateBps: bps,
-        ...(gst ? { itcStatus: itc } : {}),
+        ...(gst && billNumber.trim() ? { vendorBillNumber: billNumber.trim() } : {}),
+        ...(gst && canClaim ? { itcStatus: itc } : {}),
       },
       {
         onSuccess: (e) => {
@@ -116,7 +126,10 @@ export function ExpensePanel() {
           </Alert>
         ) : saved.waitingForItc ? (
           <Alert tone="warning" title={`${saved.number} · Waiting for a tax decision`}>
-            Someone must decide whether to claim the GST before this is booked, in Reports & Books → GST.
+            Someone must decide whether to claim the GST before this is booked.{' '}
+            <Link to="/finance/gst?tab=records" className="font-semibold text-brand underline-offset-4 hover:underline">
+              Open GST Records
+            </Link>
           </Alert>
         ) : (
           <Alert tone="success" title={`${saved.number} is booked`}>
@@ -212,24 +225,31 @@ export function ExpensePanel() {
           <section aria-label="GST on this purchase" className="space-y-3 rounded-xl border border-line p-3">
             <div className="flex flex-wrap items-end gap-3">
               <TextField label="GST rate %" required value={rate} onChange={(e) => setRate(e.target.value)} containerClassName="w-40" inputMode="decimal" error={rateError} />
+              <TextField label="Vendor’s bill number" required={claiming} value={billNumber} onChange={(e) => setBillNumber(e.target.value)} containerClassName="w-56" maxLength={40} />
               <p className="pb-2 text-sm">
                 GST {formatMoney(taxPaise)} · total {formatMoney((amount ?? 0) + taxPaise)}
               </p>
             </div>
-            <p className="flex items-center gap-1 text-sm font-semibold">
-              Claim this GST back? <InfoTip label="About ITC">{TIP_ITC}</InfoTip>
-            </p>
-            <ChoiceCards<Itc>
-              label="ITC choice"
-              value={itc}
-              onChange={setItc}
-              className="sm:grid-cols-3"
-              options={[
-                { value: 'ELIGIBLE', label: 'Claim', hint: 'Set off against GST owed' },
-                { value: 'NOT_ELIGIBLE', label: 'Don’t Claim', hint: 'Added to the cost' },
-                { value: 'NEEDS_REVIEW', label: 'Decide Later', hint: 'Waits for the accountant' },
-              ]}
-            />
+            {canClaim ? (
+              <>
+                <p className="flex items-center gap-1 text-sm font-semibold">
+                  Claim this GST back? <InfoTip label="About ITC">{TIP_ITC}</InfoTip>
+                </p>
+                <ChoiceCards<Itc>
+                  label="ITC choice"
+                  value={itc}
+                  onChange={setItc}
+                  className="sm:grid-cols-3"
+                  options={[
+                    { value: 'ELIGIBLE', label: 'Claim', hint: 'Set off against GST owed' },
+                    { value: 'NOT_ELIGIBLE', label: 'Don’t Claim', hint: 'Added to the cost' },
+                    { value: 'NEEDS_REVIEW', label: 'Decide Later', hint: 'Waits for the accountant' },
+                  ]}
+                />
+              </>
+            ) : (
+              <p className="text-sm">The school has no GST number for this campus. GST is added to the cost.</p>
+            )}
           </section>
         )}
         {!ctx.locationId && <Alert tone="warning">Choose a campus in the bar at the top first.</Alert>}
@@ -237,8 +257,8 @@ export function ExpensePanel() {
         <div className="flex flex-wrap items-center gap-3">
           <SaveButton
             noteClassName="sm:mr-0"
-            needs={[!amount && 'Amount', !categoryId && 'Category', !date && 'Date', !ctx.locationId && 'A campus', !account && (mode === 'BANK' ? 'Bank account' : 'Cash box')]}
-            problem={rateError ? `GST rate: ${rateError}` : date > todayLocal() ? 'The date is in the future.' : null}
+            needs={[!amount && 'Amount', !categoryId && 'Category', !date && 'Date', !ctx.locationId && 'A campus', !account && (mode === 'BANK' ? 'Bank account' : 'Cash box'), claiming && !vendorId && 'Vendor', claiming && !billNumber.trim() && 'Vendor’s bill number']}
+            problem={rateError ? `GST rate: ${rateError}` : claiming && !vendor?.gstin ? `${vendor?.name ?? 'This vendor'} has no GSTIN, so this GST can’t be claimed. Add the GSTIN to the vendor, or choose Don’t Claim.` : date > todayLocal() ? 'The date is in the future.' : null}
             loading={save.isPending}
             loadingText="Saving…"
             onClick={submit}

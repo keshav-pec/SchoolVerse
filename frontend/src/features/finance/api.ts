@@ -43,7 +43,6 @@ import type {
   StudentAccountListDTO,
   StudentAssignmentDTO,
   TaxCodeDTO,
-  TaxProfileDTO,
   UpcomingDTO,
 } from '@shared';
 import { api, fetchBlob } from '@/lib/api';
@@ -70,7 +69,6 @@ export interface Paged<T> {
 
 export const useReadiness = (enabled = true) => useQuery({ queryKey: [...FIN, 'readiness'], queryFn: () => api.get<FinanceReadinessDTO>('/finance/readiness'), enabled });
 export const useLegalEntity = () => useQuery({ queryKey: [...FIN, 'entity'], queryFn: () => api.get<LegalEntityDTO>('/finance/legal-entity') });
-export const useTaxProfile = () => useQuery({ queryKey: [...FIN, 'tax-profile'], queryFn: () => api.get<TaxProfileDTO>('/finance/tax-profile') });
 export const useTaxCodes = () => useQuery({ queryKey: [...FIN, 'tax-codes'], queryFn: () => api.get<TaxCodeDTO[]>('/finance/tax-codes') });
 export const useFinancialYears = () => useQuery({ queryKey: [...FIN, 'years'], queryFn: () => api.get<FinancialYearDTO[]>('/finance/financial-years') });
 export const useChart = (q?: string) => useQuery({ queryKey: [...FIN, 'chart', q ?? ''], queryFn: () => api.get<AccountDTO[]>(`/finance/chart-of-accounts${qs({ q })}`), placeholderData: keepPreviousData });
@@ -177,7 +175,6 @@ export const useStandardSetup = () => useFinanceMutation(() => financeApi.standa
 export const financeApi = {
   standardSetup: () => api.post<{ accountsAdded: number }>('/finance/setup/standard'),
   updateEntity: (body: Record<string, unknown>) => api.patch<LegalEntityDTO>('/finance/legal-entity', body),
-  updateTaxProfile: (body: Record<string, unknown>) => api.patch<TaxProfileDTO>('/finance/tax-profile', body),
   createYear: (code: string) => api.post<FinancialYearDTO>('/finance/financial-years', { code }),
   createAccount: (body: Record<string, unknown>) => api.post<AccountDTO>('/finance/chart-of-accounts', body),
   updateAccount: (id: string, body: Record<string, unknown>) => api.patch<AccountDTO>(`/finance/chart-of-accounts/${id}`, body),

@@ -1,10 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { useState } from 'react';
 import { Download, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import { EXAM_CARD_STATUS_LABELS, type ExamReportCardContent, type ExamReportCardDTO } from '@shared';
 import { ErrorState } from '@/components/sv/error-state';
 import { Modal } from '@/components/sv/modal';
+import { usePrintArea } from '@/components/sv/print-area';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -146,20 +146,6 @@ export function ReportCardView({ content: c, className }: { content: ExamReportC
       </footer>
     </article>
   );
-}
-
-/**
- * Prints `children` and nothing else. The copy sits outside the page (and any open dialog), so a long page is never cut off.
- * Call `print()` to open the browser's print window.
- */
-export function usePrintArea(children: () => ReactNode) {
-  const [printing, setPrinting] = useState(false);
-  useEffect(() => {
-    if (!printing) return;
-    window.print();
-    setPrinting(false);
-  }, [printing]);
-  return { print: () => setPrinting(true), area: printing ? createPortal(<div className="sv-print hidden print:block">{children()}</div>, document.body) : null };
 }
 
 /** Downloads a PDF (or any file the API makes), with the button busy meanwhile and the reason in words if it fails. */

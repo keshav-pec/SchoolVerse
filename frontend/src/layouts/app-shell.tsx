@@ -30,6 +30,7 @@ import {
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
+  ReceiptIndianRupee,
   ReceiptText,
   School,
   Settings2,
@@ -92,7 +93,7 @@ interface NavSection {
 
 const PAYROLL_READ: Permission[] = ['payroll:setup:manage', 'payroll:structure:manage', 'payroll:input:manage', 'payroll:run:prepare', 'payroll:run:approve', 'payroll:disbursement:manage', 'payroll:disbursement:verify', 'payroll:report:view'];
 /** Reports & Books holds the reports, GST, month close and the books, so anyone who may see one of them gets the page. */
-const BOOKS_READ: Permission[] = ['finance:accounting:view', 'finance:report:view', 'finance:period:close', 'finance:tax:review', 'finance:tax:manage'];
+const BOOKS_READ: Permission[] = ['finance:accounting:view', 'finance:report:view', 'finance:period:close'];
 
 /**
  * Navigation registry. Sections that are not built yet are simply not listed
@@ -215,6 +216,7 @@ const NAV: NavSection[] = [
       { to: '/finance/expenses', label: 'Expenses', Icon: ShoppingCart, permission: 'finance:expense:record' },
       { to: '/finance/banking', label: 'Bank Matching', Icon: Landmark, permission: 'finance:reconciliation:manage' },
       { to: '/finance/accounting', label: 'Reports & Books', Icon: BookOpenCheck, permission: 'finance:view', when: (_u, can) => BOOKS_READ.some(can) },
+      { to: '/finance/gst', label: 'GST', Icon: ReceiptIndianRupee, permission: 'finance:gst:view' },
       { to: '/finance/settings', label: 'Settings', Icon: Settings2, permission: 'finance:view' },
     ],
   },
@@ -286,6 +288,7 @@ const CRUMBS: [string, string[]][] = [
   ['/finance/banking/imports/', ['Finance', 'Bank Matching', 'Statement']],
   ['/finance/banking', ['Finance', 'Bank Matching']],
   ['/finance/accounting', ['Finance', 'Reports & Books']],
+  ['/finance/gst', ['Finance', 'GST']],
   ['/finance/fees/students/', ['Finance', 'Student Fees', 'Student Account']],
   ['/finance/fees', ['Finance', 'Student Fees']],
   ['/finance/settings', ['Finance', 'Settings']],

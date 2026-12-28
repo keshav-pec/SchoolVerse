@@ -21,10 +21,9 @@ export const CHECKLIST_INTRO: ReactNode = (
   </p>
 );
 
-export const SCHOOL_TAX_INTRO: ReactNode = (
+export const SCHOOL_INTRO: ReactNode = (
   <p>
-    The school’s legal name and state decide how tax is worked out. Add the GSTIN only if the school is registered for GST. The tax codes below are{' '}
-    <b>examples</b>. Please confirm them with your accountant.
+    The school’s legal name, state and address, as they appear on bills. GST numbers and tax codes have their own page now: <b>GST</b> in the Finance menu.
   </p>
 );
 
@@ -154,13 +153,6 @@ export const TIP_STACK: ReactNode = (
       </li>
     </ul>
   </>
-);
-
-export const TIP_TAX_CODE: ReactNode = (
-  <p>
-    Most school tuition is usually exempt from GST, but not everything is. Uniforms, for example, may be taxable. Ask your accountant which code each fee
-    needs.
-  </p>
 );
 
 export const TIP_PRICE_INCLUDES_TAX: ReactNode = (
@@ -310,13 +302,6 @@ export const ACCOUNT_TYPE_LABELS: Record<string, string> = {
 
 export const BANK_PURPOSE_LABELS: Record<string, string> = { FEES: 'Fees', SALARY: 'Salary', OPERATING: 'Operating' };
 
-export const TAX_CATEGORY_LABELS: Record<string, string> = {
-  EXEMPT: 'Exempt',
-  NIL_RATED: 'Nil rated',
-  OUT_OF_SCOPE: 'Out of scope',
-  TAXABLE: 'Taxable',
-};
-
 export const LEDGER_KIND_LABELS: Record<string, string> = {
   BILL: 'Bill',
   CREDIT_NOTE: 'Credit note',
@@ -460,33 +445,6 @@ export const COMPONENT_CALC_LABELS: Record<string, string> = { FIXED: 'Fixed amo
 export const EXPENSES_INTRO: ReactNode = <p>Record money the school spent. Type the amount and pick a category. The account, campus and month are filled in for you.</p>;
 
 export const VENDORS_INTRO: ReactNode = <p>Suppliers the school buys from, their bills, and what the school still owes them. A change to a vendor’s bank details needs a second person.</p>;
-
-export const TAX_INTRO: ReactNode = (
-  <p>
-    The GST working for one month. Fix the <b>Needs Review</b> items first. The downloads are a <b>working copy, not a filed return</b>. Your accountant
-    files the return. Schools often have mostly exempt fees; your accountant decides what to claim.
-  </p>
-);
-
-export const TIP_ITC: ReactNode = (
-  <>
-    <p>
-      <b>ITC</b> (input tax credit) is GST the school paid on a purchase that it may take back. Schools often have mostly exempt fees. Your accountant
-      decides what to claim.
-    </p>
-    <ul>
-      <li>
-        <b>Claim:</b> the tax is kept to set off against GST the school owes.
-      </li>
-      <li>
-        <b>Don’t claim:</b> the tax is added to the cost.
-      </li>
-      <li>
-        <b>Decide later:</b> the expense waits until someone decides.
-      </li>
-    </ul>
-  </>
-);
 
 export const EXPENSE_MODE_LABELS: Record<string, string> = { BANK: 'Paid from bank', CASH: 'Paid in cash', UNPAID: 'Not paid yet (owed to vendor)' };
 

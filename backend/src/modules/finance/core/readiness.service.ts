@@ -42,7 +42,7 @@ export async function financeReadiness(ctx: ServiceContext): Promise<FinanceRead
   });
   const items: FinanceReadinessItemDTO[] = [
     item('legal_entity', 'School details', Boolean(f.entity.name && f.entity.stateCode), { done: `${f.entity.name} is set up.`, todo: "Add the school's state so tax can be worked out." }, { label: 'Add State', path: '/finance/settings?tab=school' }),
-    item('tax_profile', 'GST setup', gst.result === 'ACTIVE', { done: gst.headline, todo: gst.missing.length === 1 ? gst.missing[0]!.message : gst.headline }, { label: 'Finish GST Setup', path: '/finance/settings?tab=school' }, gst.result === 'NOT_NEEDED'),
+    item('tax_profile', 'GST setup', gst.result === 'ACTIVE', { done: gst.headline, todo: gst.missing.length === 1 ? gst.missing[0]!.message : gst.headline }, { label: 'Finish GST Setup', path: '/finance/gst' }, gst.result === 'NOT_NEEDED'),
     item('financial_year', 'Financial year', Boolean(year) && periods === 12, { done: `Financial year ${year?.code ?? ''} and its 12 months are ready.`, todo: 'Add the current financial year.' }, { label: 'Add Year', path: '/finance/settings?tab=accounts' }),
     item('chart_of_accounts', 'Chart of accounts', need.every((r) => haveRoles.has(r)), { done: 'The chart of accounts is ready.', todo: 'Use the standard chart of accounts.' }, { label: 'Use Standard Chart', path: '/finance/settings?tab=accounts' }),
     item('bank_account', 'Bank account', banks > 0, { done: 'A bank account is added.', todo: 'Add the school bank account.' }, { label: 'Add Bank Account', path: '/finance/settings?tab=bank' }),

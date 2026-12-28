@@ -69,6 +69,7 @@ Seed: `npm run seed` gives `approver@greenfield.demo` the **Exam Approver** bund
 
 - **Fees:** every class at both campuses billed for the last two months (bill date the 5th). Almost every family paid by UPI or NEFT in the first week, each payment verified and matched to a bank line. Three Mohali families still owe last month (₹11,000 in all, never the demo parent). Two late payers paid this week.
 - **Payroll:** last month's payroll at both campuses is worked out, approved by approver@, paid on the month's last day and verified. Payslips show on My Salary.
+- **GST:** set up and active, with a made-up GST number and a tax code on every fee type (example rates). Arjun and two classmates are in the **Robotics Club** (₹800 a month + 18% GST), so their bills mix exempt and taxable lines and print as "Invoice-cum-Bill of Supply".
 - **Spending:** this month's electricity (₹3,200) and supplies (₹5,000 + GST, claimed) were paid from the bank. A ₹30,000 vendor bill was approved and is not due yet.
 - **Bank and close:** every bank line is matched. Every finished month is closed. This month is open for the demo: bill it, run its payroll.
 

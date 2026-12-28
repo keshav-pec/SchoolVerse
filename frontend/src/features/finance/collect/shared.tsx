@@ -20,7 +20,8 @@ export function ChoiceCards<T extends string>({
   className,
 }: {
   label: string;
-  value: T;
+  /** `null` while nothing is picked yet. */
+  value: T | null;
   onChange: (value: T) => void;
   options: { value: T; label: string; hint?: string; Icon?: ComponentType<{ className?: string }> }[];
   className?: string;

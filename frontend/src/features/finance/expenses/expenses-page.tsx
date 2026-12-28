@@ -16,7 +16,9 @@ import { Money } from '@/components/finance/money';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
 import { useAuth } from '@/lib/auth';
 import { formatDateOnly } from '@/lib/format';
+import { formatMoney } from '@/lib/money';
 import { ReasonDialog } from '@/components/finance/reason-dialog';
+import { WhyGst, WhyPurchase } from '../../gst/why-gst';
 import { useFinanceMutation } from '../api';
 import { EXPENSES_INTRO } from '../help-copy';
 import { spendApi, useExpenses } from '../ops-api';
@@ -54,6 +56,15 @@ function ExpensesTab() {
                   {formatDateOnly(e.date)} · {e.categoryName}
                   {e.vendorName ? ` · ${e.vendorName}` : ''} · {e.description}
                   {e.createdByName ? ` · by ${e.createdByName}` : ''}
+                  {e.taxLines.length > 0 && (
+                    <>
+                      {' '}
+                      · GST {formatMoney(e.taxPaise)}{' '}
+                      <WhyGst about={e.number}>
+                        <WhyPurchase lines={e.taxLines} />
+                      </WhyGst>
+                    </>
+                  )}
                 </span>
                 {e.hasEvidence && <Paperclip className="size-4 text-muted" aria-label="Has a receipt photo" />}
                 <FinanceStatusPill status={e.state} label={e.state === 'PENDING' ? (e.needsApproval && !e.approved ? 'Waiting for Approval' : e.waitingForItc ? 'Tax Decision Needed' : 'Waiting') : e.state === 'POSTED' ? (e.paymentMode === 'UNPAID' ? 'Owed to Vendor' : 'Recorded') : undefined} />

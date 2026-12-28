@@ -10,6 +10,7 @@ import { ErrorState } from '@/components/sv/error-state';
 import { TabIntro } from '@/components/sv/help';
 import { Modal } from '@/components/sv/modal';
 import { PageHeader } from '@/components/sv/page-header';
+import { usePrintArea } from '@/components/sv/print-area';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -23,7 +24,7 @@ import { EX, examApi, parentCardPdfPath, shortDay, useParentExamQueries, usePare
 import { HallTicketView } from '../exams/hall-ticket-view';
 import { PARENT_EXAM_COPY, QUERY_DECISION_WORDS, QUERY_TONES } from '../exams/help-copy';
 import { examDates } from '../exams/overview-page';
-import { cardFileName, ReportCardView, useFileDownload, usePrintArea } from '../exams/report-card-view';
+import { cardFileName, ReportCardView, useFileDownload } from '../exams/report-card-view';
 import { ChildSwitcher, useChildSelection } from './parent-layout';
 
 /**

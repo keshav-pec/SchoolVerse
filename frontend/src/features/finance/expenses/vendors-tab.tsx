@@ -21,6 +21,7 @@ import { useBankAccounts, useFinanceMutation } from '../api';
 import { useApprovalFlow } from '../approval-flow';
 import { ErrorBanner } from '../error-banner';
 import { GST_STATE_OPTIONS } from '../states';
+import { WhyGst, WhyPurchase } from '../../gst/why-gst';
 import { AGING_LABELS, VENDORS_INTRO } from '../help-copy';
 import { spendApi, useExpenseCategories, usePayablesAging, useVendorBills, useVendors } from '../ops-api';
 
@@ -279,6 +280,15 @@ export function VendorsTab() {
                 <b>{b.number}</b>
                 <span className="min-w-0 flex-1 text-muted">
                   {b.vendorName} · due {formatDateOnly(b.dueDate)} · total {formatMoney(b.totalPaise)}
+                  {b.taxLines.length > 0 && (
+                    <>
+                      {' '}
+                      · GST {formatMoney(b.taxPaise)}{' '}
+                      <WhyGst about={b.number}>
+                        <WhyPurchase lines={b.taxLines} />
+                      </WhyGst>
+                    </>
+                  )}
                 </span>
                 <FinanceStatusPill status={b.state} label={b.state === 'POSTED' ? 'To Pay' : b.state === 'PENDING' && b.needsApproval && !b.approved ? 'Waiting for Approval' : undefined} />
                 {b.waitingForItc && <FinanceStatusPill status="NEEDS_REVIEW" label="Tax decision needed" />}

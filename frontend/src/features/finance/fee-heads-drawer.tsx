@@ -12,8 +12,10 @@ import { ErrorState } from '@/components/sv/error-state';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
 import { SaveButton } from '@/components/sv/save-button';
 import { financeApi, useChart, useFeeHeads, useFinanceMutation, useTaxCodes } from './api';
-import { FEE_CATEGORY_LABELS, TIP_FEE_HEAD, TIP_PRICE_INCLUDES_TAX, TIP_TAX_CODE } from './help-copy';
+import { FEE_CATEGORY_LABELS, TIP_FEE_HEAD, TIP_PRICE_INCLUDES_TAX } from './help-copy';
 import { ErrorBanner } from './error-banner';
+import { TIP_TAX_CODE } from '../gst/help-copy';
+import { WhyFeeType, WhyGst } from '../gst/why-gst';
 
 /** The fee types (heads) of the school, in a side drawer inside Fee Plans. Used fee types can be switched off, never deleted. */
 export function FeeHeadsDrawer({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -41,7 +43,12 @@ export function FeeHeadsDrawer({ open, onOpenChange }: { open: boolean; onOpenCh
                         {h.name} <span className="font-mono text-[13px] font-normal text-muted">{h.code}</span>
                       </p>
                       <p className="text-[13px] text-muted">
-                        {FEE_CATEGORY_LABELS[h.category]} · {h.taxCodeName ?? (h.isRefundableDeposit ? 'Refundable deposit, not income' : 'No tax setting yet')}
+                        {FEE_CATEGORY_LABELS[h.category]} · {h.taxCodeName ?? (h.isRefundableDeposit ? 'Refundable deposit, not income' : 'No tax setting yet')}{' '}
+                        {h.taxCodeId && !h.isRefundableDeposit && (
+                          <WhyGst about={h.name}>
+                            <WhyFeeType head={h} />
+                          </WhyGst>
+                        )}
                       </p>
                     </div>
                     {!h.taxCodeId && !h.isRefundableDeposit && <Badge tone="warning">Needs a tax code</Badge>}

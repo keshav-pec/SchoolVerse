@@ -5,7 +5,7 @@ import {
   createCashAccountSchema, createConcessionPolicySchema, createFeeHeadSchema, createFeePlanSchema, createFinancialYearSchema, createLateFeePolicySchema, createPlanVersionSchema, createTaxCodeSchema, decideApprovalSchema, decideAwardSchema,
   generalLedgerQuerySchema, guardianParamsSchema, idParamsSchema, lateFeeRunSchema, listApprovalsQuerySchema, listAuditQuerySchema, listAwardsQuerySchema, listDocumentsQuerySchema, listJournalsQuerySchema, listPlansQuerySchema,
   listAccountsQuerySchema, optionalFeesQuerySchema, pulseQuerySchema, listRunRowsQuerySchema, listRunsQuerySchema, outstandingQuerySchema, patchRunRowSchema, planVersionActionSchema, recommendAssignmentsSchema, recommendConcessionsSchema, reverseJournalSchema, revealBankSchema, runParamsSchema,
-  runRowParamsSchema, setFinanceAccessSchema, studentRangeQuerySchema, trialBalanceQuerySchema, updateAccountSchema, updateApprovalPolicySchema, updateBankAccountSchema, updateCashAccountSchema, updateConcessionPolicySchema, updateFeeHeadSchema,
+  runRowParamsSchema, setFinanceAccessSchema, studentRangeQuerySchema, trialBalanceQuerySchema, updateAccountSchema, updateApprovalPolicySchema, updateBankAccountSchema, updateCashAccountSchema, updateConcessionPolicySchema, setFeeHeadTaxCodeSchema, updateFeeHeadSchema,
   updateFeePlanSchema, updateLateFeePolicySchema, updateLegalEntitySchema, updateOptionalFeesSchema, updateStudentAssignmentSchema, updateTaxCodeSchema, updateTaxProfileSchema, updatePlanVersionSchema, userIdParamsSchema, uuidSchema,
 } from '@shared';
 import { created, ok } from '../../core/http';
@@ -22,6 +22,7 @@ import { financeReadiness } from './core/readiness.service';
 import * as setup from './core/setup.service';
 import { useStandardSetup } from './core/standard-setup.service';
 import * as accounts from './fees/account.service';
+import { getBillPaper } from './fees/bill-paper';
 import * as adjustments from './fees/adjustment.service';
 import * as assignments from './fees/assignment.service';
 import * as billing from './fees/billing.service';
@@ -97,6 +98,8 @@ financeRouter.patch('/tax-codes/:id', requirePermission('finance:tax:manage'), i
 // ───────────────────────────────────────────────────────────── fee heads and plans
 financeRouter.get('/fee-heads', VIEW, async (req, res) => ok(res, await plans.listFeeHeads(contextOf(req))));
 financeRouter.post('/fee-heads', requirePermission('finance:fee_plan:manage'), validate({ body: createFeeHeadSchema }), async (req, res) => created(res, await plans.createFeeHead(contextOf(req), req.body)));
+/** Tax work, so it needs the tax permission and not the fee plan one. */
+financeRouter.post('/fee-heads/tax-code', requirePermission('finance:tax:manage'), validate({ body: setFeeHeadTaxCodeSchema }), async (req, res) => ok(res, await plans.setFeeHeadTaxCode(contextOf(req), req.body)));
 financeRouter.patch('/fee-heads/:id', requirePermission('finance:fee_plan:manage'), idParams, validate({ body: updateFeeHeadSchema }), async (req, res) => ok(res, await plans.updateFeeHead(contextOf(req), req.params.id as string, req.body)));
 
 financeRouter.get('/fee-plans', VIEW, validate({ query: listPlansQuerySchema }), async (req, res) => ok(res, await plans.listPlans(contextOf(req), res.locals.query)));
@@ -151,6 +154,7 @@ financeRouter.post('/billing-runs/:id/cancel', requirePermission('finance:billin
 // ───────────────────────────────────────────────────────────── bills and adjustments
 financeRouter.get('/fee-documents', VIEW, validate({ query: listDocumentsQuerySchema }), async (req, res) => ok(res, await accounts.listDocuments(contextOf(req), res.locals.query)));
 financeRouter.get('/fee-documents/:id', VIEW, idParams, async (req, res) => ok(res, await accounts.getDocument(contextOf(req), req.params.id as string)));
+financeRouter.get('/fee-documents/:id/paper', VIEW, idParams, async (req, res) => ok(res, await getBillPaper(contextOf(req), req.params.id as string)));
 financeRouter.get('/fee-documents/:id/pdf', VIEW, limiter(60), idParams, async (req, res) => {
   const { buffer, fileName } = await accounts.documentPdf(contextOf(req), req.params.id as string);
   res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${fileName}"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' }).send(buffer);

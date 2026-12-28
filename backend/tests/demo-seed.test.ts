@@ -1,9 +1,10 @@
-import { type AcademicContextDTO, type AcademicSessionDTO, type AttendanceAttentionDTO, type EmployeeDirectoryDTO, type EmployeeHistoryDTO, type EmployeeProfileDTO, type ExamDTO, type ExamReadinessDTO, type ExamResultsReadinessDTO, type ExpectedRegistersDTO, type FacultyAssignmentDTO, type FinanceAttentionDTO, type FinanceReadinessDTO, type GuardianLinkDTO, type MasterLocationDTO, type PaginatedDTO, type ParentChildrenDTO, permissionsFor, type SpaceAttentionDTO, type StudentAcademicContextDTO, type StudentAttentionDTO, type StudentCompletenessDTO, type TrialBalanceDTO, type ValidationResultDTO } from '@shared';
+import { type AcademicContextDTO, type AcademicSessionDTO, type AttendanceAttentionDTO, type EmployeeDirectoryDTO, type EmployeeHistoryDTO, type EmployeeProfileDTO, type ExamDTO, type ExamReadinessDTO, type ExamResultsReadinessDTO, type ExpectedRegistersDTO, type FacultyAssignmentDTO, type FinanceAttentionDTO, type FinanceReadinessDTO, type GuardianLinkDTO, type MasterLocationDTO, type PaginatedDTO, type ParentChildrenDTO, permissionsFor, type SpaceAttentionDTO, type StudentAcademicContextDTO, type StudentAttentionDTO, type StudentCompletenessDTO, type TrialBalanceDTO, type ValidationResultDTO, type FeeHeadDTO, type GstProfileDTO } from '@shared';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { SKIP_TENANT_SCOPE } from '../src/db/plugins/tenant-scope';
 import { AcademicSession } from '../src/modules/academic/session.model';
 import { AccountingPeriod } from '../src/modules/finance/core/models';
+import { FeeDocument } from '../src/modules/finance/fees/models';
 import { Location } from '../src/modules/locations/location.model';
 import { PhysicalSpace } from '../src/modules/spaces/space.models';
 import { Employee } from '../src/modules/staff/employee.model';
@@ -300,6 +301,12 @@ describe('the clean demo (npm run seed)', () => {
     const overview = await get<{ unreconciledBankLines: number; outstandingPaise: number; attentionTotal: number }>(admin, '/finance/overview');
     expect(overview).toMatchObject({ unreconciledBankLines: 0, attentionTotal: 0 });
     expect(overview.outstandingPaise).toBeLessThan(20_000_00);
+
+    // GST is set up and active, every fee type has its code, and recent bills mix exempt and taxable lines under the right heading.
+    expect(await get<GstProfileDTO>(admin, '/finance/gst/profile')).toMatchObject({ result: 'ACTIVE', missing: [], returnsOn: true });
+    expect((await get<FeeHeadDTO[]>(admin, '/finance/fee-heads')).filter((h) => !h.taxCodeId && !h.isRefundableDeposit).map((h) => h.name)).toEqual([]);
+    const headings = await FeeDocument.find({ kind: 'BILL' }).setOptions(SKIP_TENANT_SCOPE).distinct('heading');
+    expect(headings.sort()).toEqual(['BILL_OF_SUPPLY', 'INVOICE_CUM_BILL_OF_SUPPLY']);
 
     // Attendance at Mohali: every roll call is in, today's too, with no alerts; only Priya's correction and Arjun's leave wait for the admin.
     const session = (await get<{ academicSessionId: string; status: string }[]>(admin, '/academic-sessions')).find((x) => x.status === 'ACTIVE')!;

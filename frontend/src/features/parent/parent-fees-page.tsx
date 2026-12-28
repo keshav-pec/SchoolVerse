@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 import { Landmark, ShieldOff } from 'lucide-react';
-import type { ParentStudentFeesDTO } from '@shared';
+import { DOCUMENT_HEADING_LABELS, type ParentStudentFeesDTO } from '@shared';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/sv/empty-state';
 import { ErrorState } from '@/components/sv/error-state';
@@ -11,6 +11,7 @@ import { formatMoney } from '@/lib/money';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/sv/page-header';
 import { useParentChildFees, useParentFees } from '../finance/api';
+import { PrintBillButton, sharedGstWords } from '../finance/bill-paper';
 import { PaymentsAndReceipts, ReportPayment } from './parent-payments';
 
 /** What the school asks the family to pay, in the plainest words: a total, then each child's bills with the maths. */
@@ -38,10 +39,13 @@ function ChildFees({ studentId, name }: { studentId: string; name: string }) {
         <p className="mt-3 text-sm text-muted">No bills yet.</p>
       ) : (
         <ul className="mt-3 space-y-3" aria-label={`Bills for ${name}`}>
-          {d.bills.map((b) => (
+          {d.bills.map((b) => {
+            const gst = sharedGstWords(b.lines);
+            return (
             <li key={b.documentId} className="rounded-xl border border-line px-3 py-3">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <b className="text-sm">{b.number}</b>
+                <span className="text-sm text-muted">{DOCUMENT_HEADING_LABELS[b.heading]}</span>
                 <FinanceStatusPill status={b.status} />
                 {b.overdue && <FinanceStatusPill status="OVERDUE" />}
                 <span className="ml-auto text-sm text-muted">Pay by {formatDateOnly(b.dueDate)}</span>
@@ -53,10 +57,9 @@ function ChildFees({ studentId, name }: { studentId: string; name: string }) {
                       <span>{l.description}</span>
                       <Money paise={l.totalPaise} />
                     </p>
-                    {(l.discountPaise > 0 || l.taxPaise > 0) && (
+                    {(l.discountPaise > 0 || l.taxPaise > 0 || (!gst && l.gst)) && (
                       <p className="text-[13px] text-muted">
-                        {l.discountPaise > 0 && <>Discount −{formatMoney(l.discountPaise)} </>}
-                        {l.taxPaise > 0 && <>· GST +{formatMoney(l.taxPaise)}</>}
+                        {[l.discountPaise > 0 && `Discount −${formatMoney(l.discountPaise)}`, l.taxPaise > 0 ? `GST ${l.gst ? `${l.gst} ` : ''}+${formatMoney(l.taxPaise)}` : !gst && l.gst && `GST: ${l.gst}`].filter(Boolean).join(' · ')}
                       </p>
                     )}
                   </li>
@@ -66,8 +69,13 @@ function ChildFees({ studentId, name }: { studentId: string; name: string }) {
                 <span>Bill total <Money paise={b.totalPaise} /></span>
                 <span>{b.balancePaise > 0 ? <>Still to pay <Money paise={b.balancePaise} strong /></> : 'Paid'}</span>
               </p>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[13px] text-muted">{gst}</p>
+                <PrintBillButton path={`/parent/fees/bills/${b.documentId}/paper`} number={b.number} size="sm" />
+              </div>
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
     </section>

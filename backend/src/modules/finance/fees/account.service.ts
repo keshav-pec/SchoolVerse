@@ -194,7 +194,7 @@ export async function explainBalance(ctx: ServiceContext, studentId: string): Pr
 // ───────────────────────────────────────────────────────────── bills (list, one, pdf)
 
 /** The name and GST number printed on a paper. One made before Module 8 did not save them, so they are worked out the old way. */
-function paperOf(f: FinanceCtx, d: FeeDocumentDoc): Pick<FeeDocumentDTO, 'heading' | 'gstin'> {
+export function paperOf(f: FinanceCtx, d: FeeDocumentDoc): Pick<FeeDocumentDTO, 'heading' | 'gstin'> {
   if (d.heading) return { heading: d.heading, gstin: d.gstin };
   const taxed = d.cgstPaise + d.sgstPaise + d.igstPaise > 0;
   return { heading: d.kind === 'CREDIT_NOTE' ? 'CREDIT_NOTE' : d.kind === 'DEBIT_NOTE' ? 'DEBIT_NOTE' : taxed ? 'TAX_INVOICE' : 'FEE_BILL', gstin: taxed ? f.entity.gstin : null };
@@ -206,7 +206,7 @@ async function toDocumentDTOs(f: FinanceCtx, docs: FeeDocumentDoc[], withLines: 
     documentId: d._id, number: d.number, kind: d.kind, studentId: d.studentId, studentName: labels.get(d.studentId)?.name ?? 'Student', periodKey: d.periodKey, issueDate: d.issueDate, dueDate: d.dueDate, status: d.status,
     totalPaise: d.totalPaise, paidPaise: d.paidPaise, creditedPaise: d.creditedPaise, balancePaise: d.balancePaise, overdue: isOverdue(d, today), parentDocumentId: d.parentDocumentId, journalId: d.journalId,
     isTaxInvoice: d.cgstPaise + d.sgstPaise + d.igstPaise > 0, ...paperOf(f, d),
-    lines: lines.filter((l) => l.documentId === d._id).map((l) => ({ lineId: l._id, feeHeadId: l.feeHeadId, description: l.description, basePaise: l.basePaise, discountPaise: l.discountPaise, taxableValuePaise: l.taxableValuePaise, cgstPaise: l.cgstPaise, sgstPaise: l.sgstPaise, igstPaise: l.igstPaise, taxPaise: l.taxPaise, totalPaise: l.totalPaise, explanation: l.explanation, gst: l.gstKind ? { kind: l.gstKind, rateBps: l.rateBps, hsnSac: l.hsnSac, unit: l.unit, gstin: l.gstin, reason: l.gstReason ?? '' } : null })),
+    lines: lines.filter((l) => l.documentId === d._id).map((l) => ({ lineId: l._id, feeHeadId: l.feeHeadId, taxCodeId: l.taxCodeId, description: l.description, basePaise: l.basePaise, discountPaise: l.discountPaise, taxableValuePaise: l.taxableValuePaise, cgstPaise: l.cgstPaise, sgstPaise: l.sgstPaise, igstPaise: l.igstPaise, taxPaise: l.taxPaise, totalPaise: l.totalPaise, explanation: l.explanation, gst: l.gstKind ? { kind: l.gstKind, rateBps: l.rateBps, hsnSac: l.hsnSac, unit: l.unit, gstin: l.gstin, reason: l.gstReason ?? '' } : null })),
   }));
 }
 
@@ -227,7 +227,7 @@ export async function listDocuments(ctx: ServiceContext, query: ListDocumentsQue
   return { items, total, page: query.page, pageSize: query.pageSize };
 }
 
-async function loadDocument(ctx: ServiceContext, f: FinanceCtx, id: string): Promise<FeeDocumentDoc> {
+export async function loadDocument(ctx: ServiceContext, f: FinanceCtx, id: string): Promise<FeeDocumentDoc> {
   const doc = await FeeDocument.findOne({ _id: id, tenantId: f.tenantId, legalEntityId: f.legalEntityId }).lean<FeeDocumentDoc>();
   if (!doc) throw AppError.notFound('Bill not found.');
   await assertInScope(ctx, await financeScope(ctx), doc.locationId, 'fee_document', id);
