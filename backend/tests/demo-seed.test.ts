@@ -1,4 +1,4 @@
-import { type GstAttentionDTO, type GstPurchaseListDTO, type AcademicContextDTO, type AcademicSessionDTO, type AttendanceAttentionDTO, type EmployeeDirectoryDTO, type EmployeeHistoryDTO, type EmployeeProfileDTO, type ExamDTO, type ExamReadinessDTO, type ExamResultsReadinessDTO, type ExpectedRegistersDTO, type FacultyAssignmentDTO, type FinanceAttentionDTO, type FinanceReadinessDTO, type GuardianLinkDTO, type MasterLocationDTO, type PaginatedDTO, type ParentChildrenDTO, permissionsFor, type SpaceAttentionDTO, type StudentAcademicContextDTO, type StudentAttentionDTO, type StudentCompletenessDTO, type TrialBalanceDTO, type ValidationResultDTO, type FeeHeadDTO, type GstProfileDTO } from '@shared';
+import { type GstAttentionDTO, type GstPurchaseListDTO, GstReturnDTO, GstReturnsDTO, type AcademicContextDTO, type AcademicSessionDTO, type AttendanceAttentionDTO, type EmployeeDirectoryDTO, type EmployeeHistoryDTO, type EmployeeProfileDTO, type ExamDTO, type ExamReadinessDTO, type ExamResultsReadinessDTO, type ExpectedRegistersDTO, type FacultyAssignmentDTO, type FinanceAttentionDTO, type FinanceReadinessDTO, type GuardianLinkDTO, type MasterLocationDTO, type PaginatedDTO, type ParentChildrenDTO, permissionsFor, type SpaceAttentionDTO, type StudentAcademicContextDTO, type StudentAttentionDTO, type StudentCompletenessDTO, type TrialBalanceDTO, type ValidationResultDTO, type FeeHeadDTO, type GstProfileDTO } from '@shared';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { SKIP_TENANT_SCOPE } from '../src/db/plugins/tenant-scope';
@@ -271,6 +271,14 @@ describe('the demo seed (tests and e2e)', () => {
     expect(todo.items.filter((i) => i.key === 'BOOKS_DIFFER')).toEqual([]);
   });
 
+  it('demo seed: one GST return has changed numbers and one waits for its proof check (GST-RET-07)', async () => {
+    const approver = await demoLogin('approver@greenfield.demo');
+    const { months } = await get<GstReturnsDTO>(approver, '/finance/gst/returns');
+    const at = (month: string) => { const m = months.find((x) => x.month === month)!; return [m.gstr1.status, m.gstr3b.status, m.done]; };
+    expect(['2026-08', '2026-09', '2026-10'].map(at)).toEqual([['FILED', 'FILED', true], ['FILED', 'PROOF_CHECK', false], ['APPROVED', 'NOT_STARTED', false]]);
+    expect((await get<GstReturnDTO>(approver, '/finance/gst/returns/GSTR1?month=2026-10')).changed).toMatchObject({ message: expect.stringContaining('added after approval') as string });
+  });
+
   it('demo seed: Mohali gets its Main Academic Block, outdoor spaces and the exception rooms', async () => {
     const rooms = await PhysicalSpace.find({}).setOptions({ skipTenantScope: true }).lean();
     const byCode = Object.fromEntries(rooms.map((r) => [r.spaceCode, r]));
@@ -321,6 +329,14 @@ describe('the clean demo (npm run seed)', () => {
     expect(purchases).toMatchObject({ file: { uploadedByName: 'Gurpreet Kaur' }, counts: { MATCHED: 2, all: 2, toCheck: 0 } });
     expect(purchases.items.map((i) => i.credit.state).sort()).toEqual(['NOT_CLAIMED', 'READY']);
     expect((await get<GstAttentionDTO>(accounts, '/finance/gst/attention')).total).toBe(0);
+    // Every earlier month's GST returns are filed and paid. Last month's two are ready for approver@, who prepared neither, and are not late.
+    const approver = await demoLogin('approver@greenfield.demo');
+    const [last, ...before] = (await get<GstReturnsDTO>(approver, '/finance/gst/returns')).months;
+    expect(before.filter((m) => !m.done).map((m) => m.month)).toEqual([]);
+    expect(before.length === 0 || before[0]!.toPayPaise! > 0).toBe(true);
+    expect([last!.gstr1.status, last!.gstr3b.status]).toEqual(['DRAFT', 'DRAFT']);
+    expect([last!.gstr1.timing, last!.gstr3b.timing]).not.toContain('LATE');
+    expect(await get<GstReturnDTO>(approver, `/finance/gst/returns/GSTR1?month=${last!.month}`)).toMatchObject({ problems: [], waitsFor: null, prepared: { byName: 'Gurpreet Kaur', current: true }, agreement: [{ agrees: true }] });
     const headings = await FeeDocument.find({ kind: 'BILL' }).setOptions(SKIP_TENANT_SCOPE).distinct('heading');
     expect(headings.sort()).toEqual(['BILL_OF_SUPPLY', 'INVOICE_CUM_BILL_OF_SUPPLY']);
 

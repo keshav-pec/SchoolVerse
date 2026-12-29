@@ -182,6 +182,7 @@ const SOURCE_PAGE: Record<string, { word: string; path: (id: string) => string }
   vendor_bill: { word: 'Vendor bill', path: () => '/finance/expenses?tab=vendors' },
   vendor_payment: { word: 'Vendor payment', path: () => '/finance/expenses?tab=vendors' },
   gst_payment: { word: 'GST payment', path: () => '/finance/gst?tab=records&type=payments' },
+  gst_return: { word: 'GST return', path: () => '/finance/gst?tab=records&type=payments' },
   bank_statement_line: { word: 'Bank line', path: () => '/finance/banking' },
 };
 

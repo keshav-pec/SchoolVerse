@@ -1,10 +1,10 @@
 import { Router, type Response } from 'express';
 import {
-  addGstRateSchema, createGstRegistrationSchema, decideMatchSchema, endGstRegistrationSchema, giveUpClaimSchema, gstFilesQuerySchema, gstMonthQuerySchema, gstPurchasesQuerySchema, gstRecordParamsSchema, gstRecordsQuerySchema, gstTemplateQuerySchema, idParamsSchema, importGstFileSchema, previewGstSchema, saveGstProfileSchema,
-  updateGstRegistrationSchema, type GstRecordType,
+  addGstRateSchema, approveGstReturnSchema, confirmGstFilingSchema, createGstRegistrationSchema, decideMatchSchema, downloadGstReturnSchema, endGstRegistrationSchema, giveUpClaimSchema, gstDueDateSchema, gstFilesQuerySchema, gstMonthQuerySchema, gstPurchasesQuerySchema, gstRecordParamsSchema, gstRecordsQuerySchema, gstReturnLinesQuerySchema, gstReturnParamsSchema, gstReturnQuerySchema, gstReturnsQuerySchema, gstTemplateQuerySchema, idParamsSchema, importGstFileSchema, MAX_DOCUMENT_BYTES, payGstReturnSchema, prepareGstReturnSchema, previewGstSchema,
+  recordGstFilingSchema, saveGstProfileSchema, sendBackGstFilingSchema, updateGstRegistrationSchema, type GstRecordType, type GstReturnType,
 } from '@shared';
 import { created, ok } from '../../core/http';
-import { singleCsvUpload } from '../../core/upload';
+import { singleCsvUpload, singleDocumentUpload } from '../../core/upload';
 import { validate } from '../../core/validate';
 import { authenticate } from '../../platform/auth/authenticate';
 import { limiter } from '../../platform/identity/rate-limit';
@@ -15,6 +15,7 @@ import { getAttention } from './attention.service';
 import { determine } from './determine';
 import * as purchases from './purchases.service';
 import * as records from './records.service';
+import * as returns from './returns.service';
 import * as setup from './setup.service';
 import { addRate } from './tax-codes.service';
 
@@ -26,6 +27,7 @@ const VIEW = requirePermission('finance:gst:view');
 const MANAGE = requirePermission('finance:tax:manage');
 const PREPARE = requirePermission('finance:gst:prepare');
 const DECIDE = requirePermission('finance:tax:review');
+const APPROVE = requirePermission('finance:gst:approve');
 const idParams = validate({ params: idParamsSchema });
 
 gstRouter.get('/profile', VIEW, async (req, res) => ok(res, await setup.getProfile(contextOf(req))));
@@ -66,3 +68,24 @@ gstRouter.get('/records/:type', VIEW, limiter(120), validate({ params: gstRecord
   if (res.locals.query.format === 'csv') return sendCsv(res, await records.recordsCsv(contextOf(req), type, res.locals.query));
   return ok(res, await records.listRecords(contextOf(req), type, res.locals.query));
 });
+
+// ───────────────────────────────────────────────────────────── returns, filing and payment (Part 5)
+
+const sendFile = (res: Response, file: returns.Download) =>
+  void res.set({ 'Content-Type': file.type, 'Content-Disposition': `attachment; filename="${file.name}"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' }).send(file.body);
+const typeParams = validate({ params: gstReturnParamsSchema, query: gstReturnQuerySchema });
+
+gstRouter.get('/returns', VIEW, limiter(120), validate({ query: gstReturnsQuerySchema }), async (req, res) => ok(res, await returns.listReturns(contextOf(req), res.locals.query)));
+gstRouter.post('/returns/prepare', PREPARE, limiter(60), validate({ body: prepareGstReturnSchema }), async (req, res) => ok(res, await returns.prepareReturn(contextOf(req), req.body)));
+gstRouter.put('/returns/due-date', PREPARE, limiter(60), validate({ body: gstDueDateSchema }), async (req, res) => ok(res, await returns.setDueDate(contextOf(req), req.body)));
+gstRouter.get('/returns/:type', VIEW, limiter(120), typeParams, async (req, res) => ok(res, await returns.getReturn(contextOf(req), req.params.type as GstReturnType, res.locals.query)));
+gstRouter.get('/returns/:type/lines', VIEW, limiter(120), validate({ params: gstReturnParamsSchema, query: gstReturnLinesQuerySchema }), async (req, res) => ok(res, await returns.listReturnLines(contextOf(req), req.params.type as GstReturnType, res.locals.query)));
+
+gstRouter.post('/returns/:id/approve', APPROVE, limiter(60), idParams, validate({ body: approveGstReturnSchema }), async (req, res) => ok(res, await returns.approveReturn(contextOf(req), req.params.id as string, req.body.fingerprint)));
+gstRouter.post('/returns/:id/download', PREPARE, limiter(60), idParams, validate({ body: downloadGstReturnSchema }), async (req, res) => sendFile(res, await returns.downloadReturn(contextOf(req), req.params.id as string, req.body.format)));
+gstRouter.post('/returns/:id/filing', PREPARE, limiter(30), idParams, singleDocumentUpload('file', MAX_DOCUMENT_BYTES, 10), validate({ body: recordGstFilingSchema }), async (req, res) => ok(res, await returns.recordFiling(contextOf(req), req.params.id as string, req.file, req.body)));
+gstRouter.get('/returns/:id/proof', VIEW, limiter(60), idParams, async (req, res) => sendFile(res, await returns.getProof(contextOf(req), req.params.id as string)));
+gstRouter.post('/returns/:id/filing/confirm', APPROVE, limiter(60), idParams, validate({ body: confirmGstFilingSchema }), async (req, res) => ok(res, await returns.confirmFiling(contextOf(req), req.params.id as string, req.body.arn)));
+gstRouter.post('/returns/:id/filing/send-back', APPROVE, limiter(60), idParams, validate({ body: sendBackGstFilingSchema }), async (req, res) => ok(res, await returns.sendBackFiling(contextOf(req), req.params.id as string, req.body.reason)));
+gstRouter.post('/returns/:id/payment', PREPARE, limiter(30), idParams, validate({ body: payGstReturnSchema }), async (req, res) => ok(res, await returns.recordPayment(contextOf(req), req.params.id as string, req.body)));
+gstRouter.get('/returns/:id/pack', VIEW, limiter(30), idParams, async (req, res) => sendFile(res, await returns.proofPack(contextOf(req), req.params.id as string)));

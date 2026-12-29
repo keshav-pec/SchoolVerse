@@ -7,7 +7,7 @@ import { TaxLine } from '../src/modules/finance/accounting/models';
 import { FinanceAudit, JournalLine } from '../src/modules/finance/core/models';
 import { headingOf } from '../src/modules/finance/fees/documents';
 import { FeeDocument, FeeDocumentLine } from '../src/modules/finance/fees/models';
-import { Gst2bDocument, Gst2bImport, GstProfile, GstPurchaseMatch, GstRateVersion, GstRegistration } from '../src/modules/gst/models';
+import { Gst2bDocument, Gst2bImport, GstProfile, GstPurchaseMatch, GstRateVersion, GstRegistration, GstReportedRecord, GstReturn, GstReturnLine, GstReturnVersion } from '../src/modules/gst/models';
 import {
   activatedParent, API, billOf, collect, created, DEMO_GSTIN, enrolled, expectClassified, expectError, finalise, getOk, gstAnswers, gstSchool, issueMonth, key, money, newRun, nextPhone, ok, openShift, mixedBill, mixedStudent, patch, payrollSchool, post, seededSchool, staffWith, today, trial, useTestDatabase, withKey, worker,
   type GstSchool,
@@ -371,6 +371,6 @@ describe('who may see and change it', () => {
   });
 
   it('every stored field of the GST collections has a data class', () => {
-    expectClassified(GST_DATA_CLASSIFICATION, { gst_profile: GstProfile, gst_registration: GstRegistration, gst_rate_version: GstRateVersion, gst_2b_import: Gst2bImport, gst_2b_document: Gst2bDocument, gst_purchase_match: GstPurchaseMatch });
+    expectClassified(GST_DATA_CLASSIFICATION, { gst_profile: GstProfile, gst_registration: GstRegistration, gst_rate_version: GstRateVersion, gst_2b_import: Gst2bImport, gst_2b_document: Gst2bDocument, gst_purchase_match: GstPurchaseMatch, gst_return: GstReturn, gst_return_version: GstReturnVersion, gst_return_line: GstReturnLine, gst_reported_record: GstReportedRecord });
   });
 });

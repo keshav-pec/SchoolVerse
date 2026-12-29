@@ -76,7 +76,7 @@ describe('is this month ready to close? (FIN-15, FUX-13)', () => {
 
 describe('closing, reopening and locking a month (FIN-15)', () => {
   it('QA FIN-15: an approved close locks the door; back-dated posting is refused and the reversal lands in the current month', async () => {
-    const t = await moneySchool();
+    const t = await moneySchool({ gst: false }); // with a GST number, last month's returns would be a warning too
     const clerk = await staffWith(t, ['ACCOUNTANT', 'PAYROLL_OFFICER']);
     const cat = (await getOk<{ code: string; categoryId: string }[]>(t, '/expense-categories')).find((c) => c.code === 'SUPPLIES')!;
     const d = new Date(`${today()}T00:00:00Z`);
@@ -109,7 +109,7 @@ describe('closing, reopening and locking a month (FIN-15)', () => {
   });
 
   it('QA FIN-06: asking again for exactly the same change, after it was approved, uses that approval once (the screen lost the id)', async () => {
-    const t = await moneySchool();
+    const t = await moneySchool({ gst: false }); // with a GST number, last month's returns would be a warning too
     const d = new Date(`${today()}T00:00:00Z`);
     d.setUTCMonth(d.getUTCMonth() - 1);
     const p = await periodOf(t, d.toISOString().slice(0, 7));
@@ -127,7 +127,7 @@ describe('closing, reopening and locking a month (FIN-15)', () => {
   });
 
   it('QA FIN-15: reopening needs approval and a reason and is audited; a locked month can never be reopened', async () => {
-    const t = await moneySchool();
+    const t = await moneySchool({ gst: false }); // with a GST number, last month's returns would be a warning too
     const d = new Date(`${today()}T00:00:00Z`);
     d.setUTCMonth(d.getUTCMonth() - 1);
     const p = await periodOf(t, d.toISOString().slice(0, 7));

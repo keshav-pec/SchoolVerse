@@ -14,6 +14,16 @@ export interface GstRange {
   locationIds: string[] | null;
   /** Sales only: just the lines that have GST. They are few, so a check over every month stays quick. */
   taxedOnly?: boolean | undefined;
+  /** Sales only: just the bills entered since then, whatever their date. For finding what was added to a month after its return. */
+  madeAfter?: Date | undefined;
+}
+
+/** One numbered paper: a bill, credit note or debit note. The GST return lists the numbers used. */
+export interface GstPaper {
+  number: string;
+  document: string;
+  locationId: string;
+  gstin: string | null;
 }
 
 /** One taxed or untaxed thing the school sold. `kind` is null on a line made before GST records were saved: use its tax code. */
@@ -90,6 +100,7 @@ export interface GstSource {
   type: string;
   outward?(f: FinanceCtx, range: GstRange): Promise<GstOutwardLine[]>;
   inward?(f: FinanceCtx, range: GstRange): Promise<GstInwardLine[]>;
+  papers?(f: FinanceCtx, range: Pick<GstRange, 'from' | 'to'>): Promise<GstPaper[]>;
   /** Things that carry a tax code (fee types), active ones only. `taxCodeId` null: it still needs one. */
   taxCodeUses?(f: FinanceCtx): Promise<TaxCodeUse[]>;
   /** How often one of the school's own GST numbers was used, and between which dates. */
@@ -102,6 +113,7 @@ const all = () => [...sources.values()];
 
 export const outwardLines = async (f: FinanceCtx, range: GstRange) => (await Promise.all(all().map((s) => s.outward?.(f, range) ?? []))).flat();
 export const inwardLines = async (f: FinanceCtx, range: GstRange) => (await Promise.all(all().map((s) => s.inward?.(f, range) ?? []))).flat();
+export const issuedPapers = async (f: FinanceCtx, range: Pick<GstRange, 'from' | 'to'>) => (await Promise.all(all().map((s) => s.papers?.(f, range) ?? []))).flat();
 export const taxCodeUses = async (f: FinanceCtx) => (await Promise.all(all().map((s) => s.taxCodeUses?.(f) ?? []))).flat();
 
 export async function gstinUse(f: FinanceCtx, gstin: string): Promise<GstUse> {

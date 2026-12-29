@@ -52,6 +52,8 @@ export async function gstNumberView(ctx: ServiceContext, query: { registrationId
   let found = open.filter((x) => (!query.registrationId || x.r._id === query.registrationId) && (!query.gstin || x.r.gstin === query.gstin));
   if (found.length > 1) found = found.filter((x) => runsOn(x.r, end) || runsOn(x.r, start));
   if (found.length === 0) throw AppError.notFound('GST number not found.');
+  // One number that was ended and came back in the same month has two rows: the newer one speaks for it.
+  if (new Set(found.map((x) => x.r.gstin)).size === 1) found = found.slice(-1);
   if (found.length > 1) throw AppError.validation({ registrationId: 'The school has more than one GST number. Choose one.' });
   const { r, campusIds } = found[0]!;
   return { f, scope, book, registration: r, gstin: r.gstin, month, campusIds, whole: scope.all || campusIds.every((id) => scope.locationIds.includes(id)) };

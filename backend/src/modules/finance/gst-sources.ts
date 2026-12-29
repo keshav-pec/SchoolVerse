@@ -11,6 +11,7 @@ import { FeeDocument, FeeDocumentLine, FeeHead, type FeeDocumentDoc, type FeeDoc
 const dates = (from?: string, to?: string) => (from || to ? { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) } : null);
 const scope = (f: FinanceCtx) => ({ tenantId: f.tenantId, legalEntityId: f.legalEntityId });
 
+const SOLD: FeeDocumentDoc['kind'][] = ['BILL', 'LATE_FEE', 'DEBIT_NOTE', 'CREDIT_NOTE'];
 const DOCUMENT_NAME: Partial<Record<FeeDocumentDoc['kind'], string>> = { BILL: 'Bill', LATE_FEE: 'Late fee', DEBIT_NOTE: 'Debit note', CREDIT_NOTE: 'Credit note' };
 
 registerGstSource({
@@ -18,7 +19,7 @@ registerGstSource({
   async outward(f, range) {
     const issued = dates(range.from, range.to);
     const taxed = range.taxedOnly ? { $or: [{ cgstPaise: { $gt: 0 } }, { igstPaise: { $gt: 0 } }] } : {};
-    const docs = await FeeDocument.find({ ...scope(f), kind: { $in: ['BILL', 'LATE_FEE', 'DEBIT_NOTE', 'CREDIT_NOTE'] }, ...(issued ? { issueDate: issued } : {}), ...(range.locationIds ? { locationId: { $in: range.locationIds } } : {}), ...taxed }).select('_id kind number issueDate gstin locationId').lean<Pick<FeeDocumentDoc, '_id' | 'kind' | 'number' | 'issueDate' | 'gstin' | 'locationId'>[]>();
+    const docs = await FeeDocument.find({ ...scope(f), kind: { $in: SOLD }, ...(issued ? { issueDate: issued } : {}), ...(range.madeAfter ? { createdAt: { $gte: range.madeAfter } } : {}), ...(range.locationIds ? { locationId: { $in: range.locationIds } } : {}), ...taxed }).select('_id kind number issueDate gstin locationId').lean<Pick<FeeDocumentDoc, '_id' | 'kind' | 'number' | 'issueDate' | 'gstin' | 'locationId'>[]>();
     const byId = new Map(docs.map((d) => [d._id, d]));
     const lines = await FeeDocumentLine.find({ tenantId: f.tenantId, documentId: { $in: docs.map((d) => d._id) }, isDeposit: false, ...taxed }).lean<FeeDocumentLineDoc[]>();
     return lines.map((l) => {
@@ -28,6 +29,12 @@ registerGstSource({
         taxableValuePaise: l.taxableValuePaise, cgstPaise: l.cgstPaise, sgstPaise: l.sgstPaise, igstPaise: l.igstPaise, taxPaise: l.cgstPaise + l.sgstPaise + l.igstPaise, gstin: l.gstin ?? doc.gstin ?? null,
       };
     });
+  },
+  /** Late fees are numbered with the bills, so they are listed as bills. A bill with only a deposit has a number too. */
+  async papers(f, range) {
+    const issued = dates(range.from, range.to);
+    const docs = await FeeDocument.find({ ...scope(f), kind: { $in: SOLD }, ...(issued ? { issueDate: issued } : {}) }).select('kind number gstin locationId').lean<Pick<FeeDocumentDoc, '_id' | 'kind' | 'number' | 'gstin' | 'locationId'>[]>();
+    return docs.map((d) => ({ number: d.number, document: d.kind === 'LATE_FEE' ? 'Bill' : DOCUMENT_NAME[d.kind] ?? 'Bill', locationId: d.locationId, gstin: d.gstin ?? null }));
   },
   async taxCodeUses(f) {
     const heads = await FeeHead.find({ ...scope(f), status: 'ACTIVE', isRefundableDeposit: false }).sort({ name: 1 }).select('name taxCodeId').lean<{ _id: string; name: string; taxCodeId: string | null }[]>();

@@ -780,6 +780,18 @@ export async function mixedBill(t: GstSchool, over: Record<string, unknown> = {}
   return { kid, bill: await getOk<FeeDocumentDTO>(t, `/fee-documents/${(await billOf(t, kid.studentId, '2026-04')).documentId}`) };
 }
 
+/** The GST school with April's bill (₹1,000 at 5%, ₹5,000 exempt) and a second person for returns: `checker` works at both campuses. */
+export const returnSchool = cached(async function returnSchool() {
+  const t = await gstSchool();
+  const { kid, bill } = await mixedBill(t);
+  const employee = await addActiveEmployee(t);
+  await t.agent.post(`${API}/employees/${employee.employeeId}/location-assignments`).send({ locationId: t.chd.locationId }).expect(201);
+  const checker = await loginAs(t, 'STAFF', employee);
+  await put(t, `/access/users/${checker.userId}`, { bundles: ['APPROVER'] }).expect(200);
+  return { ...t, kid, bill, checker };
+});
+export type ReturnSchool = Awaited<ReturnType<typeof returnSchool>>;
+
 // ───────────────────────────────────────────────────────────── payroll (Module 7): calls under /payroll, and a school ready to pay salaries
 
 export const pay = (t: { agent: { post: (u: string) => { send: (b: object) => Promise<{ status: number; body: { data: never; error?: { code: string; details?: Record<string, unknown> } } }> } } }, path: string, body: unknown = {}) => t.agent.post(`${API}/payroll${path}`).send(body as object);

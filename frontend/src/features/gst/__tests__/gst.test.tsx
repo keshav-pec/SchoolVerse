@@ -19,7 +19,7 @@ const G = `${F}/gst`;
 const GSTIN = '03AAAAA0000A1ZC';
 const CAMPUS_2 = 'e2e2e2e2-0000-4000-8000-000000000002';
 
-const number = (over: Partial<GstRegistrationDTO> = {}): GstRegistrationDTO => ({ registrationId: 'reg1', gstin: GSTIN, stateCode: '03', stateName: 'Punjab', startDate: '2026-04-01', endDate: null, locationIds: [], filing: 'MONTHLY', filingNote: null, inUse: true, active: true, ...over });
+const number = (over: Partial<GstRegistrationDTO> = {}): GstRegistrationDTO => ({ registrationId: 'reg1', gstin: GSTIN, stateCode: '03', stateName: 'Punjab', startDate: '2026-04-01', endDate: null, locationIds: [], filing: 'MONTHLY', returnsFrom: null, filingNote: null, inUse: true, active: true, ...over });
 const profile = (over: Partial<GstProfileDTO> = {}): GstProfileDTO => ({ registered: 'YES', sells: 'ALSO_TAXABLE', recognised: 'YES', note: null, reviewedOn: '2026-12-01', result: 'ACTIVE', headline: 'GST is set up.', missing: [], notes: [], returnsOn: true, registrations: [number()], ...over });
 const notNeeded = profile({ registered: 'NO', sells: 'EXEMPT_ONLY', result: 'NOT_NEEDED', returnsOn: false, registrations: [] });
 const fresh = profile({ registered: null, sells: null, recognised: null, reviewedOn: null, result: 'NEEDS_REVIEW', returnsOn: false, registrations: [], missing: [{ key: 'registered', message: 'Say whether the school is registered for GST.' }] });

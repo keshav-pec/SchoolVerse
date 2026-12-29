@@ -12,7 +12,8 @@ import { addMonths, financeCtx } from './core/context';
 import { setAccess, createFinancialYear } from './core/setup.service';
 import { useStandardSetup } from './core/standard-setup.service';
 import { AccessGrant, AccountingPeriod, ApprovalPolicy, ApprovalRequest, BankAccount, CashAccount, ChartAccount, FinanceAudit, FinanceCounter, FinancialYear, JournalEntry, JournalLine, LegalEntity, TaxCode } from './core/models';
-import { Gst2bDocument, Gst2bImport, GstProfile, GstPurchaseMatch, GstRateVersion, GstRegistration } from '../gst/models';
+import { Gst2bDocument, Gst2bImport, GstProfile, GstPurchaseMatch, GstRateVersion, GstRegistration, GstReportedRecord, GstReturn, GstReturnLine, GstReturnVersion } from '../gst/models';
+import { approveDemo, fileDemo, finishDemoMonth, recordDemo, type ReturnsSeed } from '../gst/returns.seed';
 import { createRegistration, saveProfile } from '../gst/setup.service';
 import { createTaxCode, listTaxCodes } from '../gst/tax-codes.service';
 import './gst-sources';
@@ -28,7 +29,7 @@ import { BillingRun, BillingRunRow, ConcessionAward, ConcessionPolicy, FeeDocume
 /** Every finance collection, so the demo reset can clear a tenant. Immutable ones go through the raw collection (the model refuses deletes). */
 const FINANCE_MODELS = [
   LegalEntity, AccessGrant, FinancialYear, AccountingPeriod, ChartAccount, BankAccount, CashAccount, JournalEntry, JournalLine, ApprovalPolicy, ApprovalRequest, FinanceAudit, FinanceCounter, TaxCode,
-  FeeHead, FeePlan, FeePlanVersion, FeePlanItem, StudentFeeAssignment, ConcessionPolicy, ConcessionAward, LateFeePolicy, BillingRun, BillingRunRow, FeeDocument, FeeDocumentLine, StudentLedgerEntry, FinancialAdjustment, GstProfile, GstRegistration, GstRateVersion, Gst2bImport, Gst2bDocument, GstPurchaseMatch,
+  FeeHead, FeePlan, FeePlanVersion, FeePlanItem, StudentFeeAssignment, ConcessionPolicy, ConcessionAward, LateFeePolicy, BillingRun, BillingRunRow, FeeDocument, FeeDocumentLine, StudentLedgerEntry, FinancialAdjustment, GstProfile, GstRegistration, GstRateVersion, Gst2bImport, Gst2bDocument, GstPurchaseMatch, GstReturn, GstReturnVersion, GstReturnLine, GstReportedRecord,
 ];
 export async function wipeFinanceTenant(tenantId: string) {
   await Promise.all([...FINANCE_MODELS, ...FINANCE_OPS_MODELS].map((m) => m.collection.deleteMany({ tenantId })));
@@ -171,6 +172,7 @@ export async function seedFinanceDemo(ctx: ServiceContext, input: { mohaliId: st
 
   // ── Default (tests and e2e): October is billed (so some bills are overdue); November is checked but not issued, so the exceptions show
   if (!opts.clean) {
+  await seedReturnsInProgress(ctx, input.userIdsByEmail);
   const october = await createRun(ctx, { sessionId: session._id, locationId: input.mohaliId, classIds: [class8._id], periodKey: '2026-10', issueDate: '2026-10-05' });
   const checked = await validateRun(ctx, october.runId);
   await commitRun(ctx, october.runId, { confirmedReadyCount: checked.run.counts.ready, confirmedTotalPaise: checked.run.totalPaise }, 'seed-2026-10');
@@ -189,6 +191,20 @@ export async function seedFinanceDemo(ctx: ServiceContext, input: { mohaliId: st
   const billFor = async (studentId: string) => (await FeeDocument.findOne({ tenantId: ctx.tenantId, studentId, kind: 'BILL', balancePaise: { $gt: 0 } }).sort({ dueDate: 1 }).lean<{ _id: string }>())?._id ?? null;
   await seedFinanceOpsDemo(ctx, { mohaliId: input.mohaliId, chandigarhId: input.chandigarhId, bankAccountId: bank._id, userIdsByEmail: input.userIdsByEmail, studentIds: others, family: [...family], billFor }, opts);
   return { students: open.length };
+}
+
+/**
+ * Default seed: April to August are filed, September's GSTR-3B waits for somebody to check its proof, and October's GSTR-1 is approved just
+ * before Class VIII is billed for October, so its numbers have changed since. The months are fixed, like the bills around them.
+ */
+async function seedReturnsInProgress(ctx: ServiceContext, users: Record<string, string>) {
+  if ((await todayFor(ctx)) <= '2026-10-31') return;
+  const bank = (await BankAccount.findOne({ tenantId: ctx.tenantId }).lean<{ _id: string }>())!;
+  const s: ReturnsSeed = { office: { ...ctx, userId: users['accounts@greenfield.demo']! }, checker: { ...ctx, userId: users['approver@greenfield.demo']! }, bankAccountId: bank._id };
+  for (const month of ['2026-04', '2026-05', '2026-06', '2026-07', '2026-08']) await finishDemoMonth(s, month);
+  await fileDemo(s, 'GSTR1', '2026-09');
+  await recordDemo(s, 'GSTR3B', '2026-09');
+  await approveDemo(s, 'GSTR1', '2026-10');
 }
 
 /**

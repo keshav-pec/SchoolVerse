@@ -152,7 +152,7 @@ export const manualMatchSchema = z
   .object({
     bankAccountId: uuidSchema,
     lineIds: z.array(uuidSchema).min(1).max(30),
-    targets: z.array(z.object({ type: z.enum(['collection', 'cash_deposit', 'refund', 'payroll_batch', 'vendor_payment', 'expense']), id: uuidSchema }).strict()).min(1).max(30),
+    targets: z.array(z.object({ type: z.enum(['collection', 'cash_deposit', 'refund', 'payroll_batch', 'vendor_payment', 'expense', 'gst_payment']), id: uuidSchema }).strict()).min(1).max(30),
     reason: optionalText(300),
     approvalId: uuidSchema.optional(),
   })
@@ -238,7 +238,7 @@ export const payrollReportQuerySchema = z.object({ month: monthSchema.optional()
 
 // ───────────────────────────────────────────────────────────── 3D expenses, vendors and GST
 
-import { EXPENSE_PAYMENT_MODES, GST_HEADS, GST_PAYMENT_KINDS, ITC_CHOICES } from '../finance-ops';
+import { EXPENSE_PAYMENT_MODES, GST_HEADS, ITC_CHOICES } from '../finance-ops';
 import { nullableGstinSchema, PAN_PATTERN, IFSC_PATTERN } from './finance';
 
 const gstinOpt = nullableGstinSchema.optional();
@@ -305,9 +305,10 @@ export const itcReviewSchema = z
   });
 export type ItcReviewData = z.output<typeof itcReviewSchema>;
 export const createGstPaymentSchema = z
-  .object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), kind: z.enum(GST_PAYMENT_KINDS), head: z.enum(GST_HEADS), amountPaise: positivePaiseSchema, bankAccountId: uuidSchema.optional(), challanRef: optionalText(60), paidOn: optionalDateSchema })
+  .object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), kind: z.enum(['PAY_LIABILITY', 'USE_ITC']), head: z.enum(GST_HEADS), creditHead: z.enum(GST_HEADS).optional(), amountPaise: positivePaiseSchema, bankAccountId: uuidSchema.optional(), challanRef: optionalText(60), paidOn: optionalDateSchema })
   .strict()
-  .refine((v) => v.kind === 'USE_ITC' || Boolean(v.bankAccountId), { message: 'Choose the bank account the tax was paid from.', path: ['bankAccountId'] });
+  .refine((v) => v.kind === 'USE_ITC' || Boolean(v.bankAccountId), { message: 'Choose the bank account the tax was paid from.', path: ['bankAccountId'] })
+  .refine((v) => !v.creditHead || (v.kind === 'USE_ITC' && (v.creditHead === 'IGST' || v.head === 'IGST' || v.creditHead === v.head)), { message: 'CGST credit can\'t pay SGST, and SGST credit can\'t pay CGST.', path: ['creditHead'] });
 
 // ───────────────────────────────────────────────────────────── 3E close, reports, attention
 

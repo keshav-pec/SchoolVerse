@@ -11,6 +11,7 @@ import { autoMatch } from './banking/reconcile.service';
 import { importStatement } from './banking/statement.service';
 import { TEMPLATE_HEADER } from '../gst/file-2b';
 import { importFile } from '../gst/purchases.service';
+import { finishDemoMonth, readyForApproval } from '../gst/returns.seed';
 import * as collectionModels from './collections/models';
 import { createClaim, createCollection, verifyClaim, verifyCollection } from './collections/collection.service';
 import { closePeriod } from './accounting/close.service';
@@ -169,6 +170,7 @@ const statementLine = (date: string, narration: string, ref: string, paise: numb
  * - last month's payroll at both campuses: worked out, approved by approver@, paid on the month's last day and verified;
  * - spending: the electricity bill and the lab supplies (GST claimed) paid from the bank, and a vendor bill approved and not due yet;
  * - last month's two purchases, both in the uploaded government file (see `seedLastMonthPurchases`);
+ * - GST returns: every earlier month filed and paid, and last month's two prepared and waiting for approver@;
  * - one bank statement with all of it, every line matched; then every finished month is closed by approver@.
  * This month is not billed and its payroll is not run: the demo does both.
  */
@@ -257,6 +259,14 @@ async function seedCleanHistory(
   if (bill.state === 'PENDING') await approveVendorBill(input.approver, bill.billId);
   lines.push(...(await seedLastMonthPurchases(ctx, office, { ...input, vendorId: vendor.vendorId, categoryId: cat('SUPPLIES') }, { clean: true })));
 
+  // ── GST returns: every month before last month is filed and paid. Last month's two are prepared, and wait for approver@
+  const returns = { office, checker, bankAccountId };
+  for (let m = '2026-04'; lastMonth && m < lastMonth; m = addMonths(m, 1)) {
+    const paid = await finishDemoMonth(returns, m);
+    if (paid) lines.push(statementLine(paid.paidOn, `GST PAYMENT ${paid.reference}`, paid.reference, paid.paise, 'OUT'));
+  }
+  if (lastMonth) await readyForApproval(returns, lastMonth, today);
+
   // ── one statement with everything, sorted by date; matched by reference, the rest confirmed by the accountant
   const csv = ['Date,Narration,Chq/Ref No,Withdrawal Amt,Deposit Amt', ...lines.sort((a, b) => toIso(a).localeCompare(toIso(b)))].join('\r\n');
   await importStatement(office, bankAccountId, { buffer: Buffer.from(csv), originalname: 'state-bank-statement.csv' }, {});
@@ -271,9 +281,10 @@ const toIso = (line: string) => `${line.slice(6, 10)}-${line.slice(3, 5)}-${line
 
 /** Clean demo only: closes every month that has ended (April to last month), each approved by the Approver. */
 async function closeFinishedMonths(ctx: ServiceContext, approver: ServiceContext, today: string) {
+  const warningReason = 'The GST returns for the month are filed in the next one.';
   const done = await AccountingPeriod.find({ tenantId: ctx.tenantId, state: 'OPEN', endDate: { $lt: today } }).sort({ startDate: 1 }).lean<{ _id: string }[]>();
   for (const period of done) {
-    const approvalId = await closePeriod(ctx, period._id, {}).then(
+    const approvalId = await closePeriod(ctx, period._id, { warningReason }).then(
       () => null,
       (err: { code?: string; details?: { approvalId?: string } }) => {
         if (err.code !== 'APPROVAL_REQUIRED' || !err.details?.approvalId) throw err;
@@ -282,6 +293,6 @@ async function closeFinishedMonths(ctx: ServiceContext, approver: ServiceContext
     );
     if (!approvalId) continue;
     await decide(approver, approvalId, { decision: 'APPROVE' });
-    await closePeriod(ctx, period._id, { approvalId });
+    await closePeriod(ctx, period._id, { warningReason, approvalId });
   }
 }

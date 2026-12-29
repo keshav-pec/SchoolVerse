@@ -39,9 +39,9 @@ export function GstPaymentsCard({ month }: { month: string }) {
         <ul className="mb-3 divide-y divide-line text-sm">
           {list.data!.map((p) => (
             <li key={p.paymentId} className="flex flex-wrap gap-x-3 py-1.5">
-              <b>{p.head}</b>
+              <b>{p.head ?? (p.kind === 'INTEREST' ? 'Interest' : 'Late fee')}</b>
               <span className="flex-1 text-muted">
-                {p.kind === 'USE_ITC' ? 'Set off with ITC' : 'Paid'} · {formatDateOnly(p.paidOn)}
+                {p.kind === 'USE_ITC' ? `Set off with ${p.creditHead && p.creditHead !== p.head ? `${p.creditHead} ` : ''}ITC` : 'Paid'} · {formatDateOnly(p.paidOn)}
                 {p.challanRef ? ` · challan ${p.challanRef}` : ''}
               </span>
               <Money paise={p.amountPaise} strong />

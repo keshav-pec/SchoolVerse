@@ -161,6 +161,8 @@ export async function seedStaffDemo(ctx: ServiceContext, input: { mohaliId: stri
   await responsibility(gurpreet.employeeId, moh, 'Accounts');
   // The accountant looks after both campuses: they share one GST number, and its government file covers the whole number.
   await addLocationAssignment(ctx, gurpreet.employeeId, { locationId: chd, effectiveFrom: '2026-04-01' });
+  // The Principal (approver@) approves the GST returns, which are for both campuses together.
+  await addLocationAssignment(ctx, principal.employeeId, { locationId: chd, effectiveFrom: '2026-04-01' });
 
   const sukhdev = await hire(
     { first: 'Sukhdev', last: 'Singh' },

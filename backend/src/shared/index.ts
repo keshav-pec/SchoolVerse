@@ -26,6 +26,7 @@ export * from './finance';
 export * from './schemas/finance';
 export * from './finance-ops';
 export * from './gst';
+export * from './gst-returns';
 export * from './schemas/gst';
 export * from './schemas/finance-ops';
 export * from './timetable';

@@ -1,4 +1,4 @@
-import type { GstHeads, ItcStatus, PriceMode, TaxCalculationDTO } from '@shared';
+import type { GstCreditUse, GstHeads, ItcStatus, PriceMode, TaxCalculationDTO } from '@shared';
 import { formatMoney, percentOf, roundHalfUp } from '../finance/core/money';
 
 /**
@@ -68,13 +68,23 @@ export const claimLeft = (line: ClaimableLine): GstHeads => lessHeads(decidedCla
  * Credit pays the tax owed in the legal order: IGST credit first (on IGST, then CGST, then SGST), then CGST credit on CGST and SGST credit
  * on SGST, and what is left of either on IGST. CGST credit never pays SGST, or the other way round.
  */
-export function setOff(owed: GstHeads, credit: GstHeads): { toPay: GstHeads; left: GstHeads } {
+const ORDER = [['igstPaise', 'igstPaise'], ['igstPaise', 'cgstPaise'], ['igstPaise', 'sgstPaise'], ['cgstPaise', 'cgstPaise'], ['sgstPaise', 'sgstPaise'], ['cgstPaise', 'igstPaise'], ['sgstPaise', 'igstPaise']] as const;
+export const HEAD_NAME = { cgstPaise: 'CGST', sgstPaise: 'SGST', igstPaise: 'IGST' } as const;
+
+export function setOffSteps(owed: GstHeads, credit: GstHeads): { toPay: GstHeads; left: GstHeads; used: GstCreditUse[] } {
   const toPay = { ...owed };
   const left = { ...credit };
-  for (const [from, to] of [['igstPaise', 'igstPaise'], ['igstPaise', 'cgstPaise'], ['igstPaise', 'sgstPaise'], ['cgstPaise', 'cgstPaise'], ['sgstPaise', 'sgstPaise'], ['cgstPaise', 'igstPaise'], ['sgstPaise', 'igstPaise']] as const) {
-    const used = Math.min(toPay[to], left[from]);
-    toPay[to] -= used;
-    left[from] -= used;
+  const used: GstCreditUse[] = [];
+  for (const [from, to] of ORDER) {
+    const paise = Math.min(toPay[to], left[from]);
+    if (paise <= 0) continue;
+    toPay[to] -= paise;
+    left[from] -= paise;
+    used.push({ credit: HEAD_NAME[from], tax: HEAD_NAME[to], paise });
   }
+  return { toPay, left, used };
+}
+export function setOff(owed: GstHeads, credit: GstHeads): { toPay: GstHeads; left: GstHeads } {
+  const { toPay, left } = setOffSteps(owed, credit);
   return { toPay, left };
 }

@@ -681,7 +681,8 @@ export const VENDOR_BILL_STATES = ['PENDING', 'POSTED', 'PARTIALLY_PAID', 'PAID'
 export type VendorBillState = (typeof VENDOR_BILL_STATES)[number];
 export const GST_HEADS = ['CGST', 'SGST', 'IGST'] as const;
 export type GstHead = (typeof GST_HEADS)[number];
-export const GST_PAYMENT_KINDS = ['PAY_LIABILITY', 'USE_ITC'] as const;
+/** INTEREST and LATE_FEE are paid with a late return, and belong to no head. */
+export const GST_PAYMENT_KINDS = ['PAY_LIABILITY', 'USE_ITC', 'INTEREST', 'LATE_FEE'] as const;
 export type GstPaymentKind = (typeof GST_PAYMENT_KINDS)[number];
 
 export interface ExpenseCategoryDTO {
@@ -808,7 +809,10 @@ export interface GstPaymentDTO {
   paymentId: string;
   month: string;
   kind: GstPaymentKind;
-  head: GstHead;
+  /** The tax it paid. Null for interest and late fees. */
+  head: GstHead | null;
+  /** Credit used: which credit paid it. IGST credit may pay any tax. */
+  creditHead: GstHead | null;
   amountPaise: number;
   challanRef: string | null;
   bankAccountId: string | null;

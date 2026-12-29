@@ -283,6 +283,7 @@ export const APPROVAL_ACTION_LABELS: Record<string, string> = {
   VENDOR_BANK_CHANGE: 'Vendor bank change',
   BANK_CHARGE_NOTE: 'Bank charge note',
   LOAN_CHANGE: 'Advance plan change',
+  GST_RETURN: 'GST return',
 };
 
 export const ADJUSTMENT_TYPE_LABELS: Record<string, string> = {

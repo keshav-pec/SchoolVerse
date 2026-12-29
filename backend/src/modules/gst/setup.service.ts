@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ClientSession } from 'mongoose';
 import {
-  MAX_GST_SERIES, TAX_EXAMPLE_NOTE, type CreateGstRegistrationData, type GstProfileDTO, type GstRegistrationDTO, type SaveGstProfileData, type TaxProfileDTO, type UpdateGstRegistrationData, type UpdateTaxProfileData,
+  GST_RETURN_STATUSES, isApproved, MAX_GST_SERIES, TAX_EXAMPLE_NOTE, type CreateGstRegistrationData, type GstProfileDTO, type GstRegistrationDTO, type SaveGstProfileData, type TaxProfileDTO, type UpdateGstRegistrationData, type UpdateTaxProfileData,
 } from '@shared';
 import { AppError } from '../../core/errors';
 import { withTransaction } from '../../db/transaction';
@@ -11,7 +11,7 @@ import { FinancialYear, LegalEntity, TaxCode } from '../finance/core/models';
 import { Location, type LocationDoc } from '../locations/location.model';
 import { todayFor } from '../staff/status';
 import { registrationFor, runsOn } from './determine';
-import { GstProfile, GstRegistration, type GstProfileDoc, type GstRegistrationDoc } from './models';
+import { GstProfile, GstRegistration, GstReturn, type GstProfileDoc, type GstRegistrationDoc } from './models';
 import { gstinUse, taxCodeUses } from './sources';
 
 /**
@@ -29,7 +29,7 @@ const FILING_NOTE = 'SchoolVerse can prepare monthly returns only. Quarterly ret
 
 async function registrationDTOs(f: FinanceCtx, rows: GstRegistrationDoc[], today: string): Promise<GstRegistrationDTO[]> {
   return Promise.all(rows.map(async (r) => ({
-    registrationId: r._id, gstin: r.gstin, stateCode: r.stateCode, stateName: stateNameFor(r.stateCode), startDate: r.startDate, endDate: r.endDate, locationIds: r.locationIds, filing: r.filing,
+    registrationId: r._id, gstin: r.gstin, stateCode: r.stateCode, stateName: stateNameFor(r.stateCode), startDate: r.startDate, endDate: r.endDate, locationIds: r.locationIds, filing: r.filing, returnsFrom: r.returnsFrom ?? null,
     filingNote: r.filing === 'QUARTERLY' ? FILING_NOTE : null, inUse: (await gstinUse(f, r.gstin)).count > 0, active: runsOn(r, today),
   })));
 }
@@ -135,7 +135,7 @@ async function syncEntity(f: FinanceCtx, db: ClientSession, today: string) {
 }
 
 /** Like the older tax profile, the log keeps the last four characters only. */
-const forAudit = (r: Partial<GstRegistrationDoc>) => ({ gstinLast4: r.gstin?.slice(-4), startDate: r.startDate, endDate: r.endDate ?? null, locationIds: r.locationIds, filing: r.filing });
+const forAudit = (r: Partial<GstRegistrationDoc>) => ({ gstinLast4: r.gstin?.slice(-4), startDate: r.startDate, endDate: r.endDate ?? null, locationIds: r.locationIds, filing: r.filing, returnsFrom: r.returnsFrom });
 
 async function insertNumber(f: FinanceCtx, db: ClientSession, today: string, data: Omit<CreateGstRegistrationData, 'endDate'> & { endDate?: string | null | undefined }): Promise<string> {
   await syncEntity(f, db, today);
@@ -167,8 +167,11 @@ async function changeNumber(f: FinanceCtx, db: ClientSession, today: string, id:
     if (patch.startDate && use.firstDate && patch.startDate > use.firstDate) throw AppError.validation({ startDate: `This number is already on a bill dated ${use.firstDate}, so it can't start later.` });
     if (patch.endDate && use.lastDate && patch.endDate < use.lastDate) throw AppError.validation({ endDate: `This number is on a bill dated ${use.lastDate}. Choose that day or a later one.` });
   }
+  if (['gstin', 'startDate', 'filing', 'returnsFrom'].some((k) => next[k as 'gstin'] !== (before[k as 'gstin'] ?? null)) && (await GstReturn.exists({ ...scopeOf(f), gstin: before.gstin, status: { $in: GST_RETURN_STATUSES.filter(isApproved) } }).session(db))) {
+    throw new AppError('GST_RETURN_LOCKED', 'A GST return of this number is already approved, so its first month, start date and filing can\'t change.');
+  }
   await checkNumber(f, db, next, all.filter((r) => r._id !== id), stateCode);
-  await GstRegistration.updateOne({ _id: id, tenantId: f.tenantId }, { $set: { gstin: next.gstin, stateCode: next.stateCode, startDate: next.startDate, endDate: next.endDate, locationIds: next.locationIds, filing: next.filing, updatedBy: f.userId } }, { session: db });
+  await GstRegistration.updateOne({ _id: id, tenantId: f.tenantId }, { $set: { gstin: next.gstin, stateCode: next.stateCode, startDate: next.startDate, endDate: next.endDate, locationIds: next.locationIds, filing: next.filing, returnsFrom: next.returnsFrom ?? null, updatedBy: f.userId } }, { session: db });
   await auditFinance(f, db, { action: patch.endDate ? 'gst_number.ended' : 'gst_number.changed', entityType: 'gst_registration', entityId: id, before: forAudit(before), after: forAudit(next) });
   await syncEntity(f, db, today);
 }

@@ -76,19 +76,40 @@ async function booksByMonth(f: FinanceCtx): Promise<Record<Side, Months>> {
   return out;
 }
 
-async function booksItems(f: FinanceCtx, month: string | null, outward: GstOutwardLine[], inward: GstInwardLine[]): Promise<GstAttentionItemDTO[]> {
+/** Both sides of the check, for the whole school: the books are not kept per GST number. `outward` may hold only the lines with GST. */
+export async function booksAndBills(f: FinanceCtx, outward: GstOutwardLine[], inward: GstInwardLine[]): Promise<{ books: Record<Side, Months>; bills: Record<Side, Months> }> {
   const books = await booksByMonth(f);
   const bills: Record<Side, Months> = { sales: new Map(), purchases: new Map() };
   for (const l of outward) addTo(bills.sales, monthKeyOf(l.date), l.sign === 1 ? l : lessHeads(NO_GST, l));
   for (const l of inward) if (l.posted) addTo(bills.purchases, monthKeyOf(l.date), claimLeft(l));
+  return { books, bills };
+}
+
+export const booksDiffer = (x: { books: Record<Side, Months>; bills: Record<Side, Months> }, side: Side, month: string) => HEADS.some((h) => (x.books[side].get(month) ?? NO_GST)[h] !== (x.bills[side].get(month) ?? NO_GST)[h]);
+
+/** Entries typed in by hand on a GST account, by month: the usual reason the books and the bills differ, so the check names them. */
+async function handMade(f: FinanceCtx): Promise<Map<string, { id: string; number: string }[]>> {
+  const roles = await rolesMap(f);
+  const accountId = (Object.keys(ACCOUNTS) as Side[]).flatMap((side) => HEADS.flatMap((h) => roles.get(ACCOUNTS[side][h])?._id ?? []));
+  const rows = await JournalEntry.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId, eventType: 'manual', accountIds: { $in: accountId } }).sort({ number: 1 }).select('number accountingDate').lean<Pick<JournalEntryDoc, '_id' | 'number' | 'accountingDate'>[]>();
+  const out = new Map<string, { id: string; number: string }[]>();
+  for (const j of rows) out.set(monthKeyOf(j.accountingDate), [...(out.get(monthKeyOf(j.accountingDate)) ?? []), { id: j._id, number: j.number }]);
+  return out;
+}
+
+async function booksItems(f: FinanceCtx, month: string | null, outward: GstOutwardLine[], inward: GstInwardLine[]): Promise<GstAttentionItemDTO[]> {
+  const { books, bills } = await booksAndBills(f, outward, inward);
+  let byHand: Awaited<ReturnType<typeof handMade>> | null = null;
   const out: GstAttentionItemDTO[] = [];
   for (const side of ['sales', 'purchases'] as const) {
     for (const m of [...new Set([...books[side].keys(), ...bills[side].keys()])].filter((x) => !month || x === month)) {
       const diff = lessHeads(books[side].get(m) ?? NO_GST, bills[side].get(m) ?? NO_GST);
       const heads = HEADS.filter((h) => diff[h] !== 0);
       if (heads.length === 0) continue;
+      byHand ??= await handMade(f);
+      const entries = byHand.get(m) ?? [];
       const parts = heads.map((h) => `${h.slice(0, 4).toUpperCase()}: bills ${formatMoney((bills[side].get(m) ?? NO_GST)[h])}, books ${formatMoney((books[side].get(m) ?? NO_GST)[h])}`);
-      out.push(item({ id: `books:${side}:${m}`, key: 'BOOKS_DIFFER', month: m, title: side === 'sales' ? 'GST on bills is not the GST in the books' : 'GST claimed on purchases is not the GST in the books', detail: `${monthName(m)}. ${parts.join('. ')}. Look for an entry made by hand on a GST account.`, taxPaise: heads.reduce((s, h) => s + Math.abs(diff[h]), 0), fix: { label: 'Open Journals', path: '/finance/accounting' } }));
+      out.push(item({ id: `books:${side}:${m}`, key: 'BOOKS_DIFFER', month: m, title: side === 'sales' ? 'GST on bills is not the GST in the books' : 'GST claimed on purchases is not the GST in the books', detail: `${monthName(m)}. ${parts.join('. ')}. ${entries.length ? `Made by hand on a GST account: ${entries.slice(0, 3).map((j) => j.number).join(', ')}.` : 'Look for an entry made by hand on a GST account.'}`, taxPaise: heads.reduce((s, h) => s + Math.abs(diff[h]), 0), fix: { label: 'Open Journals', path: entries.length === 1 ? `/finance/accounting?journal=${entries[0]!.id}` : '/finance/accounting' } }));
     }
   }
   return out;

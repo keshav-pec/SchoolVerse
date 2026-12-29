@@ -1,7 +1,7 @@
 # SchoolVerse — Module 8: GST
 
 Source of truth: `../../GrowwPilot_GST_Engine_Platform_Module_PRD_v1.0_UX_Locked.pdf` · Depends on Module 7 (Finance) and Module 1 (School & Locations).
-Status: **Parts 1–4 built** (Part 4 on 2026-12-29); Parts 5 and 6 planned. Agreed on 2026-12-28: only students are billed, GST gets its own menu item, and the seed data may change. Six parts: **1 Backend · 2 Frontend · 3 Backend · 4 Frontend · 5 Backend · 6 Frontend**.
+Status: **Parts 1–5 built** (Part 5 on 2026-12-30); Part 6 planned. Agreed on 2026-12-28: only students are billed, GST gets its own menu item, and the seed data may change. Six parts: **1 Backend · 2 Frontend · 3 Backend · 4 Frontend · 5 Backend · 6 Frontend**.
 
 **Goal:** the school sets up GST **once**. After that, SchoolVerse works out the GST on every fee bill and every purchase by itself, keeps the records, checks them against the government's file, and prepares the monthly returns. People only fix the few things that look wrong, approve the numbers, file on the government website, and save the proof.
 
@@ -438,3 +438,35 @@ All under `/api/v1/finance/gst`. `registrationId` can be left out when the schoo
 - **Links from Things to fix** open the very bill, at its month. The Finance to-do list has one GST line.
 - **Removed:** `GET /finance/tax/lines`, `GET /finance/tax/review-queue` and `GET /finance/tax/reports/:type`, with the old Needs review and summaries. `/gst/attention` and `/gst/records/*` replaced them.
 - **Browser test:** `e2e/gst.spec.ts`.
+
+### Part 5 (backend)
+
+All under `/api/v1/finance/gst`. `type` is `GSTR1` or `GSTR3B`. `registrationId` can be left out when the school has one GST number.
+
+| Route | Permission | What it does |
+|---|---|---|
+| `GET /returns` | `finance:gst:view` | Every month of a GST number: both returns, due dates, ARN, to pay, paid, done |
+| `GET /returns/:type?month=` | `finance:gst:view` | One return: numbers, problems, bills = books = return, what it waits for, what changed since approval |
+| `GET /returns/:type/lines?month=` | `finance:gst:view` | The records behind it. Filters: `part`, `kind`, `rateBps`, `earlier` |
+| `POST /returns/prepare` | `finance:gst:prepare` | Saves the numbers as a draft. `reason` when there is something to check |
+| `PUT /returns/due-date` | `finance:gst:prepare` | A later date for one month, with a reason. `null` puts the usual one back |
+| `POST /returns/:id/approve` | `finance:gst:approve` | A second person, with the `fingerprint` of the numbers they saw. Freezes a version |
+| `POST /returns/:id/download` | `finance:gst:prepare` | `json` (GSTR-1 for the portal) or `csv`. Never means Filed |
+| `POST /returns/:id/filing` | `finance:gst:prepare` | `file`, `arn`, `filedOn`; the portal's three amounts with `portalReason` when they differ; `filedAsApproved` when records changed after it was filed |
+| `POST /returns/:id/filing/confirm` · `/send-back` | `finance:gst:approve` | A second person types the ARN from the proof → Filed · or sends it back with a reason |
+| `POST /returns/:id/payment` | `finance:gst:prepare` | One entry: credit used, money from the bank, interest and late fee |
+| `GET /returns/:id/proof` · `/pack` | `finance:gst:view`; the pack also needs `finance:report:export` | The acknowledgement · a ZIP with the summary, numbers, records, accepted items and proof |
+
+- **Which month a record goes into:** its own. If that return is already filed, the first one that isn't, marked "From an earlier month". Until the proof is recorded, a return can still be prepared and approved again.
+- **Order:** earlier months first, and GSTR-1 before GSTR-3B. GSTR-3B takes its sales from GSTR-1, so the two always agree.
+- **First month:** the GST number's start, or the first financial year in SchoolVerse if that is later. `returnsFrom` on the GST number (`PATCH /registrations/:id`) names another month, for a school that starts here mid-year. It can't change once a return is approved.
+- **All campuses:** every return route needs all campuses of the GST number (403 `GST_CAMPUS_ACCESS`). The bills = books check is for the whole school, so someone who can't open all of it doesn't get those numbers.
+- **More credit notes than bills:** nothing to pay, and the rest lowers the next month.
+- **A claim given up after it was used** is taken back in the next open GSTR-3B. With too little credit left, it is paid in money.
+- **Paying** works from the approval on. After it, the numbers can't be prepared again; a change goes into the next return. When credit covers it all, the entry is made as the proof is confirmed.
+- **Payments by hand** (`POST /finance/tax/payments`) still work, now also with `creditHead` (IGST credit for CGST or SGST). A month is paid in one of the two ways, never both.
+- **Month close** has one more warning, "GST returns not filed yet". It asks for a reason and stops nothing.
+- **A government file** can't be replaced once that month's GSTR-3B is approved.
+- **New stops:** `GST_RETURN_NOT_DUE`, `GST_RETURN_ORDER`, `GST_RETURN_BLOCKED`, `GST_RETURN_CHANGED`, `GST_RETURN_LOCKED`, `GST_RETURN_STATE`.
+- **The GSTR-1 file was never tried on the real portal.** Open it in the government's Returns Offline Tool before the first real use.
+- **Left for Part 6:** the Returns tab (the close warning opens the GST page at that month until then), returns in the next step and the Finance to-do list, `returnsFrom` in GST Settings, and which return a record went into (`returns` on every record).

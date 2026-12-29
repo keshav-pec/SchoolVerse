@@ -12,6 +12,7 @@ import { Location } from '../../locations/location.model';
 import { todayFor } from '../../staff/status';
 import { StudentAdmission } from '../../students/student.models';
 import { monthProblems } from '../../gst/attention.service';
+import { returnsNotFiled } from '../../gst/return-numbers';
 import { BankStatementLine } from '../banking/models';
 import { Collection, CashierShift, PaymentClaim, RefundRequest } from '../collections/models';
 import { issueOpeningBill } from '../collections/extras.service';
@@ -190,7 +191,7 @@ export async function closeReadiness(ctx: ServiceContext, periodId: string): Pro
   const key = p.startDate.slice(0, 7);
   const next = new Date(new Date(`${p.endDate}T00:00:00Z`).getTime() + 86_400_000);
   const within = { $gte: p.startDate, $lte: p.endDate };
-  const [unbalanced, billing, collections, claims, bank, shifts, payrollOpen, unverified, refunds, expenses, bills, gst, advances, unpaidRuns] = await Promise.all([
+  const [unbalanced, billing, collections, claims, bank, shifts, payrollOpen, unverified, refunds, expenses, bills, gst, advances, unpaidRuns, returns] = await Promise.all([
     JournalLine.aggregate<{ _id: string; d: number; c: number }>([{ $match: { ...t, accountingDate: within } }, { $group: { _id: '$journalId', d: { $sum: '$debitPaise' }, c: { $sum: '$creditPaise' } } }, { $match: { $expr: { $ne: ['$d', '$c'] } } }]),
     BillingRun.countDocuments({ ...t, periodKey: key, state: { $in: ['DRAFT', 'VALIDATED', 'APPROVED'] } }),
     Collection.countDocuments({ ...t, receivedOn: within, status: { $in: ['PENDING_VERIFICATION', 'RECEIVED', 'DEPOSITED'] } }),
@@ -205,6 +206,7 @@ export async function closeReadiness(ctx: ServiceContext, periodId: string): Pro
     monthProblems(f, key),
     StudentLedgerEntry.aggregate<{ _id: string; sum: number }>([{ $match: { ...t, kind: { $in: ['ADVANCE_IN', 'ADVANCE_USED', 'REFUND'] }, date: { $lte: p.endDate } } }, { $group: { _id: '$studentId', sum: { $sum: '$amountPaise' } } }, { $match: { sum: { $lt: 0 } } }]),
     PayrollRun.countDocuments({ ...t, month: key, type: 'MONTHLY', state: 'FINALIZED', payoutStatus: { $ne: 'PAID' } }),
+    returnsNotFiled(f, key),
   ]);
   const check = (k: string, title: string, level: CloseCheckDTO['level'], count: number, one: string, many: string, fix: CloseCheckDTO['fix']): CloseCheckDTO => ({ key: k, title, level, count, sentence: count === 0 ? 'All clear.' : count === 1 ? one : many.replace('{n}', String(count)), fix: count === 0 ? null : fix });
   const checks: CloseCheckDTO[] = [
@@ -220,6 +222,7 @@ export async function closeReadiness(ctx: ServiceContext, periodId: string): Pro
     check('ITC_REVIEW', 'GST on purchases not decided', 'BLOCKER', gst.undecided, '1 purchase needs a decision: claim its GST or not.', '{n} purchases need a decision: claim their GST or not.', { label: 'Open GST', path: `/finance/gst?tab=purchases&month=${key}` }),
     check('GST_BOOKS', 'GST in the books', 'BLOCKER', gst.books, 'The GST in the books is not the GST on the bills.', 'The GST in the books is not the GST on the bills, on sales and on purchases.', { label: 'Open Journals', path: '/finance/accounting' }),
     check('GST_TO_CHECK', 'Purchases to check with the government file', 'WARNING', gst.check, '1 purchase does not agree with the government file.', '{n} purchases do not agree with the government file.', { label: 'Open GST', path: `/finance/gst?tab=purchases&month=${key}` }),
+    check('GST_RETURNS', 'GST returns not filed yet', 'WARNING', returns, '1 GST return for this month is not filed yet.', '{n} GST returns for this month are not filed yet.', { label: 'Open GST', path: `/finance/gst?month=${key}` }),
     check('SALARY_NOT_PAID', 'Salary not fully paid yet', 'WARNING', unpaidRuns, 'This month\'s salary is not fully paid yet.', '{n} salary runs are not fully paid yet.', { label: 'Open Payroll', path: '/finance/payroll?tab=month&step=pay' }),
     check('ADVANCES_UNAPPLIED', 'Advances not yet applied', 'INFO', advances.length, '1 student has an advance that is not applied to a bill.', '{n} students have an advance that is not applied to a bill.', { label: 'Open Student Accounts', path: '/finance/fees?tab=accounts' }),
   ];

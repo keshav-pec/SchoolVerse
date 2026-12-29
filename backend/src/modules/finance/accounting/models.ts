@@ -271,7 +271,12 @@ export const VendorPayment = model<VendorPaymentDoc>('VendorPayment', vendorPaym
 export interface GstPaymentDoc extends BaseDoc, FinanceCommon {
   month: string;
   kind: GstPaymentKind;
-  head: GstHead;
+  /** The tax it paid. Null for interest and late fees. */
+  head: GstHead | null;
+  /** Credit used: which credit paid it. */
+  creditHead: GstHead | null;
+  /** The GSTR-3B it was recorded from. Null: typed in by hand. The rows of one return share one journal. */
+  returnId: string | null;
   amountPaise: number;
   challanRef: string | null;
   bankAccountId: string | null;
@@ -284,7 +289,9 @@ const gstPaymentSchema = new Schema<GstPaymentDoc>(
     ...uuidPrimaryKey, ...financeCommon,
     month: { type: String, required: true },
     kind: { type: String, enum: GST_PAYMENT_KINDS, required: true },
-    head: { type: String, enum: GST_HEADS, required: true },
+    head: { type: String, enum: [...GST_HEADS, null], default: null },
+    creditHead: { type: String, enum: [...GST_HEADS, null], default: null },
+    returnId: { type: String, default: null },
     amountPaise: { type: Number, required: true },
     challanRef: { type: String, default: null },
     bankAccountId: { type: String, default: null },

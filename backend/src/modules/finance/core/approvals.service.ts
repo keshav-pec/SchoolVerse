@@ -37,6 +37,7 @@ export const APPROVER_PERMISSION: Record<ApprovalAction, Permission> = {
   VENDOR_BANK_CHANGE: 'finance:expense:approve',
   BANK_CHARGE_NOTE: 'finance:adjustment:approve',
   LOAN_CHANGE: 'payroll:run:approve',
+  GST_RETURN: 'finance:gst:approve',
 };
 
 /** `thresholdPaise: null` means "always"; a number means "above this amount". */
@@ -60,6 +61,7 @@ export const DEFAULT_POLICIES: { action: ApprovalAction; thresholdPaise: number 
   { action: 'VENDOR_BANK_CHANGE', thresholdPaise: null, description: 'Changing a vendor bank account needs approval.' },
   { action: 'BANK_CHARGE_NOTE', thresholdPaise: null, description: 'Charging a family for a returned cheque needs approval.' },
   { action: 'LOAN_CHANGE', thresholdPaise: null, description: 'Changing a salary advance or loan plan needs approval.' },
+  { action: 'GST_RETURN', thresholdPaise: null, description: 'A different person approves a GST return, and checks its filing proof.' },
 ];
 
 export async function seedApprovalPolicies(f: FinanceCtx, db?: ClientSession) {

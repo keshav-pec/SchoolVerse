@@ -1,4 +1,5 @@
 import type { PriceMode, TaxCategory } from './finance';
+import type { GstReturnStatus, GstReturnType } from './gst-returns';
 
 /**
  * Module 8 (GST) contracts. GST knows nothing about students or fee plans: Finance asks what GST applies to one amount, and saves the
@@ -50,6 +51,8 @@ export interface GstRegistrationDTO {
   /** Empty: every campus that has no number of its own. */
   locationIds: string[];
   filing: GstFiling;
+  /** The first month whose returns are made here. Null: from its start date, or from the first financial year in SchoolVerse. */
+  returnsFrom: string | null;
   /** Said plainly when this number files in a way SchoolVerse can't prepare yet. */
   filingNote: string | null;
   /** On at least one bill or purchase, so the number itself can't be changed. */
@@ -361,6 +364,9 @@ export interface GstMonthSummaryDTO {
 export const GST_RECORD_TYPES = ['sales', 'purchases', 'hsn'] as const;
 export type GstRecordType = (typeof GST_RECORD_TYPES)[number];
 
+/** A return this record went into. Empty until that return is approved. */
+export type GstRecordReturn = { type: GstReturnType; month: string; status: GstReturnStatus };
+
 /** One line of a bill, credit note or debit note. Amounts are negative on a credit note. */
 export interface GstSaleRecordDTO extends GstHeads {
   lineId: string;
@@ -376,6 +382,7 @@ export interface GstSaleRecordDTO extends GstHeads {
   taxableValuePaise: number;
   taxPaise: number;
   gstin: string | null;
+  returns: GstRecordReturn[];
 }
 
 export interface GstPurchaseRecordDTO extends GstHeads {
@@ -403,6 +410,7 @@ export interface GstPurchaseRecordDTO extends GstHeads {
   result: MatchResult;
   creditMonth: string | null;
   gstin: string | null;
+  returns: GstRecordReturn[];
 }
 
 export interface GstHsnRecordDTO extends GstHeads {

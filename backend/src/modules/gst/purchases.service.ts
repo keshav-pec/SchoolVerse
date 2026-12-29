@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { ClientSession } from 'mongoose';
 import {
-  GST_FILE_UNTESTED_NOTE, MATCH_RESULTS, type ClaimShareDTO, type ClaimSuggestionDTO, type DecideMatchData, type GstFileDTO, type GstMonthQuery, type GstPurchaseDTO, type GstPurchaseLineDTO, type GstPurchaseListDTO, type GstPurchasesQuery, type GstUploadResultDTO, type ImportGstFileData, type MatchAction,
+  GST_FILE_UNTESTED_NOTE, isApproved, MATCH_RESULTS, type ClaimShareDTO, type ClaimSuggestionDTO, type DecideMatchData, type GstFileDTO, type GstMonthQuery, type GstPurchaseDTO, type GstPurchaseLineDTO, type GstPurchaseListDTO, type GstPurchasesQuery, type GstReturnStatus, type GstUploadResultDTO, type ImportGstFileData, type MatchAction,
 } from '@shared';
 import { AppError } from '../../core/errors';
 import { duplicateKeyFields } from '../../db/errors';
@@ -17,7 +17,7 @@ import { auditFinance, financeCtx, financeScope, inScope, monthRange, type Finan
 import { formatMoney, percentOf, proportion } from '../finance/core/money';
 import { monthName, read2bFile, TEMPLATE_HEADER } from './file-2b';
 import { claimAbove, compareBills, refOf, type ComparedBill, type OurBill } from './match';
-import { Gst2bDocument, Gst2bImport, GstProfile, GstPurchaseMatch, type Gst2bDocumentDoc, type Gst2bImportDoc, type GstPurchaseMatchDoc } from './models';
+import { Gst2bDocument, Gst2bImport, GstProfile, GstPurchaseMatch, GstReturn, type Gst2bDocumentDoc, type Gst2bImportDoc, type GstPurchaseMatchDoc } from './models';
 import { assertWhole, gstNumberView, isUnder, type GstNumberView } from './month';
 import { inwardLines, outwardLines, type GstInwardLine, type GstOutwardLine } from './sources';
 import { claimLeft, sumHeads, totalOf } from './tax';
@@ -91,7 +91,11 @@ export async function importFile(ctx: ServiceContext, file: { buffer: Buffer; or
   const before = await activeFile(v);
   if (before?.fileHash === fileHash) throw new AppError('GST_FILE_ALREADY_IMPORTED', `This file is already uploaded for ${monthName(month)}. Nothing changed.`, { importId: before._id });
   const exists = () => new AppError('GST_FILE_EXISTS', `There is already a government file for ${monthName(month)}. Replace it?`, before ? { importId: before._id } : undefined);
-  if (before && !data.replace) throw exists();
+  if (before) {
+    const used = await GstReturn.findOne({ ...entity(f), gstin, month, type: 'GSTR3B' }).select('status').lean<{ status: GstReturnStatus }>();
+    if (used && isApproved(used.status)) throw new AppError('GST_RETURN_LOCKED', `GSTR-3B for ${monthName(month)} was already approved with this file, so the file can't be replaced.`);
+    if (!data.replace) throw exists();
+  }
 
   const fileKey = await privateStorage.put(file.buffer, { folder: 'finance' });
   try {
@@ -202,7 +206,7 @@ async function billDTOs(v: GstNumberView, bills: Compared[], share: ClaimShareDT
 }
 
 /** The month's sales under one GST number. Null `locationIds`: the share is about the whole number, not one campus. */
-export async function salesOf(v: GstNumberView, range: { from?: string; to?: string; taxedOnly?: boolean }, locationIds: string[] | null = null): Promise<GstOutwardLine[]> {
+export async function salesOf(v: GstNumberView, range: { from?: string; to?: string; taxedOnly?: boolean; madeAfter?: Date }, locationIds: string[] | null = null): Promise<GstOutwardLine[]> {
   return (await outwardLines(v.f, { ...range, locationIds })).filter(isUnder(v)).map((l) => (l.kind ? l : { ...l, kind: v.book.codes.get(l.taxCodeId ?? '')?.category ?? 'OUT_OF_SCOPE', hsnSac: v.book.codes.get(l.taxCodeId ?? '')?.hsnSac ?? null }));
 }
 

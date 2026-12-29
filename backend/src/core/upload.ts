@@ -30,8 +30,8 @@ export function singleImageUpload(field: string, maxBytes: number): RequestHandl
  * A document, with the text fields that travel beside the file. Unlike an image upload it must run AFTER the
  * authorization checks, so a caller who may not upload never gets a file buffered.
  */
-export function singleDocumentUpload(field: string, maxBytes: number): RequestHandler {
-  return singleFileUpload(field, { fileSize: maxBytes, fieldSize: 500 }, () => new AppError('DOCUMENT_TOO_LARGE'), 'Upload exactly one file.');
+export function singleDocumentUpload(field: string, maxBytes: number, fields = 5): RequestHandler {
+  return singleFileUpload(field, { fileSize: maxBytes, fieldSize: 500, fields }, () => new AppError('DOCUMENT_TOO_LARGE'), 'Upload exactly one file.');
 }
 
 /** A CSV file (student import) with the text fields that travel beside it. The bytes are checked later; the type the browser claims is ignored. */
