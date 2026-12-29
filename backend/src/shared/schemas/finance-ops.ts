@@ -238,7 +238,7 @@ export const payrollReportQuerySchema = z.object({ month: monthSchema.optional()
 
 // ───────────────────────────────────────────────────────────── 3D expenses, vendors and GST
 
-import { EXPENSE_PAYMENT_MODES, GST_HEADS, GST_PAYMENT_KINDS, ITC_CHOICES, ITC_STATUSES } from '../finance-ops';
+import { EXPENSE_PAYMENT_MODES, GST_HEADS, GST_PAYMENT_KINDS, ITC_CHOICES } from '../finance-ops';
 import { nullableGstinSchema, PAN_PATTERN, IFSC_PATTERN } from './finance';
 
 const gstinOpt = nullableGstinSchema.optional();
@@ -304,14 +304,10 @@ export const itcReviewSchema = z
     else if (v.claimPaise !== undefined && v.lineIds.length > 1) issue('claimPaise', 'An amount is for one purchase. Use a share for several.');
   });
 export type ItcReviewData = z.output<typeof itcReviewSchema>;
-export const listTaxLinesQuerySchema = paginationQuerySchema.extend({ itcStatus: z.enum(ITC_STATUSES).optional(), month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional() });
 export const createGstPaymentSchema = z
   .object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), kind: z.enum(GST_PAYMENT_KINDS), head: z.enum(GST_HEADS), amountPaise: positivePaiseSchema, bankAccountId: uuidSchema.optional(), challanRef: optionalText(60), paidOn: optionalDateSchema })
   .strict()
   .refine((v) => v.kind === 'USE_ITC' || Boolean(v.bankAccountId), { message: 'Choose the bank account the tax was paid from.', path: ['bankAccountId'] });
-export const GST_REPORT_TYPES = ['outward-summary', 'exempt-and-nil-summary', 'itc-register', 'liability-summary', 'hsn-summary'] as const;
-export const gstReportParamsSchema = z.object({ type: z.enum(GST_REPORT_TYPES) });
-export const gstReportQuerySchema = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(), format: z.enum(['json', 'csv']).default('json') });
 
 // ───────────────────────────────────────────────────────────── 3E close, reports, attention
 

@@ -1,7 +1,7 @@
 # SchoolVerse — Module 8: GST
 
 Source of truth: `../../GrowwPilot_GST_Engine_Platform_Module_PRD_v1.0_UX_Locked.pdf` · Depends on Module 7 (Finance) and Module 1 (School & Locations).
-Status: **Parts 1, 2 and 3 built** (2026-12-28); Parts 4–6 planned. Agreed on 2026-12-28: only students are billed, GST gets its own menu item, and the seed data may change. Six parts: **1 Backend · 2 Frontend · 3 Backend · 4 Frontend · 5 Backend · 6 Frontend**.
+Status: **Parts 1–4 built** (Part 4 on 2026-12-29); Parts 5 and 6 planned. Agreed on 2026-12-28: only students are billed, GST gets its own menu item, and the seed data may change. Six parts: **1 Backend · 2 Frontend · 3 Backend · 4 Frontend · 5 Backend · 6 Frontend**.
 
 **Goal:** the school sets up GST **once**. After that, SchoolVerse works out the GST on every fee bill and every purchase by itself, keeps the records, checks them against the government's file, and prepares the monthly returns. People only fix the few things that look wrong, approve the numbers, file on the government website, and save the proof.
 
@@ -416,4 +416,25 @@ All under `/api/v1/finance/gst`. `registrationId` can be left out when the schoo
 - **The portal's JSON was never tried with a real file.** The reader accepts only bills (`b2b`) and notes (`cdnr`) in the shape we know. Anything else in the file is refused with "Use the template instead", and the file is labelled as not tested.
 - **New stops:** `GST_FILE_INVALID` (every wrong line in `details.problems`), `GST_FILE_ALREADY_IMPORTED`, `GST_FILE_EXISTS`, `GST_CAMPUS_ACCESS`.
 - **Left for Part 5, because it needs returns:** a file can't be replaced once the return is approved; records say which return they went into; a claim given up after filing shows as taken back in the next return.
-- **Screens:** none new. "Needs review" in Records shows the new list. Its links to Purchases open the Overview until Part 4 adds that tab.
+- **Screens:** none new. "Needs review" in Records shows the new list.
+
+### Part 4 (frontend, with a few backend changes)
+
+| Screen | Who | What it shows |
+|---|---|---|
+| `/finance/gst?tab=overview` | `finance:gst:view` | For a school with a GST number: the next step, four numbers, Things to fix, and other months that have something to fix |
+| `/finance/gst?tab=purchases` | `finance:gst:view`; uploading needs `finance:gst:prepare`, deciding needs `finance:tax:review`, Add The Bill needs `finance:expense:record` | The government file, then our purchases next to it. Opens on To check |
+| `/finance/gst?tab=records` | `finance:gst:view`; CSV needs `finance:report:export` | Sales, Purchases, HSN Summary, and GST Payments for `finance:tax:manage` |
+| `/finance/gst?tab=settings` | as before | "GST is set up" and **Review My Answers** moved here for a school with a GST number |
+
+- **The address holds the place:** `month=2026-11`, `number=<registrationId>` (only with two or more numbers), `open=<bill>`, plus `show` (Purchases) and `type`, `q`, `kind` (Records). `useGstPlace` and `GstPlaceBar` (`features/gst/place.tsx`) read and show it. The month starts on last month. Changing the tab keeps the month and number.
+- **Next step** (`nextStep` in `month-overview.tsx`): upload the file (from the 14th of the next month) → fix what is listed → nothing to fix. Someone who can't upload is told who can.
+- **Someone at one campus of the GST number** sees their own list, but not the month's totals.
+- **Claim decisions** (`claim-decision.tsx`) are one form for one bill or several. Claim Part asks for an amount for one line and for a share for several. The suggestion is picked but never saved by itself.
+- **Accept The Difference** shows after the claim is decided, because the claim sets how much goes to the cost.
+- **Add The Bill** uses the normal form (`finance/expenses/vendor-bill-dialog.tsx`) with `missing`. It adds an unknown vendor in one press, and points out when the GST isn't what the vendor reported.
+- **Correct This Bill** is on the bill that a sale opens. Records never change anything.
+- **Which return a record went into** comes with Part 5. Until then a purchase shows the month that uses its credit.
+- **Links from Things to fix** open the very bill, at its month. The Finance to-do list has one GST line.
+- **Removed:** `GET /finance/tax/lines`, `GET /finance/tax/review-queue` and `GET /finance/tax/reports/:type`, with the old Needs review and summaries. `/gst/attention` and `/gst/records/*` replaced them.
+- **Browser test:** `e2e/gst.spec.ts`.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ExpenseDTO, GstAttentionDTO, GstFileDTO, GstHsnRecordDTO, GstMonthSummaryDTO, GstPurchaseDTO, GstPurchaseListDTO, GstPurchaseRecordDTO, GstRecordsDTO, GstRegistrationDTO, GstSaleRecordDTO, GstUploadResultDTO, VendorBillDTO } from '@shared';
+import type { ExpenseDTO, FinanceAttentionDTO, GstAttentionDTO, GstFileDTO, GstHsnRecordDTO, GstMonthSummaryDTO, GstPurchaseDTO, GstPurchaseListDTO, GstPurchaseRecordDTO, GstRecordsDTO, GstRegistrationDTO, GstSaleRecordDTO, GstUploadResultDTO, VendorBillDTO } from '@shared';
 import { privateStorage } from '../src/platform/identity/private-storage';
 import { Expense, TaxLine, VendorBill } from '../src/modules/finance/accounting/models';
 import { FinanceAudit, JournalEntry, JournalLine } from '../src/modules/finance/core/models';
@@ -283,8 +283,9 @@ describe('things to fix, and the records', () => {
     const found = await attention(t, `?month=${NOV}`);
     expect(found).toMatchObject({ total: 1, counts: { mustFix: 1, info: 1 } });
     expect(found.items[0]).toMatchObject({ key: 'BOOKS_DIFFER', month: NOV, taxPaise: 500, detail: expect.stringContaining('CGST: bills ₹90, books ₹95') as string });
-    expect((await getOk<{ groups: { key: string; count: number }[] }>(t, '/tax/review-queue')).groups.find((g) => g.key === 'GST_DOES_NOT_MATCH_LEDGER')).toMatchObject({ count: 1 });
-    expect((await getOk<{ groups: { key: string; count: number }[] }>(t, '/attention')).groups.find((g) => g.key === 'TAX')).toMatchObject({ count: 1 });
+    expect(found.booksChecked).toBe(true);
+    // the Finance to-do list has one line for GST, and it opens that month
+    expect((await getOk<FinanceAttentionDTO>(t, '/attention')).groups.find((g) => g.key === 'TAX')).toMatchObject({ count: 1, items: [{ label: '1 thing to fix in GST for November 2026', fix: { path: `/finance/gst?month=${NOV}` } }] });
     const period = (await getOk<{ periods: { periodId: string; startDate: string }[] }[]>(t, '/financial-years')).flatMap((y) => y.periods).find((p) => p.startDate === `${NOV}-01`)!;
     const close = await getOk<{ checks: { key: string; count: number; level: string }[] }>(t, `/close-readiness?periodId=${period.periodId}`);
     expect(close.checks.find((c) => c.key === 'GST_BOOKS')).toMatchObject({ level: 'BLOCKER', count: 1 });
@@ -301,6 +302,12 @@ describe('things to fix, and the records', () => {
     expect(items.map((i) => i.key)).toEqual(['CLAIM_NOT_DECIDED', 'HSN_MISSING', 'CREDIT_NOT_ALLOWED', 'NOT_IN_BOOKS', 'SETUP_OLD']);
     expect(counts).toEqual({ mustFix: 2, check: 2, info: 1 });
     expect(items.every((i) => i.title && i.detail && i.fix.label && i.fix.path.startsWith('/finance/'))).toBe(true);
+    // Decide opens that very bill, and a purchase nobody decided on is one to check even when the file agrees.
+    const place = new URL(items[0]!.fix.path, 'http://x').searchParams;
+    expect([place.get('tab'), place.get('month'), place.get('number')]).toEqual(['purchases', NOV, null]);
+    const page = await list(t, `month=${NOV}&toCheck=true`);
+    expect(page.items.find((i) => i.key === place.get('open'))).toMatchObject({ result: 'NOT_IN_FILE', needsCheck: true, ours: { number: 'W-1' } });
+    expect(page.counts.toCheck).toBe(3);
   });
 
   it('(GST-REC-01) sales, purchase and HSN records add up to the month, line by line, and download as CSV', async () => {
@@ -313,7 +320,7 @@ describe('things to fix, and the records', () => {
     expect(sales.totals).toMatchObject({ taxableValuePaise: money(6000), taxPaise: money(50) });
     expect((await records<GstSaleRecordDTO>('sales', '&kind=TAXABLE&q=6203')).items).toMatchObject([{ hsnSac: '6203', document: 'Bill', gstin: DEMO_GSTIN }]);
     expect((await records<GstHsnRecordDTO>('hsn', '&kind=TAXABLE')).items).toMatchObject([{ hsnSac: '6203', unit: 'Sets', quantity: 1, taxableValuePaise: money(1000), cgstPaise: money(25) }]);
-    expect((await records<GstPurchaseRecordDTO>('purchases', '&itcStatus=ELIGIBLE')).items).toMatchObject([{ billNumber: 'R-1', vendorGstin: VENDOR, claimPaise: money(180), result: 'NOT_IN_FILE', creditMonth: null }]);
+    expect((await records<GstPurchaseRecordDTO>('purchases', '&itcStatus=ELIGIBLE')).items).toMatchObject([{ billNumber: 'R-1', vendorGstin: VENDOR, claimPaise: money(180), result: 'NOT_IN_FILE', creditMonth: null, description: 'Paper', journalId: expect.any(String) as string, billMonth: '2026-04' }]);
     const csv = await t.accountant.agent.get(`${API}/finance/gst/records/purchases?month=2026-04&format=csv`).expect(200);
     expect(csv.text.split('\r\n')[1]).toContain('Claim,180.00,Not in the government file');
     expect(await FinanceAudit.countDocuments({ tenantId: t.tenantId, entityType: 'gst_records' })).toBe(1);
@@ -341,6 +348,9 @@ describe('things to fix, and the records', () => {
     const own = created<GstRegistrationDTO>(await post(t, '/gst/registrations', { gstin: '04AAAAA0000A1ZA', startDate: '2026-04-01', locationIds: [t.chd.locationId] }));
     expectError(await mohali.agent.get(`${API}/finance/gst/purchases?registrationId=${own.registrationId}`), 404, 'NOT_FOUND');
     await upload(chd, file([{ number: 'INV-007', value: 1000, cgst: 90 }], { gstin: '04AAAAA0000A1ZA' })).expect(201); // its own number, so it may
+    const added = await attention(chd, `?month=${NOV}`);
+    expect(added.booksChecked).toBe(false); // the books are for the whole school
+    expect(added.items.find((i) => i.key === 'NOT_IN_BOOKS')!.fix.path).toContain(`number=${own.registrationId}`); // with two numbers, a link says which
     expect(await only(chd)).toMatchObject({ result: 'NOT_IN_BOOKS' }); // the same bill number under another GST number is never matched
 
     const other = await gstSchool();

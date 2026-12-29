@@ -21,7 +21,7 @@ import { ADJUSTMENT_TYPE_LABELS, TIP_ISSUED_BILL } from './help-copy';
 import { Modal } from '@/components/sv/modal';
 
 /** One bill with its lines, the tax split, and a link to the entry in the books. An issued bill is read-only. */
-export function BillDrawer({ documentId, onClose, onOpenJournal }: { documentId: string | null; onClose: () => void; onOpenJournal?: (journalId: string) => void }) {
+export function BillDrawer({ documentId, onClose, onOpenJournal, onCorrect }: { documentId: string | null; onClose: () => void; onOpenJournal?: (journalId: string) => void; /** Opens the correction form. Only bills can be corrected. */ onCorrect?: (documentId: string) => void }) {
   const q = useDocument(documentId ?? undefined);
   const [busy, setBusy] = useState(false);
   const d = q.data;
@@ -149,6 +149,11 @@ export function BillDrawer({ documentId, onClose, onOpenJournal }: { documentId:
                 <Button variant="outline" onClick={() => void download()} loading={busy} loadingText="Opening…">
                   <Download /> Download PDF
                 </Button>
+                {onCorrect && d.kind === 'BILL' && (
+                  <Button variant="outline" onClick={() => onCorrect(d.documentId)}>
+                    Correct This Bill
+                  </Button>
+                )}
                 {d.journalId && onOpenJournal && (
                   <Button variant="ghost" onClick={() => onOpenJournal(d.journalId!)}>
                     See The Entry In The Books
@@ -176,7 +181,7 @@ const SOURCE_PAGE: Record<string, { word: string; path: (id: string) => string }
   expense: { word: 'Expense', path: () => '/finance/expenses' },
   vendor_bill: { word: 'Vendor bill', path: () => '/finance/expenses?tab=vendors' },
   vendor_payment: { word: 'Vendor payment', path: () => '/finance/expenses?tab=vendors' },
-  gst_payment: { word: 'GST payment', path: () => '/finance/gst?tab=records' },
+  gst_payment: { word: 'GST payment', path: () => '/finance/gst?tab=records&type=payments' },
   bank_statement_line: { word: 'Bank line', path: () => '/finance/banking' },
 };
 

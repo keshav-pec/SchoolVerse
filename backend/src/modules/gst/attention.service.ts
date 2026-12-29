@@ -1,4 +1,5 @@
-import type { GstAttentionDTO, GstAttentionItemDTO, GstAttentionLevel, GstHeads, GstMonthQuery, JournalEventType, TaxReviewQueueDTO } from '@shared';
+import { plural } from '@shared';
+import type { GstAttentionDTO, GstAttentionItemDTO, GstAttentionLevel, GstHeads, GstMonthQuery, JournalEventType } from '@shared';
 import { daysBetween } from '../../core/dates';
 import type { ServiceContext } from '../../platform/rbac/tenant-context';
 import { todayFor } from '../staff/status';
@@ -15,8 +16,8 @@ import { inwardLines, outwardLines, taxCodeUses, type GstInwardLine, type GstOut
 import { addHeads, claimLeft, HEADS, lessHeads, NO_GST, totalOf } from './tax';
 
 /**
- * Things to fix: the one list of GST problems, worked out live and never stored. The Finance to-do list, the sidebar number, the month
- * close and the older tax review queue all read it, so they always agree. "Good to know" rows are never counted.
+ * Things to fix: the one list of GST problems, worked out live and never stored. The Finance to-do list, the sidebar number and the month
+ * close all read it, so they always agree. "Good to know" rows are never counted.
  */
 
 const LEVEL: Record<GstAttentionItemDTO['key'], GstAttentionLevel> = {
@@ -25,7 +26,13 @@ const LEVEL: Record<GstAttentionItemDTO['key'], GstAttentionLevel> = {
 };
 const ORDER: GstAttentionLevel[] = ['MUST_FIX', 'CHECK', 'INFO'];
 const SETTINGS = '/finance/gst?tab=settings';
-const item = (data: Omit<GstAttentionItemDTO, 'level'>): GstAttentionItemDTO => ({ ...data, level: LEVEL[data.key] });
+const item = ({ registrationId = null, ...data }: Omit<GstAttentionItemDTO, 'level' | 'registrationId'> & { registrationId?: string | null }): GstAttentionItemDTO => ({ ...data, registrationId, level: LEVEL[data.key] });
+
+/** The GST page at one month, and at one number when the school has several (with one, the page never asks). */
+export const gstPath = (place: { tab?: string; month?: string | null; registrationId?: string | null; open?: string }) => {
+  const query = Object.entries({ tab: place.tab, month: place.month, number: place.registrationId, open: place.open }).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v!)}`);
+  return `/finance/gst${query.length ? `?${query.join('&')}` : ''}`;
+};
 
 // ───────────────────────────────────────────────────────────── the GST on bills against the GST in the books
 
@@ -112,12 +119,13 @@ async function setupItems(f: FinanceCtx, book: GstBook, today: string, outward: 
 
 // ───────────────────────────────────────────────────────────── the purchases
 
-function billItems(b: Compared): GstAttentionItemDTO[] {
+function billItems(b: Compared, book: GstBook): GstAttentionItemDTO[] {
   const { month } = b;
+  const registrationId = book.registrations.length > 1 ? book.registrations.find((r) => r.gstin === b.gstin)?._id ?? null : null;
   const name = [b.ours?.vendorName ?? b.theirs?.vendorName ?? b.theirs?.vendorGstin ?? 'No vendor', b.ours?.number ?? b.theirs?.number].filter(Boolean).join(', bill ');
-  const purchases = `/finance/gst?tab=purchases&month=${month}`;
-  const row = (key: GstAttentionItemDTO['key'], title: string, taxPaise: number, label: string) => item({ id: `${key}:${b.key}`, key, month, title: `${title}: ${name}`, detail: messageOf(b), taxPaise, fix: { label, path: purchases } });
-  const out = (b.ours?.lines ?? []).filter((l) => l.itcStatus === 'NEEDS_REVIEW').map((l) => item({ id: l.lineId, key: 'CLAIM_NOT_DECIDED', month: monthKeyOf(l.date), title: `${l.sourceNumber}: decide whether to claim its GST`, detail: [l.vendorName, l.vendorBillNumber && `bill ${l.vendorBillNumber}`, `${formatMoney(l.taxPaise)} GST`].filter(Boolean).join(', '), taxPaise: l.taxPaise, fix: { label: 'Decide', path: '/finance/gst?tab=records' } }));
+  const path = gstPath({ tab: 'purchases', month, registrationId, open: b.key }); // the row opens this very bill
+  const row = (key: GstAttentionItemDTO['key'], title: string, taxPaise: number, label: string) => item({ id: `${key}:${b.key}`, key, month, title: `${title}: ${name}`, detail: messageOf(b), taxPaise, registrationId, fix: { label, path } });
+  const out = (b.ours?.lines ?? []).filter((l) => l.itcStatus === 'NEEDS_REVIEW').map((l) => item({ id: l.lineId, key: 'CLAIM_NOT_DECIDED', month: monthKeyOf(l.date), title: `${l.sourceNumber}: decide whether to claim its GST`, detail: [l.vendorName, l.vendorBillNumber && `bill ${l.vendorBillNumber}`, `${formatMoney(l.taxPaise)} GST`].filter(Boolean).join(', '), taxPaise: l.taxPaise, registrationId, fix: { label: 'Decide', path } }));
   if (b.result === 'NOT_IN_BOOKS' && b.needsCheck) out.push(b.possible ? row('POSSIBLE_MATCH', 'Is this the same bill?', b.theirs!.taxPaise, 'Check The Match') : row('NOT_IN_BOOKS', 'Not in our books', b.theirs!.taxPaise, 'Add The Bill'));
   else if (b.result === 'DIFFERENT' && b.needsCheck) out.push(row('AMOUNTS_DIFFER', 'Amounts differ', Math.abs(b.differencePaise), 'Compare'));
   else if (b.result === 'MATCHED' && b.needsCheck) out.push(row('CREDIT_NOT_ALLOWED', 'This credit can\'t be used', totalOf(b.credit), 'Give Up The Claim'));
@@ -129,7 +137,7 @@ function billItems(b: Compared): GstAttentionItemDTO[] {
 // ───────────────────────────────────────────────────────────── the list
 
 /** `scope` limits the rows to the caller's campuses. `number`: only one GST number. Without a month, every month. */
-export async function gstItems(f: FinanceCtx, options: { scope: FinanceScope; month?: string | undefined; number?: GstNumberView | undefined }): Promise<GstAttentionItemDTO[]> {
+export async function gstCheck(f: FinanceCtx, options: { scope: FinanceScope; month?: string | undefined; number?: GstNumberView | undefined }): Promise<{ items: GstAttentionItemDTO[]; booksChecked: boolean }> {
   const { scope, month = null, number } = options;
   const [book, today] = await Promise.all([loadGstBook(f), todayFor(f)]);
   const open = await openNumbers(f, book, scope, today);
@@ -140,11 +148,12 @@ export async function gstItems(f: FinanceCtx, options: { scope: FinanceScope; mo
   const mine = bills.filter((b) => canSee(scope, open.gstins.has(b.gstin ?? ''))(b)).filter((b) => !number || (b.gstin ? b.gstin === number.gstin : b.ours!.lines.some(under)));
   const items = [
     ...(await setupItems(f, book, today, outward)),
-    ...mine.flatMap(billItems).filter((i) => !month || i.month === month || (i.key === 'CREDIT_WAITING' && i.month! < month)),
+    ...mine.flatMap((b) => billItems(b, book)).filter((i) => !month || i.month === month || (i.key === 'CREDIT_WAITING' && i.month! < month)),
     ...(open.all ? await booksItems(f, month, outward, inward) : []),
   ];
-  return items.sort((a, b) => ORDER.indexOf(a.level) - ORDER.indexOf(b.level) || (b.taxPaise ?? 0) - (a.taxPaise ?? 0) || a.id.localeCompare(b.id));
+  return { items: items.sort((a, b) => ORDER.indexOf(a.level) - ORDER.indexOf(b.level) || (b.taxPaise ?? 0) - (a.taxPaise ?? 0) || a.id.localeCompare(b.id)), booksChecked: open.all };
 }
+export const gstItems = async (...args: Parameters<typeof gstCheck>) => (await gstCheck(...args)).items;
 
 export const countLevels = (items: GstAttentionItemDTO[]): GstAttentionDTO['counts'] => {
   const at = (level: GstAttentionLevel) => items.filter((i) => i.level === level).length;
@@ -154,9 +163,9 @@ export const countLevels = (items: GstAttentionItemDTO[]): GstAttentionDTO['coun
 export async function getAttention(ctx: ServiceContext, query: GstMonthQuery): Promise<GstAttentionDTO> {
   const f = await financeCtx(ctx);
   const number = query.registrationId ? await gstNumberView(ctx, query) : undefined;
-  const items = await gstItems(f, { scope: await financeScope(ctx), month: query.month, number });
+  const { items, booksChecked } = await gstCheck(f, { scope: await financeScope(ctx), month: query.month, number });
   const counts = countLevels(items);
-  return { month: query.month ?? null, gstin: number?.gstin ?? null, total: counts.mustFix + counts.check, counts, items };
+  return { month: query.month ?? null, gstin: number?.gstin ?? null, total: counts.mustFix + counts.check, counts, booksChecked, items };
 }
 
 /** For closing a month: only what belongs to that month. The setup is the school's to finish at any time. */
@@ -166,16 +175,9 @@ export async function monthProblems(f: FinanceCtx, month: string) {
   return { undecided: count((i) => i.key === 'CLAIM_NOT_DECIDED'), books: count((i) => i.key === 'BOOKS_DIFFER'), check: count((i) => i.level === 'CHECK') };
 }
 
-/** The older tax review queue (`/finance/tax/review-queue`), now only another shape of the same list. */
-const QUEUE: { key: TaxReviewQueueDTO['groups'][number]['key']; title: string; holds: GstAttentionItemDTO['key'][] }[] = [
-  { key: 'FEE_HEADS_WITHOUT_TAX_CODE', title: 'Fee types with no tax setting', holds: ['TAX_CODE_MISSING'] },
-  { key: 'HSN_MISSING', title: 'Tax codes with no HSN or SAC code', holds: ['HSN_MISSING'] },
-  { key: 'ITC_NEEDS_REVIEW', title: 'Purchases waiting for a claim decision', holds: ['CLAIM_NOT_DECIDED'] },
-  { key: 'TAXABLE_WITHOUT_GSTIN', title: 'Fees with GST, but no GST number', holds: ['GST_NUMBER_MISSING'] },
-  { key: 'GST_DOES_NOT_MATCH_LEDGER', title: 'GST on bills is not the GST in the books', holds: ['BOOKS_DIFFER'] },
-  { key: 'PURCHASES_TO_CHECK', title: 'Purchases to check with the government file', holds: ['AMOUNTS_DIFFER', 'NOT_IN_BOOKS', 'POSSIBLE_MATCH', 'CLAIM_WITHOUT_DETAILS', 'CREDIT_NOT_ALLOWED'] },
-];
-export async function reviewQueue(ctx: ServiceContext): Promise<TaxReviewQueueDTO> {
-  const { total, items } = await getAttention(ctx, {});
-  return { total, groups: QUEUE.map(({ key, title, holds }) => { const mine = items.filter((i) => holds.includes(i.key)); return { key, title, count: mine.length, items: mine.map((i) => ({ id: i.id.replace(/^fee:/, ''), label: i.title, fix: i.fix })) }; }) };
+/** The Finance to-do list has one line for GST. It counts everything and opens the month of the most serious item, where the list itself is. */
+export function gstLine(items: GstAttentionItemDTO[]): { id: string; label: string; fix: { label: string; path: string } } {
+  const place = items.find((i) => i.month) ?? items[0]!;
+  const months = new Set(items.flatMap((i) => (i.month ? [i.month] : [])));
+  return { id: 'gst', label: `${plural(items.length, 'thing')} to fix in GST${months.size === 1 ? ` for ${monthName(place.month!)}` : ''}`, fix: { label: 'Open GST', path: gstPath(place) } };
 }

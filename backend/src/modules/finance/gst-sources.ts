@@ -48,20 +48,23 @@ registerGstSource({
     const rows = await TaxLine.find({ ...scope(f), voided: false, ...(on ? { date: on } : {}), ...(range.locationIds ? { locationId: { $in: range.locationIds } } : {}) }).sort({ date: 1 }).lean<TaxLineDoc[]>();
     const ids = (type: TaxLineDoc['sourceType']) => [...new Set(rows.filter((r) => r.sourceType === type).map((r) => r.sourceId))];
     const [expenses, bills, vendors, categories] = await Promise.all([
-      Expense.find({ tenantId: f.tenantId, _id: { $in: ids('expense') } }).select('categoryId journalId').lean<Pick<ExpenseDoc, '_id' | 'categoryId' | 'journalId'>[]>(),
-      VendorBill.find({ tenantId: f.tenantId, _id: { $in: ids('vendor_bill') } }).select('lines.categoryId journalId').lean<Pick<VendorBillDoc, '_id' | 'lines' | 'journalId'>[]>(),
+      Expense.find({ tenantId: f.tenantId, _id: { $in: ids('expense') } }).select('categoryId description journalId').lean<Pick<ExpenseDoc, '_id' | 'categoryId' | 'description' | 'journalId'>[]>(),
+      VendorBill.find({ tenantId: f.tenantId, _id: { $in: ids('vendor_bill') } }).select('lines.categoryId lines.description journalId').lean<Pick<VendorBillDoc, '_id' | 'lines' | 'journalId'>[]>(),
       Vendor.find(scope(f)).select('name').lean<{ _id: string; name: string }[]>(),
       ExpenseCategory.find(scope(f)).select('defaultItcStatus').lean<Pick<ExpenseCategoryDoc, '_id' | 'defaultItcStatus'>[]>(),
     ]);
-    const parents = new Map([...expenses.map((e) => [e._id, { posted: e.journalId !== null, categoryOf: () => e.categoryId }] as const), ...bills.map((b) => [b._id, { posted: b.journalId !== null, categoryOf: (n: string) => b.lines[Number(n.split('#')[1]) - 1]?.categoryId }] as const)]);
+    type Bought = { categoryId: string; description: string } | undefined;
+    const parents = new Map<string, { journalId: string | null; lineOf: (number: string) => Bought }>([...expenses.map((e) => [e._id, { journalId: e.journalId, lineOf: () => e }] as const), ...bills.map((b) => [b._id, { journalId: b.journalId, lineOf: (n: string) => b.lines[Number(n.split('#')[1]) - 1] }] as const)]);
     const names = new Map(vendors.map((v) => [v._id, v.name]));
     const defaults = new Map(categories.map((c) => [c._id, c.defaultItcStatus]));
     return rows.map((l) => {
       const parent = parents.get(l.sourceId);
+      const bought = parent?.lineOf(l.sourceNumber);
+      const journalId = parent?.journalId ?? null;
       return {
-        lineId: l._id, sourceType: l.sourceType, sourceId: l.sourceId, sourceNumber: l.sourceNumber, locationId: l.locationId, date: l.date, rateBps: l.rateBps, taxableValuePaise: l.taxableValuePaise, cgstPaise: l.cgstPaise, sgstPaise: l.sgstPaise, igstPaise: l.igstPaise, taxPaise: l.taxPaise,
-        itcStatus: l.itcStatus, claimPaise: l.claimPaise ?? null, giveUps: l.giveUps ?? [], decidedByPerson: Boolean(l.decidedBy), decisionReason: l.decisionReason, posted: parent?.posted ?? false,
-        vendorId: l.vendorId, vendorName: l.vendorId ? names.get(l.vendorId) ?? null : null, vendorGstin: l.vendorGstin ?? null, vendorBillNumber: l.vendorBillNumber ?? null, gstin: l.gstin ?? null, categoryDefault: defaults.get(parent?.categoryOf(l.sourceNumber) ?? '') ?? null,
+        lineId: l._id, sourceType: l.sourceType, sourceId: l.sourceId, sourceNumber: l.sourceNumber, description: bought?.description ?? '', locationId: l.locationId, date: l.date, rateBps: l.rateBps, taxableValuePaise: l.taxableValuePaise, cgstPaise: l.cgstPaise, sgstPaise: l.sgstPaise, igstPaise: l.igstPaise, taxPaise: l.taxPaise,
+        itcStatus: l.itcStatus, claimPaise: l.claimPaise ?? null, giveUps: l.giveUps ?? [], decidedByPerson: Boolean(l.decidedBy), decisionReason: l.decisionReason, posted: journalId !== null, journalId,
+        vendorId: l.vendorId, vendorName: l.vendorId ? names.get(l.vendorId) ?? null : null, vendorGstin: l.vendorGstin ?? null, vendorBillNumber: l.vendorBillNumber ?? null, gstin: l.gstin ?? null, categoryDefault: defaults.get(bought?.categoryId ?? '') ?? null,
       };
     });
   },

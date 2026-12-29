@@ -144,7 +144,9 @@ export function WhyFeeType({ head }: { head: Pick<FeeHeadDTO, 'taxCodeId'> }) {
   );
 }
 
-function purchaseOutcome(l: TaxLineDTO) {
+type PurchaseFacts = Omit<TaxLineDTO, 'sourceType' | 'sourceId' | 'sourceNumber' | 'date'>;
+
+function purchaseOutcome(l: PurchaseFacts) {
   if (l.givenUpPaise > 0) return `The school claimed this GST, then gave up ${formatMoney(l.givenUpPaise)} of it. That part was added to the cost.`;
   if (l.itcStatus === 'ELIGIBLE') return 'The school claims this GST back. It is set off against the GST the school owes.';
   if (l.itcStatus === 'PARTIAL') return `The school claims ${formatMoney(l.claimPaise)} of this GST back. The rest is added to the cost.`;
@@ -153,7 +155,7 @@ function purchaseOutcome(l: TaxLineDTO) {
 }
 
 /** An expense or a vendor bill: the GST the vendor charged, and what the school does with it. */
-export function WhyPurchase({ lines }: { lines: TaxLineDTO[] }) {
+export function WhyPurchase({ lines }: { lines: PurchaseFacts[] }) {
   return lines.map((l) => (
     <Answer
       key={l.lineId}

@@ -1,7 +1,7 @@
 import { Router, type RequestHandler } from 'express';
 import {
-  agingQuerySchema, createCategorySchema, createExpenseSchema, createGstPaymentSchema, createVendorBillSchema, createVendorPaymentSchema, createVendorSchema, expenseDecisionSchema, gstReportParamsSchema, gstReportQuerySchema, idParamsSchema,
-  itcReviewSchema, listExpensesQuerySchema, listTaxLinesQuerySchema, listVendorBillsQuerySchema, MAX_DOCUMENT_BYTES, rejectExpenseSchema, reverseJournalSchema, updateCategorySchema, updateVendorSchema,
+  agingQuerySchema, createCategorySchema, createExpenseSchema, createGstPaymentSchema, createVendorBillSchema, createVendorPaymentSchema, createVendorSchema, expenseDecisionSchema, idParamsSchema,
+  itcReviewSchema, listExpensesQuerySchema, listVendorBillsQuerySchema, MAX_DOCUMENT_BYTES, rejectExpenseSchema, reverseJournalSchema, updateCategorySchema, updateVendorSchema,
   closePeriodSchema, closeReadinessQuerySchema, financeAttentionQuerySchema, financialReportParamsSchema, financialReportQuerySchema, manualJournalSchema, openingBalanceSchema, periodParamsSchema, reopenPeriodSchema, searchQuerySchema, type Permission,
 } from '@shared';
 import { AppError } from '../../core/errors';
@@ -17,8 +17,7 @@ import * as attn from './accounting/attention.service';
 import * as close from './accounting/close.service';
 import * as exp from './accounting/expense.service';
 import * as reports from './accounting/reports.service';
-import * as gst from '../gst/reports.service';
-import { reviewQueue } from '../gst/attention.service';
+import * as gst from '../gst/payments.service';
 
 /** Module 7, Part 3D and 3E: expenses, vendors, GST, close and reports. Every route names the permission it needs. */
 export const accountingRouter = Router();
@@ -62,16 +61,9 @@ accountingRouter.post('/vendor-payments', VENDOR, validate({ body: createVendorP
 accountingRouter.get('/payables/aging', RECORD, validate({ query: agingQuerySchema }), async (req, res) => ok(res, await exp.payablesAging(contextOf(req), res.locals.query)));
 
 // ───────────────────────────────────────────────────────────── tax
-accountingRouter.get('/tax/lines', requirePermission('finance:tax:review'), validate({ query: listTaxLinesQuerySchema }), async (req, res) => ok(res, await exp.listTaxLines(contextOf(req), res.locals.query)));
 accountingRouter.post('/tax/itc-review', requirePermission('finance:tax:review'), limiter(60), validate({ body: itcReviewSchema }), async (req, res) => ok(res, await exp.reviewItc(contextOf(req), req.body)));
 accountingRouter.get('/tax/payments', requirePermission('finance:tax:manage'), async (req, res) => ok(res, await gst.listGstPayments(contextOf(req), req.query.month as string | undefined)));
 accountingRouter.post('/tax/payments', requirePermission('finance:tax:manage'), validate({ body: createGstPaymentSchema }), async (req, res) => created(res, await gst.createGstPayment(contextOf(req), req.body)));
-accountingRouter.get('/tax/review-queue', requirePermission('finance:tax:review'), async (req, res) => ok(res, await reviewQueue(contextOf(req))));
-accountingRouter.get('/tax/reports/:type', requirePermission('finance:report:view'), limiter(120), validate({ params: gstReportParamsSchema, query: gstReportQuerySchema }), async (req, res) => {
-  const { format, ...query } = res.locals.query as { format: 'json' | 'csv'; month?: string };
-  if (format === 'csv') return void res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="gst-${req.params.type}.csv"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' }).send(await gst.gstReportCsv(contextOf(req), req.params.type as string, query));
-  return ok(res, await gst.gstReport(contextOf(req), req.params.type as string, query));
-});
 
 // ───────────────────────────────────────────────────────────── 3E: opening balances, hand-made entries, closing a month
 const any = (...permissions: Permission[]): RequestHandler => (req, _res, next) => {

@@ -48,6 +48,7 @@ export interface GstInwardLine extends GstHeads {
   sourceType: string;
   sourceId: string;
   sourceNumber: string;
+  description: string;
   locationId: string;
   date: string;
   rateBps: number;
@@ -62,6 +63,7 @@ export interface GstInwardLine extends GstHeads {
   decisionReason: string | null;
   /** It is in the books. False while it waits for approval or for the claim decision. */
   posted: boolean;
+  journalId: string | null;
   vendorId: string | null;
   vendorName: string | null;
   vendorGstin: string | null;

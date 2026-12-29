@@ -4,7 +4,7 @@ import * as Collections from '../src/modules/finance/collections/models';
 import * as Banking from '../src/modules/finance/banking/models';
 import * as Payroll from '../src/modules/finance/payroll/models';
 import * as Accounting from '../src/modules/finance/accounting/models';
-import type { AccountingPeriodDTO, CloseReadinessDTO, CollectionResultDTO, FinanceAttentionDTO, FinanceOverviewDTO, JournalDTO, OpeningPreviewDTO, RefundDTO, ReportDTO, SearchResultDTO, TrialBalanceDTO, VendorDTO, ClaimDTO, DisbursementBatchDTO, FamilyDTO, PayrollRunDTO, StudentAccountDTO, AdvanceDTO, AdjustmentResultDTO, AutoMatchResultDTO, ConcessionPolicyDTO, ConcessionSuggestionDTO, ExpenseDTO, RunExceptionsDTO, ShiftDTO } from '@shared';
+import type { AccountingPeriodDTO, CloseReadinessDTO, CollectionResultDTO, FinanceAttentionDTO, FinanceOverviewDTO, JournalDTO, OpeningPreviewDTO, RefundDTO, ReportDTO, GstRecordsDTO, GstSaleRecordDTO, SearchResultDTO, TrialBalanceDTO, VendorDTO, ClaimDTO, DisbursementBatchDTO, FamilyDTO, PayrollRunDTO, StudentAccountDTO, AdvanceDTO, AdjustmentResultDTO, AutoMatchResultDTO, ConcessionPolicyDTO, ConcessionSuggestionDTO, ExpenseDTO, RunExceptionsDTO, ShiftDTO } from '@shared';
 import { JournalEntry, LegalEntity, JournalLine } from '../src/modules/finance/core/models';
 import { DisbursementItem, PayrollRun, Payslip } from '../src/modules/finance/payroll/models';
 import { FeeDocument, FeeDocumentLine, StudentLedgerEntry } from '../src/modules/finance/fees/models';
@@ -732,8 +732,8 @@ describe('the whole chain, from setup to a closed month', () => {
     expect(row('Student Fees Receivable')!.debitPaise).toBe(owed);
     const guardianId = (await StudentGuardianLink.findOne({ tenantId: t.tenantId, studentId: aarav.studentId }).lean())!.guardianPersonId;
     expect((await getOk<FamilyDTO>(t, `/families/${guardianId}`)).totals.outstandingPaise).toBe(owed);
-    const outward = await getOk<ReportDTO>(t.accountant, `/tax/reports/outward-summary?month=${m}`);
-    expect((row('Output CGST')!.creditPaise ?? 0) + (row('Output SGST')!.creditPaise ?? 0)).toBe(outward.totals!.cgstPaise! + outward.totals!.sgstPaise!);
+    const outward = await getOk<GstRecordsDTO<GstSaleRecordDTO>>(t.accountant, `/gst/records/sales?month=${m}`);
+    expect((row('Output CGST')!.creditPaise ?? 0) + (row('Output SGST')!.creditPaise ?? 0)).toBe(outward.totals.cgstPaise + outward.totals.sgstPaise);
     expect(row('Salary Payable')).toMatchObject({ debitPaise: 0, creditPaise: 0 }); // every salary is paid and verified, so nothing is owed
     expect(row('Input CGST')!.debitPaise).toBe(money(900));
     const pl = await getOk<ReportDTO>(t.accountant, `/reports/income-and-expenditure?from=${m}-01&to=${lastDay(m)}`);

@@ -18,7 +18,7 @@ Read this at the start of a module or part, with that module's `docs/ModuleN.md`
 | 5 Buildings & Rooms | `spaces` | `spaces` | `Module5.md`, `spaces/CONTRACTS.md` |
 | 6 Timetable | `timetable` | `timetable` | `Module6.md`, `timetable/CONTRACTS.md` |
 | 7 Finance | `finance` | `finance` | `Module7.md`, `FINANCE_RUNBOOK.md` |
-| 8 GST (Parts 1–3 of 6 built) | `gst` | `gst` | `Module8.md` |
+| 8 GST (Parts 1–4 of 6 built) | `gst` | `gst` | `Module8.md` |
 | 9 Attendance | `attendance` | `attendance` | `Module9.md` |
 | 10 Exams | `exams` | `exams` | `Module10.md` |
 
@@ -74,7 +74,7 @@ A module that adds a charge (transport, a lost library book) adds a **fee head**
 
 ### GST for other modules
 
-Only `gstService.determine(ctx, input)` (`backend/src/modules/gst/`) decides the GST on a sale or purchase, and says why. **Never work out a tax rate, a GST number or CGST/SGST/IGST yourself.** For many lines, load the book once with `loadGstBook` and use `determineWith`. Save its answer on the line, so later rate or code changes don't alter old records. A module that sells or buys something registers its lines with `registerGstSource` (see `finance/gst-sources.ts`), and the GST reports pick them up. `gstService.getMonthSummary` gives a month's sales, GST, credit and what is left to pay. A new GST problem goes into `gstItems` (`gst/attention.service.ts`): the Finance to-do list, the sidebar number, the month close and the tax review queue all read that one list. Purchase GST moves in the books only through `finance/accounting/itc.service.ts`. On screens, put `WhyGst` (`frontend/src/features/gst/why-gst.tsx`) next to a tax amount.
+Only `gstService.determine(ctx, input)` (`backend/src/modules/gst/`) decides the GST on a sale or purchase, and says why. **Never work out a tax rate, a GST number or CGST/SGST/IGST yourself.** For many lines, load the book once with `loadGstBook` and use `determineWith`. Save its answer on the line, so later rate or code changes don't alter old records. A module that sells or buys something registers its lines with `registerGstSource` (see `finance/gst-sources.ts`), and the GST reports pick them up. `gstService.getMonthSummary` gives a month's sales, GST, credit and what is left to pay. A new GST problem goes into `gstItems` (`gst/attention.service.ts`): the GST Overview, the Finance to-do list, the sidebar number and the month close all read that one list. Purchase GST moves in the books only through `finance/accounting/itc.service.ts`. On screens, put `WhyGst` (`frontend/src/features/gst/why-gst.tsx`) next to a tax amount.
 
 ## Architecture rules (carried into every module)
 

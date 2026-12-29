@@ -150,9 +150,12 @@ function suggest(l: GstInwardLine, h: Hints): ClaimSuggestionDTO | null {
 
 // ───────────────────────────────────────────────────────────── the list
 
+/** Something for a person to do: the bill does not agree with the file, or nobody has said whether to claim its GST. */
+const toLookAt = (b: Compared) => b.needsCheck || (b.ours?.lines.some((l) => l.itcStatus === 'NEEDS_REVIEW') ?? false);
+
 export function countsOf(bills: Compared[]): GstPurchaseListDTO['counts'] {
   const results = Object.fromEntries(MATCH_RESULTS.map((r) => [r, bills.filter((b) => b.result === r).length])) as Record<(typeof MATCH_RESULTS)[number], number>;
-  return { ...results, all: bills.length, toCheck: bills.filter((b) => b.needsCheck).length };
+  return { ...results, all: bills.length, toCheck: bills.filter(toLookAt).length };
 }
 
 export function messageOf(b: Compared): string {
@@ -168,7 +171,7 @@ export function messageOf(b: Compared): string {
     case 'NO_DETAILS':
       return `This can't be looked for in the government file. ${cannotClaim(b.ours!.lines[0]!) ?? ''}${undecided}`.trim();
     default:
-      if (b.decision?.action === 'NOT_OURS') return 'You said this bill is not the school\'s.';
+      if (b.decision?.action === 'NOT_OURS') return b.theirs!.type === 'CREDIT_NOTE' ? 'This credit note was checked. Nothing more to do.' : 'You said this bill is not the school\'s.';
       if (b.possible) return `This looks like ${b.possible.ours.lines[0]!.sourceNumber}. Is it the same bill?`;
       return b.theirs!.type === 'CREDIT_NOTE' ? 'The vendor gave a credit note, but it is not in our books.' : 'The vendor reported this bill, but it is not in our books. Add it, or say it is not the school\'s.';
   }
@@ -187,7 +190,7 @@ async function billDTOs(v: GstNumberView, bills: Compared[], share: ClaimShareDT
   return bills.map((b) => {
     const p = b.possible?.ours;
     return {
-      key: b.key, month: b.month, result: b.result, needsCheck: b.needsCheck, message: messageOf(b), vendorGstin: b.theirs?.vendorGstin ?? b.ours!.vendorGstin, vendorName: b.ours?.vendorName ?? b.theirs?.vendorName ?? null,
+      key: b.key, month: b.month, result: b.result, needsCheck: toLookAt(b), message: messageOf(b), vendorGstin: b.theirs?.vendorGstin ?? b.ours!.vendorGstin, vendorName: b.ours?.vendorName ?? b.theirs?.vendorName ?? null,
       ours: b.ours ? { ...side(b.ours), lines: b.ours.lines.map((l) => lineDTO(l, hints)) } : null,
       government: b.theirs ? { ...side(b.theirs), documentId: b.theirs.documentId, type: b.theirs.type, month: b.theirs.month, creditAllowed: b.theirs.creditAllowed, creditNote: b.theirs.creditNote } : null,
       differencePaise: b.differencePaise,
@@ -210,9 +213,9 @@ export async function listPurchases(ctx: ServiceContext, query: GstPurchasesQuer
   const mine = all.filter((b) => b.month === v.month);
   const q = query.q?.toLowerCase();
   const found = mine
-    .filter((b) => (!query.result || b.result === query.result) && (query.toCheck === undefined || b.needsCheck === query.toCheck))
+    .filter((b) => (!query.result || b.result === query.result) && (query.toCheck === undefined || toLookAt(b) === query.toCheck))
     .filter((b) => !q || [b.ours?.vendorName, b.theirs?.vendorName, b.ours?.vendorGstin, b.theirs?.vendorGstin, b.ours?.number, b.theirs?.number, ...(b.ours?.lines.map((l) => l.sourceNumber) ?? [])].some((t) => t?.toLowerCase().includes(q)))
-    .sort((a, b) => Number(b.needsCheck) - Number(a.needsCheck) || (a.ours ?? a.theirs)!.date.localeCompare((b.ours ?? b.theirs)!.date) || a.key.localeCompare(b.key));
+    .sort((a, b) => Number(toLookAt(b)) - Number(toLookAt(a)) || (a.ours ?? a.theirs)!.date.localeCompare((b.ours ?? b.theirs)!.date) || a.key.localeCompare(b.key));
   const share = shareOf(v.month, sales);
   return { registrationId: v.registration._id, gstin: v.gstin, month: v.month, file, counts: countsOf(mine), share, items: await billDTOs(v, found, share) };
 }

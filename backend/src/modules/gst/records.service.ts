@@ -70,10 +70,10 @@ async function purchases(v: GstNumberView, query: GstRecordsQuery): Promise<GstP
   const under = isUnder(v);
   return (await billsOf(v))
     .flatMap((b) => (b.ours?.lines ?? []).filter((l) => under(l) && monthKeyOf(l.date) === v.month).map((l) => ({
-      lineId: l.lineId, sourceType: l.sourceType, sourceId: l.sourceId, number: l.sourceNumber, date: l.date, vendorName: l.vendorName, vendorGstin: l.vendorGstin, billNumber: l.vendorBillNumber, rateBps: l.rateBps, taxableValuePaise: l.taxableValuePaise,
-      cgstPaise: l.cgstPaise, sgstPaise: l.sgstPaise, igstPaise: l.igstPaise, taxPaise: l.taxPaise, itcStatus: l.itcStatus, claimPaise: totalOf(claimLeft(l)), result: b.result, creditMonth: b.credit.month, gstin: l.gstin,
+      lineId: l.lineId, sourceType: l.sourceType, sourceId: l.sourceId, number: l.sourceNumber, date: l.date, description: l.description, vendorName: l.vendorName, vendorGstin: l.vendorGstin, billNumber: l.vendorBillNumber, rateBps: l.rateBps, taxableValuePaise: l.taxableValuePaise,
+      cgstPaise: l.cgstPaise, sgstPaise: l.sgstPaise, igstPaise: l.igstPaise, taxPaise: l.taxPaise, itcStatus: l.itcStatus, claimPaise: totalOf(claimLeft(l)), givenUpPaise: totalOf(sumHeads(l.giveUps)), decisionReason: l.decisionReason, journalId: l.journalId, billKey: b.key, billMonth: b.month, result: b.result, creditMonth: b.credit.month, gstin: l.gstin,
     })))
-    .filter((l) => (!query.itcStatus || l.itcStatus === query.itcStatus) && has(query.q, l.number, l.vendorName, l.vendorGstin, l.billNumber))
+    .filter((l) => (!query.itcStatus || l.itcStatus === query.itcStatus) && has(query.q, l.number, l.description, l.vendorName, l.vendorGstin, l.billNumber))
     .sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
 }
 

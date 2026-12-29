@@ -1,242 +1,274 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { CircleCheck, Plus, TriangleAlert } from 'lucide-react';
-import type { TaxLineDTO } from '@shared';
+import { Download } from 'lucide-react';
+import { toast } from 'sonner';
+import { MATCH_RESULT_LABELS, plural, type GstPurchaseRecordDTO, type GstRecordType } from '@shared';
+import { Alert } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardHeader, CardTitle } from '@/components/ui/card';
-import { ComboboxField, TextField, TextareaField } from '@/components/ui/field';
+import { Card } from '@/components/ui/card';
+import { Combobox } from '@/components/ui/combobox';
+import { Drawer, DrawerBody, DrawerContent } from '@/components/ui/drawer';
+import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { InfoTip } from '@/components/ui/tooltip';
-import { Can } from '@/components/sv/can';
-import { ErrorState } from '@/components/sv/error-state';
-import { HelpHeading, TabIntro } from '@/components/sv/help';
-import { Money, MoneyField } from '@/components/finance/money';
-import { ReportTable } from '@/components/finance/report-table';
-import { useAuth } from '@/lib/auth';
-import { formatDateOnly, todayLocal } from '@/lib/format';
-import { bpsToPercentText, formatMoney } from '@/lib/money';
-import { SaveButton } from '@/components/sv/save-button';
 import { FilterPills } from '@/components/sv/chips';
-import { useBankAccounts, useFinanceMutation } from '../finance/api';
-import { ErrorBanner } from '../finance/error-banner';
-import { spendApi, useGstPayments, useGstReport, useTaxLines, useTaxReviewQueue } from '../finance/ops-api';
-import { MonthPicker, usePayrollMonth } from '../finance/payroll/shared';
-import { RECORDS_INTRO, TIP_ITC } from './help-copy';
+import { ErrorState } from '@/components/sv/error-state';
+import { TabIntro } from '@/components/sv/help';
+import { Pager } from '@/components/sv/pager';
+import { useListParams } from '@/hooks/use-list-params';
+import { useAuth } from '@/lib/auth';
+import { messageFor } from '@/lib/errors';
+import { formatDateOnly, formatMonth } from '@/lib/format';
+import { bpsToPercentText, formatMoney } from '@/lib/money';
+import { AdjustmentDrawer } from '../finance/adjustment-drawer';
+import { BillDrawer, JournalModal } from '../finance/bill-drawer';
+import { downloadFile } from '../finance/ops-api';
+import { RECORDS_PAGE_SIZE, recordsCsvPath, useGstRecords, type GstRecordFilters } from './api';
+import { recordNumber } from './claim-decision';
+import { CLAIM_LABELS, RECORDS_INTRO, TAX_CATEGORY_LABELS } from './help-copy';
+import { GstPaymentsCard } from './payments-card';
+import { GstPlaceBar, type GstPlace } from './place';
+import { WhyPurchase } from './why-gst';
 
-const REPORTS = [
-  { value: 'outward-summary', label: 'Outward Summary' },
-  { value: 'exempt-and-nil-summary', label: 'Exempt Fees' },
-  { value: 'itc-register', label: 'ITC Register' },
-  { value: 'liability-summary', label: 'Liability Summary' },
-  { value: 'hsn-summary', label: 'HSN Summary' },
+const TYPES: { value: GstRecordType; label: string }[] = [
+  { value: 'sales', label: 'Sales' },
+  { value: 'purchases', label: 'Purchases' },
+  { value: 'hsn', label: 'HSN Summary' },
 ];
-
-/** Why this purchase can't be claimed at all. The same three facts the server asks for. */
-const claimGap = (l: TaxLineDTO) => {
-  const gaps = [!l.vendorGstin && 'no vendor GSTIN', !l.vendorBillNumber && 'no vendor’s bill number', !l.gstin && 'the school has no GST number for it'].filter(Boolean);
-  return gaps.length ? gaps.join(', ') : null;
-};
-
-/** Purchase lines waiting for the ITC decision: tick some, choose Claim or Don't Claim, give the reason once. */
-function ItcReview() {
-  const lines = useTaxLines({ itcStatus: 'NEEDS_REVIEW' });
-  const [picked, setPicked] = useState<string[]>([]);
-  const [reason, setReason] = useState('');
-  const decide = useFinanceMutation((decision: 'ELIGIBLE' | 'NOT_ELIGIBLE') => spendApi.reviewItc({ lineIds: picked, decision, reason: reason.trim() }), { success: (r) => `${r.decided} ${r.decided === 1 ? 'line' : 'lines'} decided.` });
-  const items = lines.data?.items ?? [];
-  const needs = [!picked.length && 'A purchase (tick at least one)', !reason.trim() && 'Reason'];
-  const done = () => {
-    setPicked([]);
-    setReason('');
-  };
-  if (lines.isLoading) return <Skeleton className="h-16" />;
-  if (lines.isError) return <ErrorState error={lines.error} onRetry={() => void lines.refetch()} retrying={lines.isFetching} />;
-  if (items.length === 0) return null;
-  return (
-    <section aria-label="Purchase lines to decide" className="space-y-2 rounded-xl border border-line p-3">
-      <p className="flex items-center gap-1 text-sm font-semibold">
-        Claim the GST on these purchases? <InfoTip label="About ITC">{TIP_ITC}</InfoTip>
-      </p>
-      <ul className="divide-y divide-line text-sm">
-        {items.map((l) => (
-          <li key={l.lineId}>
-            <label className="flex flex-wrap items-center gap-x-3 py-1.5">
-              <input type="checkbox" className="size-5 accent-[var(--color-brand)]" checked={picked.includes(l.lineId)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, l.lineId] : p.filter((x) => x !== l.lineId)))} aria-label={`Choose ${l.sourceNumber}`} />
-              <b>{l.sourceNumber}</b>
-              <span className="min-w-0 flex-1 text-muted">
-                {formatDateOnly(l.date)} · {l.vendorName ?? 'No vendor'} · {formatMoney(l.taxableValuePaise)} at {bpsToPercentText(l.rateBps)}%
-                {claimGap(l) && <span className="block text-[13px]">Can’t be claimed: {claimGap(l)}.</span>}
-              </span>
-              <span>
-                GST <Money paise={l.taxPaise} strong />
-              </span>
-            </label>
-          </li>
-        ))}
-      </ul>
-      <TextareaField label="Reason" required value={reason} onChange={(e) => setReason(e.target.value)} hint="Example: Used for the school office, not for exempt teaching." maxLength={300} />
-      <div className="flex flex-wrap gap-2">
-        <SaveButton size="sm" noteClassName="sm:mr-0" needs={needs} loading={decide.isPending && decide.variables === 'ELIGIBLE'} loadingText="Saving…" onClick={() => decide.mutate('ELIGIBLE', { onSuccess: done })}>
-          Claim
-        </SaveButton>
-        <SaveButton size="sm" noteClassName="sm:mr-0" variant="outline" needs={needs} loading={decide.isPending && decide.variables === 'NOT_ELIGIBLE'} loadingText="Saving…" onClick={() => decide.mutate('NOT_ELIGIBLE', { onSuccess: done })}>
-          Don’t Claim
-        </SaveButton>
-      </div>
-    </section>
-  );
-}
-
-function GstPayments({ month }: { month: string }) {
-  const { can } = useAuth();
-  const list = useGstPayments(month, can('finance:tax:manage'));
-  const banks = useBankAccounts();
-  const [f, setF] = useState({ kind: 'PAY_LIABILITY', head: 'CGST', bankAccountId: '', challanRef: '', paidOn: todayLocal() });
-  const [amount, setAmount] = useState<number | null>(null);
-  const save = useFinanceMutation((body: Record<string, unknown>) => spendApi.createGstPayment(body), { success: 'GST payment recorded.', quiet: true });
-  const [adding, setAdding] = useState(false);
-  const pay = f.kind === 'PAY_LIABILITY';
-  return (
-    <Card aria-label="GST payments">
-      <CardHeader>
-        <HelpHeading title="GST payments" help={<p>Record tax paid to the government with the challan number, or GST owed that is set off by claimed ITC.</p>} />
-        {!adding && (
-          <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
-            <Plus /> Record GST Payment
-          </Button>
-        )}
-      </CardHeader>
-      {list.isError && <ErrorState error={list.error} onRetry={() => void list.refetch()} retrying={list.isFetching} />}
-      {list.data && list.data.length === 0 && !adding && <p className="text-sm text-muted">No GST payments for this month.</p>}
-      {(list.data ?? []).length > 0 && (
-        <ul className="mb-3 divide-y divide-line text-sm">
-          {list.data!.map((p) => (
-            <li key={p.paymentId} className="flex flex-wrap gap-x-3 py-1.5">
-              <b>{p.head}</b>
-              <span className="flex-1 text-muted">
-                {p.kind === 'USE_ITC' ? 'Set off with ITC' : 'Paid'} · {formatDateOnly(p.paidOn)}
-                {p.challanRef ? ` · challan ${p.challanRef}` : ''}
-              </span>
-              <Money paise={p.amountPaise} strong />
-            </li>
-          ))}
-        </ul>
-      )}
-      {adding && (
-      <>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <ComboboxField
-          label="What"
-          required
-          value={f.kind}
-          onChange={(v) => setF({ ...f, kind: v })}
-          searchPlaceholder="Search…"
-          options={[
-            { value: 'PAY_LIABILITY', label: 'Tax paid to the government' },
-            { value: 'USE_ITC', label: 'Set off with claimed ITC' },
-          ]}
-        />
-        <ComboboxField label="Tax" required value={f.head} onChange={(v) => setF({ ...f, head: v })} searchPlaceholder="Search…" options={['CGST', 'SGST', 'IGST'].map((h) => ({ value: h, label: h }))} />
-        <MoneyField label="Amount" required value={amount} onChange={setAmount} />
-        {pay && <ComboboxField label="Paid from" required value={f.bankAccountId} onChange={(v) => setF({ ...f, bankAccountId: v })} placeholder="Choose…" searchPlaceholder="Search accounts…" options={(banks.data ?? []).filter((b) => b.status === 'ACTIVE').map((b) => ({ value: b.bankAccountId, label: b.label, hint: b.accountNumberMasked }))} />}
-        {pay && <TextField label="Challan number" value={f.challanRef} onChange={(e) => setF({ ...f, challanRef: e.target.value })} maxLength={60} />}
-        <TextField label="Date" required type="date" value={f.paidOn} max={todayLocal()} onChange={(e) => setF({ ...f, paidOn: e.target.value })} />
-      </div>
-      {save.error && <ErrorBanner error={save.error} className="mt-2" />}
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <SaveButton
-          size="sm"
-          noteClassName="sm:mr-0"
-          needs={[!amount && 'Amount', pay && !f.bankAccountId && 'Paid from', !f.paidOn && 'Date']}
-          loading={save.isPending}
-          loadingText="Saving…"
-          onClick={() => save.mutate({ month, kind: f.kind, head: f.head, amountPaise: amount, paidOn: f.paidOn, ...(pay ? { bankAccountId: f.bankAccountId, ...(f.challanRef.trim() ? { challanRef: f.challanRef.trim() } : {}) } : {}) }, { onSuccess: () => { setAmount(null); setF((old) => ({ ...old, challanRef: '' })); setAdding(false); } })}
-        >
-          Record Payment
-        </SaveButton>
-        <Button size="sm" variant="ghost" onClick={() => setAdding(false)}>
-          Cancel
-        </Button>
-      </div>
-      </>
-      )}
-    </Card>
-  );
-}
-
-/** The items that need someone, and the ITC decision. For the people who review tax. */
-function NeedsReview() {
-  const queue = useTaxReviewQueue();
-  const groups = (queue.data?.groups ?? []).filter((g) => g.count > 0);
-  return (
-    <Card aria-label="Needs review">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          {groups.length ? <TriangleAlert className="size-5 text-warning" aria-hidden="true" /> : <CircleCheck className="size-5 text-success" aria-hidden="true" />} Needs review
-        </CardTitle>
-      </CardHeader>
-      {queue.isLoading && <Skeleton className="h-16" />}
-      {queue.isError && <ErrorState error={queue.error} onRetry={() => void queue.refetch()} retrying={queue.isFetching} />}
-      {queue.data && groups.length === 0 && <p className="text-sm text-success">Nothing needs review.</p>}
-      {groups.length > 0 && (
-        <>
-          <p className="mb-2 text-[15px]" data-testid="tax-headline">
-            {groups.map((g) => `${g.count} ${g.title.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}`).join(', ')}
-          </p>
-          <ul className="mb-3 space-y-1 text-sm">
-            {groups
-              .filter((g) => g.key !== 'ITC_NEEDS_REVIEW')
-              .flatMap((g) => g.items)
-              .map((i) => (
-                <li key={i.id} className="flex flex-wrap gap-x-2">
-                  <span>{i.label}</span>
-                  {i.fix && (
-                    <Link to={i.fix.path} className="font-semibold text-brand hover:underline">
-                      {i.fix.label}
-                    </Link>
-                  )}
-                </li>
-              ))}
-          </ul>
-          <ItcReview />
-        </>
-      )}
-    </Card>
-  );
-}
-
-function Summaries({ month }: { month: string }) {
-  const [report, setReport] = useState('outward-summary');
-  const r = useGstReport(report, month);
-  return (
-    <Card aria-label="GST summaries">
-      <div className="mb-3">
-        <FilterPills label="GST report" options={REPORTS} value={report} onChange={setReport} />
-      </div>
-      <ReportTable query={r} csvPath={`/finance/tax/reports/${report}?month=${month}`} fileName={`gst-${report}-${month}-working-copy.csv`} csvLabel="Download Working Copy" />
-    </Card>
-  );
-}
+const EMPTY: Record<GstRecordType, string> = { sales: 'No bills', purchases: 'No purchases with GST', hsn: 'Nothing sold' };
+const options = (all: string, labels: Record<string, string>) => [{ value: '', label: all }, ...Object.entries(labels).map(([value, label]) => ({ value, label }))];
+const rate = (bps: number) => `${bpsToPercentText(bps)}%`;
 
 /**
- * The Records tab (it was the GST tab of Reports & Books): Needs review first, then the month's summaries and payments. Each part is for the
- * people who may use it. Every download says it is a working copy, not a filed return.
+ * Records: every bill and purchase of the month with its GST, and the totals by HSN code. Read-only. A row opens the bill or purchase
+ * itself, and a mistake is corrected there.
  */
-export function RecordsTab() {
-  const [month] = usePayrollMonth();
+export function RecordsTab({ place }: { place: GstPlace }) {
+  const { can } = useAuth();
+  const { params, setParam } = useListParams();
+  const pay = can('finance:tax:manage');
+  const pills = [...TYPES, ...(pay ? [{ value: 'payments', label: 'GST Payments' }] : [])];
+  const type = pills.find((t) => t.value === params.get('type'))?.value ?? 'sales';
   return (
     <div className="space-y-4">
       <TabIntro title="How this works">{RECORDS_INTRO}</TabIntro>
-      <MonthPicker label="GST month" />
-      <Can permission="finance:tax:review">
-        <NeedsReview />
-      </Can>
-      <Can permission="finance:report:view">
-        <Summaries month={month} />
-      </Can>
-      <Can permission="finance:tax:manage">
-        <GstPayments month={month} />
-      </Can>
+      <GstPlaceBar place={place} />
+      <FilterPills label="Records" options={pills} value={type} onChange={(v) => setParam({ type: v === 'sales' ? null : v, kind: null, q: null, open: null })} />
+      {type === 'payments' ? <GstPaymentsCard month={place.month} /> : <RecordsList key={type} type={type as GstRecordType} place={place} />}
     </div>
+  );
+}
+
+const Head = ({ labels }: { labels: string[] }) => (
+  <thead className="bg-canvas text-left text-[13px] text-muted">
+    <tr>
+      {labels.map((l) => (
+        <th key={l} scope="col" className={`px-3 py-2 font-semibold ${['Value', 'GST', 'Quantity', 'Claimed'].includes(l) ? 'text-right' : ''}`}>
+          {l}
+        </th>
+      ))}
+    </tr>
+  </thead>
+);
+const Cell = ({ children, right }: { children: ReactNode; right?: boolean }) => <td className={right ? 'px-3 py-2 text-right' : 'px-3 py-2'}>{children}</td>;
+const RowLink = ({ children, onClick, label }: { children: ReactNode; onClick: () => void; label: string }) => (
+  <button type="button" className="text-left font-semibold text-brand hover:underline" aria-label={label} onClick={onClick}>
+    {children}
+  </button>
+);
+
+function RecordsList({ type, place }: { type: GstRecordType; place: GstPlace }) {
+  const { can } = useAuth();
+  const { params, setParam, page, search, setSearch } = useListParams();
+  const [downloading, setDownloading] = useState(false);
+  const kind = params.get('kind') ?? '';
+  const filters: GstRecordFilters = { ...place.scope, q: params.get('q') ?? undefined, ...(kind ? (type === 'purchases' ? { itcStatus: kind } : { kind }) : {}) };
+  const list = useGstRecords(type, filters, page);
+  const open = (id: string | null) => setParam({ open: id }, true);
+  const opened = params.get('open');
+  const data = list.data;
+  const pages = data ? Math.max(1, Math.ceil(data.total / RECORDS_PAGE_SIZE)) : 1;
+  const filtered = Boolean(kind || filters.q);
+  const download = async () => {
+    setDownloading(true);
+    try {
+      await downloadFile(recordsCsvPath(type, filters), `gst-${type}-${place.month}.csv`);
+    } catch (e) {
+      toast.error(messageFor(e));
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  return (
+    <Card aria-label={TYPES.find((t) => t.value === type)!.label} className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={type === 'sales' ? 'Search bill number or fee…' : type === 'purchases' ? 'Search vendor or bill number…' : 'Search code…'} aria-label="Search records" className="h-10 w-full sm:w-72" />
+        <Combobox aria-label={type === 'purchases' ? 'Claim' : 'Kind of GST'} className="h-10 w-48" value={kind} onChange={(v) => setParam({ kind: v })} options={type === 'purchases' ? options('All claims', CLAIM_LABELS) : options('All kinds', TAX_CATEGORY_LABELS)} searchPlaceholder="Search…" />
+        {can('finance:report:export') && (
+          <Button size="sm" variant="outline" className="sm:ml-auto" loading={downloading} loadingText="Preparing…" onClick={() => void download()}>
+            <Download /> Download CSV
+          </Button>
+        )}
+      </div>
+      {list.isLoading && <Skeleton className="h-40" role="status" aria-label="Loading" />}
+      {list.isError && !data && <ErrorState error={list.error} onRetry={() => void list.refetch()} retrying={list.isFetching} />}
+      {data && data.total === 0 && <p className="rounded-xl bg-canvas px-4 py-6 text-center text-sm text-muted">{filtered ? 'Nothing matches your search.' : `${EMPTY[type]} in ${formatMonth(place.month)}.`}</p>}
+      {data && data.total > 0 && (
+        <>
+          <p className="text-sm" data-testid="records-total">
+            {plural(data.total, type === 'hsn' ? 'code' : 'line')} · Value <b>{formatMoney(data.totals.taxableValuePaise)}</b> · GST <b>{formatMoney(data.totals.taxPaise)}</b>
+            {data.totals.taxPaise !== 0 && (
+              <span className="text-muted">
+                {' '}
+                (CGST {formatMoney(data.totals.cgstPaise)}, SGST {formatMoney(data.totals.sgstPaise)}, IGST {formatMoney(data.totals.igstPaise)})
+              </span>
+            )}
+          </p>
+          <div className="overflow-x-auto rounded-xl border border-line">
+            <table className="w-full min-w-[720px] text-sm" aria-label="Records">
+              {type === 'sales' && <SalesRows rows={data.items as never} onOpen={open} />}
+              {type === 'purchases' && <PurchaseRows rows={data.items as never} onOpen={open} />}
+              {type === 'hsn' && <HsnRows rows={data.items as never} link={place.link} />}
+            </table>
+          </div>
+          {pages > 1 && <Pager page={page} pages={pages} onPage={(n) => setParam({ page: n > 1 ? String(n) : null }, true)} />}
+        </>
+      )}
+      {type === 'sales' && opened && <SaleBill documentId={opened} onClose={() => open(null)} />}
+      {type === 'purchases' && <PurchaseRecord record={(data?.items as GstPurchaseRecordDTO[] | undefined)?.find((r) => r.lineId === opened)} place={place} onClose={() => open(null)} />}
+    </Card>
+  );
+}
+
+type Rows<T extends GstRecordType> = NonNullable<ReturnType<typeof useGstRecords<T>>['data']>['items'];
+
+function SalesRows({ rows, onOpen }: { rows: Rows<'sales'>; onOpen: (id: string) => void }) {
+  return (
+    <>
+      <Head labels={['Date', 'Bill', 'What', 'Kind', 'HSN / SAC', 'Value', 'GST']} />
+      <tbody className="divide-y divide-line">
+        {rows.map((r) => (
+          <tr key={r.lineId}>
+            <Cell>{formatDateOnly(r.date)}</Cell>
+            <Cell>
+              <RowLink label={`Open ${r.number}`} onClick={() => onOpen(r.sourceId)}>
+                {r.number}
+              </RowLink>
+              {r.document !== 'Bill' && <span className="block text-[13px] text-muted">{r.document}</span>}
+            </Cell>
+            <Cell>{r.description}</Cell>
+            <Cell>{r.kind === 'TAXABLE' ? `${rate(r.rateBps)} GST` : TAX_CATEGORY_LABELS[r.kind]}</Cell>
+            <Cell>{r.hsnSac ?? '—'}</Cell>
+            <Cell right>{formatMoney(r.taxableValuePaise)}</Cell>
+            <Cell right>{formatMoney(r.taxPaise)}</Cell>
+          </tr>
+        ))}
+      </tbody>
+    </>
+  );
+}
+
+function PurchaseRows({ rows, onOpen }: { rows: Rows<'purchases'>; onOpen: (id: string) => void }) {
+  return (
+    <>
+      <Head labels={['Date', 'Purchase', 'Vendor', 'Their bill number', 'Value', 'GST', 'Claim', 'Claimed']} />
+      <tbody className="divide-y divide-line">
+        {rows.map((r) => (
+          <tr key={r.lineId}>
+            <Cell>{formatDateOnly(r.date)}</Cell>
+            <Cell>
+              <RowLink label={`Open ${r.number}`} onClick={() => onOpen(r.lineId)}>
+                {recordNumber(r.number)}
+              </RowLink>
+              {r.description && <span className="block text-[13px] text-muted">{r.description}</span>}
+            </Cell>
+            <Cell>{r.vendorName ?? 'No vendor'}</Cell>
+            <Cell>{r.billNumber ?? '—'}</Cell>
+            <Cell right>{formatMoney(r.taxableValuePaise)}</Cell>
+            <Cell right>{formatMoney(r.taxPaise)}</Cell>
+            <Cell>
+              <Badge tone={r.itcStatus === 'NEEDS_REVIEW' ? 'warning' : 'neutral'}>{CLAIM_LABELS[r.itcStatus]}</Badge>
+            </Cell>
+            <Cell right>{formatMoney(r.claimPaise)}</Cell>
+          </tr>
+        ))}
+      </tbody>
+    </>
+  );
+}
+
+function HsnRows({ rows, link }: { rows: Rows<'hsn'>; link: GstPlace['link'] }) {
+  return (
+    <>
+      <Head labels={['HSN / SAC', 'Kind', 'Unit', 'Quantity', 'Value', 'GST']} />
+      <tbody className="divide-y divide-line">
+        {rows.map((r) => (
+          <tr key={[r.hsnSac, r.unit, r.kind, r.rateBps].join('|')}>
+            <Cell>
+              {r.hsnSac ? (
+                <Link className="font-semibold text-brand hover:underline" aria-label={`See the sales with code ${r.hsnSac}`} to={link({ tab: 'records', type: 'sales', q: r.hsnSac })}>
+                  {r.hsnSac}
+                </Link>
+              ) : (
+                'No code'
+              )}
+            </Cell>
+            <Cell>{r.kind === 'TAXABLE' ? `${rate(r.rateBps)} GST` : TAX_CATEGORY_LABELS[r.kind]}</Cell>
+            <Cell>{r.unit ?? '—'}</Cell>
+            <Cell right>{r.quantity.toLocaleString('en-IN')}</Cell>
+            <Cell right>{formatMoney(r.taxableValuePaise)}</Cell>
+            <Cell right>{formatMoney(r.taxPaise)}</Cell>
+          </tr>
+        ))}
+      </tbody>
+    </>
+  );
+}
+
+/** The bill behind a sale: its lines with Why?, its entry in the books, and the way to correct it. */
+function SaleBill({ documentId, onClose }: { documentId: string; onClose: () => void }) {
+  const { can } = useAuth();
+  const [journalId, setJournalId] = useState<string | null>(null);
+  const [correcting, setCorrecting] = useState<string | null>(null);
+  if (correcting) return <AdjustmentDrawer documentId={correcting} onClose={() => setCorrecting(null)} />;
+  return (
+    <>
+      <BillDrawer documentId={documentId} onClose={onClose} onOpenJournal={setJournalId} onCorrect={can('finance:adjustment:create') ? setCorrecting : undefined} />
+      <JournalModal journalId={journalId} onClose={() => setJournalId(null)} />
+    </>
+  );
+}
+
+/** One purchase: why it has this GST, what the government file says, and its entry in the books. */
+function PurchaseRecord({ record: r, place, onClose }: { record: GstPurchaseRecordDTO | undefined; place: GstPlace; onClose: () => void }) {
+  const [journalId, setJournalId] = useState<string | null>(null);
+  if (!r) return null;
+  return (
+    <>
+      <Drawer open onOpenChange={(o) => !o && onClose()}>
+        <DrawerContent title={recordNumber(r.number)} description={[r.vendorName, r.description, formatDateOnly(r.date)].filter(Boolean).join(' · ')}>
+          <DrawerBody className="space-y-4">
+            <WhyPurchase lines={[{ ...r, vendorBillNumber: r.billNumber }]} />
+            <p className="text-sm">
+              Government file: <b>{MATCH_RESULT_LABELS[r.result]}</b>
+              {r.claimPaise > 0 && (r.creditMonth ? `. The credit is used in ${formatMonth(r.creditMonth)}.` : '. The credit is not used yet.')}
+            </p>
+            {!r.journalId && <Alert tone="info">It is not in the books yet. It waits for approval, or for the decision about claiming its GST.</Alert>}
+            <div className="flex flex-wrap gap-2">
+              <Button asChild variant="outline">
+                <Link to={place.link({ tab: 'purchases', month: r.billMonth, open: r.billKey })}>Compare With The Government File</Link>
+              </Button>
+              {r.journalId && (
+                <Button variant="ghost" onClick={() => setJournalId(r.journalId)}>
+                  See The Entry In The Books
+                </Button>
+              )}
+            </div>
+          </DrawerBody>
+        </DrawerContent>
+      </Drawer>
+      <JournalModal journalId={journalId} onClose={() => setJournalId(null)} />
+    </>
   );
 }

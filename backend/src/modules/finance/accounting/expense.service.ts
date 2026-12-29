@@ -179,14 +179,6 @@ async function taxLineDTOs(f: FinanceCtx, rows: TaxLineDoc[]): Promise<TaxLineDT
   return rows.map((r) => ({ lineId: r._id, sourceType: r.sourceType, sourceId: r.sourceId, sourceNumber: r.sourceNumber, date: r.date, vendorName: r.vendorId ? vendors.get(r.vendorId) ?? null : null, taxableValuePaise: r.taxableValuePaise, rateBps: r.rateBps, cgstPaise: r.cgstPaise, sgstPaise: r.sgstPaise, igstPaise: r.igstPaise, taxPaise: r.taxPaise, itcStatus: r.itcStatus, decisionReason: r.decisionReason, vendorGstin: r.vendorGstin ?? null, vendorBillNumber: r.vendorBillNumber ?? null, gstin: r.gstin ?? null, claimPaise: totalOf(claimLeft(r)), givenUpPaise: totalOf(sumHeads(r.giveUps ?? [])) }));
 }
 
-export async function listTaxLines(ctx: ServiceContext, query: { page: number; pageSize: number; itcStatus?: ItcStatus | undefined; month?: string | undefined }) {
-  const f = await financeCtx(ctx);
-  const scope = await financeScope(ctx);
-  const filter = { tenantId: f.tenantId, legalEntityId: f.legalEntityId, voided: false, ...scopeFilter(scope), ...(query.itcStatus ? { itcStatus: query.itcStatus } : {}), ...(query.month ? { month: query.month } : {}) };
-  const [rows, total] = await Promise.all([TaxLine.find(filter).sort({ date: -1 }).skip((query.page - 1) * query.pageSize).limit(query.pageSize).lean<TaxLineDoc[]>(), TaxLine.countDocuments(filter)]);
-  return { items: await taxLineDTOs(f, rows), total, page: query.page, pageSize: query.pageSize };
-}
-
 /** Claimed GST goes to the Input GST accounts; what is not claimed is added to the cost, so every rupee lands somewhere. */
 const notClaimed = (l: TaxLineDoc) => l.taxPaise - totalOf(decidedClaim(l));
 const debitSides = (lines: TaxLineDoc[], roles: Map<string, { _id: string }>) => ({ input: lines.flatMap((l) => inputSides(decidedClaim(l), roles, 'debitPaise')), addedToCost: lines.reduce((s, l) => s + notClaimed(l), 0) });

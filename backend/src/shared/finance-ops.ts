@@ -816,11 +816,6 @@ export interface GstPaymentDTO {
   journalId: string | null;
 }
 
-export interface TaxReviewQueueDTO {
-  total: number;
-  groups: { key: 'FEE_HEADS_WITHOUT_TAX_CODE' | 'ITC_NEEDS_REVIEW' | 'TAXABLE_WITHOUT_GSTIN' | 'GST_DOES_NOT_MATCH_LEDGER' | 'HSN_MISSING' | 'PURCHASES_TO_CHECK'; title: string; count: number; items: { id: string; label: string; fix: { label: string; path: string } | null }[] }[];
-}
-
 // ───────────────────────────────────────────────────────────── 3E close, reports, attention
 
 export interface CloseCheckDTO {

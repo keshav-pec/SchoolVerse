@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { AGING_BUCKETS, type VendorDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -13,17 +13,17 @@ import { Modal } from '@/components/sv/modal';
 import { Money, MoneyField } from '@/components/finance/money';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
 import { formatDateOnly, todayLocal } from '@/lib/format';
-import { formatMoney, percentTextToBps } from '@/lib/money';
+import { formatMoney } from '@/lib/money';
 import { SaveButton } from '@/components/sv/save-button';
 import { ErrorState } from '@/components/sv/error-state';
-import { useStudentContext } from '../../students/context';
 import { useBankAccounts, useFinanceMutation } from '../api';
 import { useApprovalFlow } from '../approval-flow';
 import { ErrorBanner } from '../error-banner';
 import { GST_STATE_OPTIONS } from '../states';
 import { WhyGst, WhyPurchase } from '../../gst/why-gst';
 import { AGING_LABELS, VENDORS_INTRO } from '../help-copy';
-import { spendApi, useExpenseCategories, usePayablesAging, useVendorBills, useVendors } from '../ops-api';
+import { spendApi, usePayablesAging, useVendorBills, useVendors } from '../ops-api';
+import { VendorBillDialog } from './vendor-bill-dialog';
 
 function VendorDialog({ vendor, onClose }: { vendor: VendorDTO | null; onClose: () => void }) {
   const [f, setF] = useState({ name: vendor?.name ?? '', gstin: vendor?.gstin ?? '', stateCode: vendor?.stateCode ?? '', pan: '', contactName: vendor?.contactName ?? '', phone: vendor?.phone ?? '', bankAccountNumber: '', bankIfsc: '', bankName: vendor?.bankName ?? '' });
@@ -71,75 +71,6 @@ function VendorDialog({ vendor, onClose }: { vendor: VendorDTO | null; onClose: 
       <div className="mt-3 space-y-2">
         {flow.waiting && <Alert tone="warning" title="Needs approval">Nothing has changed yet. The new bank details apply by themselves once a different person approves them in Settings → Approvals. To change other details now, save them with the bank fields left empty.</Alert>}
         {flow.errorBox}
-      </div>
-    </Modal>
-  );
-}
-
-function BillDialog({ onClose }: { onClose: () => void }) {
-  const ctx = useStudentContext();
-  const vendors = useVendors();
-  const categories = useExpenseCategories();
-  const [vendorId, setVendorId] = useState('');
-  const [number, setNumber] = useState('');
-  const [date, setDate] = useState(todayLocal());
-  const [due, setDue] = useState(todayLocal());
-  const [lines, setLines] = useState([{ description: '', categoryId: '', amount: null as number | null, rate: '0' }]);
-  const save = useFinanceMutation((body: Record<string, unknown>) => spendApi.createBill(body), { quiet: true, success: (b) => (b.needsApproval ? `Bill ${b.number} saved. It waits for approval.` : `Bill ${b.number} saved.`) });
-  const badRate = (rate: string) => {
-    const bps = rate.trim() === '' ? 0 : percentTextToBps(rate);
-    return bps === null || bps < 0 || bps > 10_000;
-  };
-  const dueError = due && date && due < date ? 'This is before the bill date.' : undefined;
-  const total = lines.reduce((s, l) => s + (l.amount ?? 0) + Math.round(((l.amount ?? 0) * (percentTextToBps(l.rate) ?? 0)) / 10000), 0);
-  return (
-    <Modal
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title="New vendor bill"
-      description="A bill the school must pay later."
-      className="max-w-3xl"
-      footer={
-        <>
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <SaveButton
-            needs={[!vendorId && 'Vendor', !number.trim() && 'Their bill number', !date && 'Bill date', !due && 'Pay by', !ctx.locationId && 'A campus', lines.some((l) => !l.description.trim() || !l.categoryId || !l.amount) && 'What, category and amount on every line']}
-            problem={dueError ? 'The “Pay by” date is before the bill date.' : lines.some((l) => badRate(l.rate)) && 'Enter GST % as a number, such as 18.'}
-            loading={save.isPending}
-            loadingText="Saving…"
-            onClick={() => save.mutate({ vendorId, vendorBillNumber: number.trim(), date, dueDate: due, locationId: ctx.locationId, lines: lines.map((l) => ({ description: l.description.trim(), categoryId: l.categoryId, taxableValuePaise: l.amount, gstRateBps: percentTextToBps(l.rate) ?? 0 })) }, { onSuccess: onClose })}
-          >
-            Save Bill of {formatMoney(total)}
-          </SaveButton>
-        </>
-      }
-    >
-      <div className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-4">
-          <ComboboxField label="Vendor" required value={vendorId} onChange={setVendorId} placeholder="Choose…" searchPlaceholder="Search vendors…" options={(vendors.data ?? []).filter((v) => v.status === 'ACTIVE').map((v) => ({ value: v.vendorId, label: v.name }))} />
-          <TextField label="Their bill number" required value={number} onChange={(e) => setNumber(e.target.value)} maxLength={40} />
-          <TextField label="Bill date" type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
-          <TextField label="Pay by" type="date" required value={due} onChange={(e) => setDue(e.target.value)} error={dueError} />
-        </div>
-        {lines.map((l, i) => (
-          <div key={i} className="grid gap-2 rounded-xl border border-line p-2 items-start sm:grid-cols-[1fr_190px_130px_90px_36px]">
-            <TextField label="What" required value={l.description} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, description: e.target.value } : x)))} maxLength={120} />
-            <ComboboxField label="Category" required value={l.categoryId} onChange={(v) => setLines(lines.map((x, j) => (j === i ? { ...x, categoryId: v } : x)))} placeholder="Choose…" searchPlaceholder="Search…" options={(categories.data ?? []).filter((c) => c.status === 'ACTIVE').map((c) => ({ value: c.categoryId, label: c.name }))} />
-            <MoneyField label="Amount" required value={l.amount} onChange={(v) => setLines(lines.map((x, j) => (j === i ? { ...x, amount: v } : x)))} />
-            <TextField label="GST %" value={l.rate} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, rate: e.target.value } : x)))} inputMode="decimal" error={badRate(l.rate) ? 'A number' : undefined} />
-            {lines.length > 1 && (
-              <Button size="icon-sm" variant="ghost" className="sm:mt-7" onClick={() => setLines(lines.filter((_, j) => j !== i))} aria-label={`Remove line ${i + 1}`}>
-                <X />
-              </Button>
-            )}
-          </div>
-        ))}
-        <Button size="sm" variant="ghost" onClick={() => setLines([...lines, { description: '', categoryId: '', amount: null, rate: '0' }])}>
-          <Plus /> Add Line
-        </Button>
-        {save.error && <ErrorBanner error={save.error} />}
       </div>
     </Modal>
   );
@@ -322,7 +253,7 @@ export function VendorsTab() {
         </dl>
       </Card>
       {editing && <VendorDialog vendor={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
-      {billing && <BillDialog onClose={() => setBilling(false)} />}
+      {billing && <VendorBillDialog onClose={() => setBilling(false)} />}
       {paying && <PayDialog vendor={paying} onClose={() => setPaying(null)} />}
     </div>
   );

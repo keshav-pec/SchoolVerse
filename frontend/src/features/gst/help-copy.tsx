@@ -14,10 +14,73 @@ export const SETTINGS_INTRO: ReactNode = (
   </p>
 );
 
+export const MONTH_INTRO: ReactNode = (
+  <p>
+    Bills and purchases add themselves. You upload the government’s purchase file once a month and fix what is listed here. Then your accountant files the return on the GST portal.
+  </p>
+);
+
+export const PURCHASES_INTRO: ReactNode = (
+  <p>
+    SchoolVerse puts the school’s purchases next to the government’s list and shows only what needs a look. It also asks whether the school claims the GST back.
+  </p>
+);
+
 export const RECORDS_INTRO: ReactNode = (
   <p>
-    The GST working for one month. Fix the <b>Needs review</b> items first. The downloads are a <b>working copy, not a filed return</b>. Your accountant files the return.
+    Every bill and purchase of the month, with its GST. Nothing is changed here. A mistake is corrected on the bill itself. These numbers are a <b>working copy, not a filed return</b>.
   </p>
+);
+
+export const TIP_THINGS_TO_FIX: ReactNode = (
+  <>
+    <p>One list of everything that is wrong or unclear in this month’s GST.</p>
+    <ul>
+      <li>
+        <b>Must fix:</b> the return would be wrong without it.
+      </li>
+      <li>
+        <b>Please check:</b> look at it once. You can accept it with a reason.
+      </li>
+    </ul>
+  </>
+);
+
+export const TIP_TO_PAY: ReactNode = (
+  <p>
+    GST on the school’s sales, minus the credit it may use. This is before any payment you already made. It is an estimate until the return is prepared.
+  </p>
+);
+
+/** Where the numbers for the template are on the government's website. */
+export const FILE_STEPS: ReactNode = (
+  <ol className="list-decimal space-y-0.5 pl-5 text-sm">
+    <li>
+      On <b>gst.gov.in</b>, open <b>Returns Dashboard</b>, pick the month, and download <b>GSTR-2B</b> as Excel.
+    </li>
+    <li>
+      Download our template. Copy the rows of the <b>B2B</b> sheet into it: GST number, bill number, date, value and tax.
+    </li>
+    <li>Save the template as CSV and upload it here.</li>
+  </ol>
+);
+
+/** What each result of the comparison means, for the "i" beside the list. */
+export const TIP_RESULTS: ReactNode = (
+  <ul>
+    <li>
+      <b>Matched:</b> the same bill with the same tax. Nothing to do.
+    </li>
+    <li>
+      <b>Amounts differ:</b> the same bill, but the tax is not the same.
+    </li>
+    <li>
+      <b>Not in the government file:</b> we have the bill, but the vendor has not reported it yet. Wait, or ask the vendor.
+    </li>
+    <li>
+      <b>Not in our books:</b> the vendor reported a bill we don’t have. Add it, or say it is not ours.
+    </li>
+  </ul>
 );
 
 export const TIP_GSTIN: ReactNode = (
@@ -66,6 +129,9 @@ export const TIP_ITC: ReactNode = (
         <b>Claim:</b> the tax is kept to set off against GST the school owes.
       </li>
       <li>
+        <b>Claim part:</b> some of it is kept, and the rest is added to the cost. For things used for both exempt teaching and taxable sales.
+      </li>
+      <li>
         <b>Don’t claim:</b> the tax is added to the cost.
       </li>
       <li>
@@ -88,4 +154,12 @@ export const TAX_CATEGORY_LABELS: Record<string, string> = {
   NIL_RATED: 'Nil rated',
   OUT_OF_SCOPE: 'Out of scope',
   TAXABLE: 'Taxable',
+};
+
+/** What the school does with the GST on a purchase. */
+export const CLAIM_LABELS: Record<string, string> = {
+  ELIGIBLE: 'Claimed',
+  PARTIAL: 'Part claimed',
+  NOT_ELIGIBLE: 'Not claimed',
+  NEEDS_REVIEW: 'Not decided',
 };

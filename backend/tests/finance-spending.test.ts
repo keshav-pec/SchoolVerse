@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AdvanceDTO, CompensationDTO, DisbursementBatchDTO, MyPayrollSummaryDTO, PayrollRunDTO, PayslipDTO, ReportDTO, RunExceptionsDTO, SalaryStructureDTO, StatutoryRuleDTO, AdjustmentResultDTO, ExpenseCategoryDTO, ExpenseDTO, FeeDocumentDTO, GstPaymentDTO, PayablesAgingDTO, TaxReviewQueueDTO, TrialBalanceDTO, VendorBillDTO, VendorDTO, VendorPaymentDTO } from '@shared';
+import type { AdvanceDTO, CompensationDTO, DisbursementBatchDTO, MyPayrollSummaryDTO, PayrollRunDTO, PayslipDTO, ReportDTO, RunExceptionsDTO, SalaryStructureDTO, StatutoryRuleDTO, AdjustmentResultDTO, ExpenseCategoryDTO, ExpenseDTO, FeeDocumentDTO, GstPaymentDTO, PayablesAgingDTO, GstAttentionDTO, GstAttentionKey, GstHsnRecordDTO, GstRecordsDTO, GstSaleRecordDTO, TrialBalanceDTO, VendorBillDTO, VendorDTO, VendorPaymentDTO } from '@shared';
 import { JournalEntry, JournalLine } from '../src/modules/finance/core/models';
 import { Payslip } from '../src/modules/finance/payroll/models';
 import { addActiveEmployee, API, billOf, calc, created, enrolled, expectError, finalise, getOk, issueMonth, lineAmount, linesOf, loginAs, money, moneySchool, MONTH, newRun, ok, pay, payGet, payOk, payPut, payrollSchool, post, rows, staffWith, today, trial, useTestDatabase, worker } from './helpers';
@@ -593,13 +593,12 @@ describe('GST records and reports (TAX-04, 07 to 09)', () => {
   it('QA TAX-04: a credit note takes back the tax of the line it reduces, so the month\'s GST goes to zero', async () => {
     const { t, adj } = await taxedBill();
     const month = today().slice(0, 7);
-    const before = await getOk<ReportDTO>(t.accountant, `/tax/reports/outward-summary?month=${month}`);
+    const taxed = () => getOk<GstRecordsDTO<GstSaleRecordDTO>>(t.accountant, `/gst/records/sales?month=${month}&kind=TAXABLE`);
     // ₹1,500 + 5% GST = ₹1,575: the debit note is dated today, so it is in this month's report
-    expect(before.totals).toMatchObject({ taxablePaise: money(1500), cgstPaise: money(37.5), sgstPaise: money(37.5), igstPaise: 0 });
+    expect((await taxed()).totals).toMatchObject({ taxableValuePaise: money(1500), cgstPaise: money(37.5), sgstPaise: money(37.5), igstPaise: 0 });
     const doc = await getOk<FeeDocumentDTO>(t, `/fee-documents/${adj.newDocumentId}`);
     await created(await post(t, `/fee-documents/${adj.newDocumentId}/adjustments`, { type: 'CREDIT_NOTE', reason: 'Returned', lines: [{ lineId: doc.lines[0]!.lineId, amountPaise: doc.lines[0]!.totalPaise }] }));
-    const after = await getOk<ReportDTO>(t.accountant, `/tax/reports/outward-summary?month=${month}`);
-    expect(after.totals).toMatchObject({ taxablePaise: 0, cgstPaise: 0, sgstPaise: 0 });
+    expect((await taxed()).totals).toMatchObject({ taxableValuePaise: 0, cgstPaise: 0, sgstPaise: 0 });
     const tb = await trial(t);
     expect(net(tb, 'Output CGST')).toBe(0);
     expect(tb.balanced).toBe(true);
@@ -622,44 +621,34 @@ describe('GST records and reports (TAX-04, 07 to 09)', () => {
     expect(tb.balanced).toBe(true);
     expectError(await post(t.accountant, '/tax/payments', { month, kind: 'PAY_LIABILITY', head: 'CGST', amountPaise: money(1), bankAccountId: t.bank.bankAccountId }), 422, 'ALLOCATION_INVALID'); // nothing is left to pay
     expectError(await post(t.accountant, '/tax/payments', { month, kind: 'PAY_LIABILITY', head: 'SGST', amountPaise: money(10) }), 400, 'VALIDATION_FAILED'); // a bank payment names its bank account
-    const summary = await getOk<ReportDTO>(t.accountant, `/tax/reports/liability-summary?month=${month}`);
-    const cgst = summary.rows.find((r) => r.head === 'CGST')!;
-    expect(cgst).toMatchObject({ outputPaise: money(37.5), itcUsedPaise: money(12), paidPaise: money(25.5), stillToPayPaise: 0 });
+    expect((await getOk<GstPaymentDTO[]>(t.accountant, `/tax/payments?month=${month}`)).map((p) => [p.kind, p.head, p.amountPaise]).sort()).toEqual([['PAY_LIABILITY', 'CGST', money(25.5)], ['USE_ITC', 'CGST', money(12)]]);
   });
 
-  it('QA TAX-08: every report says it is a working copy, ties to the bills and journals, and its CSV is safe', async () => {
+  it('QA TAX-08: the GST records tie to the bills and journals, and only some people may read them', async () => {
     const { t } = await taxedBill();
     const month = today().slice(0, 7);
-    const outward = await getOk<ReportDTO>(t.accountant, `/tax/reports/outward-summary?month=${month}`);
-    expect(outward.title).toMatch(/^Working copy — not a filed return/);
-    const exempt = await getOk<ReportDTO>(t.accountant, `/tax/reports/exempt-and-nil-summary?month=2026-11`);
-    expect(exempt.rows.length).toBeGreaterThan(0);
-    expect(exempt.rows[0]!.taxablePaise).toBe(money(4000)); // the exempt tuition billed in November
-    const hsn = await getOk<ReportDTO>(t.accountant, `/tax/reports/hsn-summary?month=${month}`);
-    expect(hsn.totals!.taxPaise).toBe(money(75));
-    const itc = await getOk<ReportDTO>(t.accountant, `/tax/reports/itc-register?month=${month}`);
-    expect(itc.notes[0]).toMatch(/Rule 42 and 43/);
-    const csv = await t.accountant.agent.get(`${API}/finance/tax/reports/outward-summary?month=${month}&format=csv`).expect(200);
-    expect(csv.text.split('\r\n')[0]).toContain('Working copy');
-    expect((await t.cashier.agent.get(`${API}/finance/tax/reports/outward-summary`)).status).toBe(403);
+    const exempt = await getOk<GstRecordsDTO<GstSaleRecordDTO>>(t.accountant, '/gst/records/sales?month=2026-11&kind=EXEMPT');
+    expect(exempt.items[0]!.taxableValuePaise).toBe(money(4000)); // the exempt tuition billed in November
+    expect((await getOk<GstRecordsDTO<GstHsnRecordDTO>>(t.accountant, `/gst/records/hsn?month=${month}`)).totals.taxPaise).toBe(money(75));
+    const csv = await t.accountant.agent.get(`${API}/finance/gst/records/sales?month=${month}&format=csv`).expect(200);
+    expect(csv.text.split('\r\n')[0]).toContain('Taxable value');
+    expect((await t.cashier.agent.get(`${API}/finance/gst/records/sales`)).status).toBe(403);
     // the tax on the bills equals the tax in the books
     const books = (net(await trial(t), 'Output CGST') + net(await trial(t), 'Output SGST')) * -1;
     expect(books).toBe(money(75));
   });
 
-  it('QA TAX-09: the review queue lists fee types with no tax code, input tax waiting, and old taxable fees without a GSTIN', async () => {
+  it('QA TAX-09: the list of things to fix has fee types with no tax code, input tax waiting, and old taxable fees without a GSTIN', async () => {
     const { t } = await taxedBill();
     await spend(t, { taxableValuePaise: money(100), gstRateBps: 1800 }); // input tax waiting
     const noTax = await post(t, '/fee-heads', { code: 'LIBRARY', name: 'Library Fee', category: 'OTHER', incomeAccountId: t.accounts['4600']!.accountId });
-    const queue = await getOk<TaxReviewQueueDTO>(t.reviewer, '/tax/review-queue');
-    const group = (key: string) => queue.groups.find((g) => g.key === key)!;
-    expect(group('ITC_NEEDS_REVIEW').count).toBe(1);
-    expect(group('TAXABLE_WITHOUT_GSTIN').count).toBe(0); // a taxable fee can't be billed without a GST number any more, so only bills from before Module 8 land here
-    expect(group('GST_DOES_NOT_MATCH_LEDGER').count).toBe(0);
-    if (noTax.status === 201) expect(group('FEE_HEADS_WITHOUT_TAX_CODE').count).toBe(1);
-    expect(queue.total).toBeGreaterThanOrEqual(1);
+    const count = async (key: GstAttentionKey) => (await getOk<GstAttentionDTO>(t.accountant, '/gst/attention')).items.filter((i) => i.key === key).length;
+    expect(await count('CLAIM_NOT_DECIDED')).toBe(1);
+    expect(await count('GST_NUMBER_MISSING')).toBe(0); // a taxable fee can't be billed without a GST number any more, so only bills from before Module 8 land here
+    expect(await count('BOOKS_DIFFER')).toBe(0);
+    if (noTax.status === 201) expect(await count('TAX_CODE_MISSING')).toBe(1);
     await GstRegistration.deleteMany({ tenantId: t.tenantId }); // the state an old school can still be in
-    expect((await getOk<TaxReviewQueueDTO>(t.reviewer, '/tax/review-queue')).groups.find((g) => g.key === 'TAXABLE_WITHOUT_GSTIN')!.count).toBe(1);
+    expect(await count('GST_NUMBER_MISSING')).toBe(1);
   });
 });
 

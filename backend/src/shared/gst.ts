@@ -272,7 +272,7 @@ export interface GstPurchaseDTO {
   key: string;
   month: string;
   result: MatchResult;
-  /** A person should look at it. */
+  /** A person should look at it: it does not agree with the government file, or its claim is not decided. */
   needsCheck: boolean;
   /** One plain sentence. */
   message: string;
@@ -323,6 +323,8 @@ export interface GstAttentionItemDTO {
   detail: string;
   /** How much GST it affects. Null when it is not about an amount. */
   taxPaise: number | null;
+  /** The GST number the bill is under. Null: about the whole school. */
+  registrationId: string | null;
   fix: { label: string; path: string };
 }
 
@@ -332,6 +334,8 @@ export interface GstAttentionDTO {
   /** Must fix plus please check. */
   total: number;
   counts: { mustFix: number; check: number; info: number };
+  /** False for someone who can't open every campus: the books are for the whole school, so they were not compared with the bills. */
+  booksChecked: boolean;
   items: GstAttentionItemDTO[];
 }
 
@@ -380,6 +384,7 @@ export interface GstPurchaseRecordDTO extends GstHeads {
   sourceId: string;
   number: string;
   date: string;
+  description: string;
   vendorName: string | null;
   vendorGstin: string | null;
   billNumber: string | null;
@@ -388,6 +393,13 @@ export interface GstPurchaseRecordDTO extends GstHeads {
   taxPaise: number;
   itcStatus: GstPurchaseLineDTO['itcStatus'];
   claimPaise: number;
+  givenUpPaise: number;
+  decisionReason: string | null;
+  /** Its entry in the books. Null while it waits for approval or for the claim decision. */
+  journalId: string | null;
+  /** The bill it is on in the Purchases list, and the month it shows under there. */
+  billKey: string;
+  billMonth: string;
   result: MatchResult;
   creditMonth: string | null;
   gstin: string | null;

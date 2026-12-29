@@ -49,8 +49,6 @@ import type {
   StatementLineDTO,
   StatutoryRuleDTO,
   TaxDeclarationDTO,
-  TaxLineDTO,
-  TaxReviewQueueDTO,
   TrialBalanceDTO,
   VendorBillDTO,
   VendorDTO,
@@ -231,11 +229,7 @@ export const useExpenses = (params: { state?: string; page?: number; locationId?
 export const useVendorBills = (params: { vendorId?: string; open?: boolean; page?: number }) =>
   useQuery({ queryKey: [...FIN, 'vendor-bills', params], queryFn: () => api.get<Paged<VendorBillDTO>>(`/finance/vendor-bills${qs({ ...params, pageSize: 50 })}`), placeholderData: keepPreviousData });
 export const usePayablesAging = () => useQuery({ queryKey: [...FIN, 'payables-aging'], queryFn: () => api.get<PayablesAgingDTO>('/finance/payables/aging') });
-export const useTaxLines = (params: { itcStatus?: string; month?: string }, enabled = true) =>
-  useQuery({ queryKey: [...FIN, 'tax-lines', params], queryFn: () => api.get<Paged<TaxLineDTO>>(`/finance/tax/lines${qs({ ...params, pageSize: 100 })}`), enabled });
-export const useTaxReviewQueue = () => useQuery({ queryKey: [...FIN, 'tax-review'], queryFn: () => api.get<TaxReviewQueueDTO>('/finance/tax/review-queue') });
 export const useGstPayments = (month: string, enabled = true) => useQuery({ queryKey: [...FIN, 'gst-payments', month], queryFn: () => api.get<GstPaymentDTO[]>(`/finance/tax/payments${qs({ month })}`), enabled });
-export const useGstReport = (type: string, month: string) => useQuery({ queryKey: [...FIN, 'gst-report', type, month], queryFn: () => api.get<ReportDTO>(`/finance/tax/reports/${type}${qs({ month })}`) });
 
 export const spendApi = {
   createExpense: (body: Record<string, unknown>) => api.post<ExpenseDTO>('/finance/expenses', body),
@@ -247,7 +241,7 @@ export const spendApi = {
   createBill: (body: Record<string, unknown>) => api.post<VendorBillDTO>('/finance/vendor-bills', body),
   approveBill: (id: string) => api.post<VendorBillDTO>(`/finance/vendor-bills/${id}/approve`, {}),
   payVendor: (body: Record<string, unknown>) => api.post<VendorPaymentDTO>('/finance/vendor-payments', body),
-  reviewItc: (body: { lineIds: string[]; decision: 'ELIGIBLE' | 'NOT_ELIGIBLE'; reason: string }) => api.post<{ decided: number; posted: number }>('/finance/tax/itc-review', body),
+  reviewItc: (body: { lineIds: string[]; decision: 'ELIGIBLE' | 'PARTIAL' | 'NOT_ELIGIBLE'; claimPaise?: number; shareBps?: number; reason: string }) => api.post<{ decided: number; posted: number }>('/finance/tax/itc-review', body),
   createGstPayment: (body: Record<string, unknown>) => api.post<GstPaymentDTO>('/finance/tax/payments', body),
 };
 

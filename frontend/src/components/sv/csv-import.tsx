@@ -29,17 +29,17 @@ interface QueryState {
   refetch: () => unknown;
 }
 
-/** The “CSV file” picker with its hint underneath. */
-export function CsvFileField({ id, hint, onFile }: { id: string; hint: ReactNode; onFile: (file: File | null) => void }) {
+/** The “CSV file” picker with its hint underneath. `label` and `accept` are for a screen that also takes another kind of file. */
+export function CsvFileField({ id, hint, onFile, label = 'CSV file', accept = '.csv,text/csv' }: { id: string; hint: ReactNode; onFile: (file: File | null) => void; label?: string; accept?: string }) {
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className="text-sm font-semibold">
-        CSV file<span aria-hidden="true" className="ml-0.5 text-danger">*</span>
+        {label}<span aria-hidden="true" className="ml-0.5 text-danger">*</span>
       </label>
       <input
         id={id}
         type="file"
-        accept=".csv,text/csv"
+        accept={accept}
         onChange={(e) => onFile(e.target.files?.[0] ?? null)}
         className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-brand-soft file:px-4 file:py-2.5 file:font-semibold file:text-brand"
       />

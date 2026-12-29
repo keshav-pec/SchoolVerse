@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FINANCE_BUNDLE_PERMISSIONS, GST_DATA_CLASSIFICATION, gstinCheckOk, type AddGstRateDTO, type AdjustmentResultDTO, type BillPaperDTO, type BillingRunDTO, type BillingValidationDTO, type ExpenseDTO, type FeeDocumentDTO, type FeeHeadDTO,
-  type GstDeterminationDTO, type GstProfileDTO, type GstRegistrationDTO, type ParentStudentFeesDTO, type ReportDTO, type TaxCodeDTO, type VendorBillDTO,
+  type GstDeterminationDTO, type GstProfileDTO, type GstRegistrationDTO, type ParentStudentFeesDTO, type GstRecordsDTO, type GstHsnRecordDTO, type GstSaleRecordDTO, type TaxCodeDTO, type VendorBillDTO,
 } from '@shared';
 import { TaxLine } from '../src/modules/finance/accounting/models';
 import { FinanceAudit, JournalLine } from '../src/modules/finance/core/models';
@@ -154,8 +154,8 @@ describe('the sums', () => {
     const [tuition, uniform] = ['Tuition Fee', 'Uniform'].map((name) => bill.lines.find((l) => l.description.startsWith(name))!);
     expect(tuition).toMatchObject({ taxPaise: 0, taxableValuePaise: money(5000), gst: { kind: 'EXEMPT', hsnSac: '9992', gstin: DEMO_GSTIN, reason: expect.stringContaining('recognised school') } });
     expect(uniform).toMatchObject({ cgstPaise: money(25), sgstPaise: money(25), igstPaise: 0, totalPaise: money(1050), gst: { kind: 'TAXABLE', rateBps: 500, hsnSac: '6203', unit: 'Sets' } });
-    const exempt = await getOk<ReportDTO>(t, `/tax/reports/exempt-and-nil-summary?month=${APRIL}`);
-    expect(exempt.totals!.taxablePaise).toBe(money(5000));
+    const exempt = await getOk<GstRecordsDTO<GstSaleRecordDTO>>(t, `/gst/records/sales?month=${APRIL}&kind=EXEMPT`);
+    expect(exempt.totals.taxableValuePaise).toBe(money(5000));
     const pdf = await t.agent.get(`${API}/finance/fee-documents/${bill.documentId}/pdf`).buffer(true).parse((res, cb) => { const chunks: Buffer[] = []; res.on('data', (c: Buffer) => chunks.push(c)); res.on('end', () => cb(null, Buffer.concat(chunks))); });
     const text = (pdf.body as Buffer).toString('latin1');
     for (const part of ['INVOICE-CUM-BILL OF SUPPLY', DEMO_GSTIN, 'HSN/SAC 6203', 'Total:']) expect(text).toContain(part);
@@ -180,11 +180,11 @@ describe('the sums', () => {
   it('(GST-CALC-03) paying part of a bill adds no GST record', async () => {
     const t = await gstSchool();
     const { kid, bill } = await mixedBill(t);
-    const month = `/tax/reports/outward-summary?month=${APRIL}`;
-    const before = { lines: await FeeDocumentLine.countDocuments({ tenantId: t.tenantId }), totals: (await getOk<ReportDTO>(t, month)).totals };
+    const month = `/gst/records/sales?month=${APRIL}`;
+    const before = { lines: await FeeDocumentLine.countDocuments({ tenantId: t.tenantId }), totals: (await getOk<GstRecordsDTO<GstSaleRecordDTO>>(t, month)).totals };
     await openShift(t.cashier);
     await collect(t, { method: 'CASH', amountPaise: money(2000), allocations: [{ studentId: kid.studentId, documentId: bill.documentId, amountPaise: money(2000) }] });
-    expect({ lines: await FeeDocumentLine.countDocuments({ tenantId: t.tenantId }), totals: (await getOk<ReportDTO>(t, month)).totals }).toEqual(before);
+    expect({ lines: await FeeDocumentLine.countDocuments({ tenantId: t.tenantId }), totals: (await getOk<GstRecordsDTO<GstSaleRecordDTO>>(t, month)).totals }).toEqual(before);
     expect(await TaxLine.countDocuments({ tenantId: t.tenantId })).toBe(0);
   });
 
@@ -300,8 +300,8 @@ describe('rates and codes that change', () => {
     const note = await document(t, credit.newDocumentId);
     expect(note).toMatchObject({ heading: 'CREDIT_NOTE', gstin: DEMO_GSTIN });
     expect(note.lines[0]).toMatchObject({ taxPaise: money(25), gst: uniform.gst });
-    const hsn = await getOk<ReportDTO>(t, `/tax/reports/hsn-summary?month=${APRIL}`);
-    expect(hsn.rows.map((r) => r.hsn)).toEqual(['6203']);
+    const hsn = await getOk<GstRecordsDTO<GstHsnRecordDTO>>(t, `/gst/records/hsn?month=${APRIL}&kind=TAXABLE`);
+    expect(hsn.items.map((r) => r.hsnSac)).toEqual(['6203']);
     expectError(await patch(t, `/tax-codes/${t.taxCodes.EXEMPT_EDU!.taxCodeId}`, { unit: 'Sets' }), 400, 'VALIDATION_FAILED'); // a service has no unit
   });
 });

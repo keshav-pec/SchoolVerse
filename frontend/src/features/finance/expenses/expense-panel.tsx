@@ -127,8 +127,8 @@ export function ExpensePanel() {
         ) : saved.waitingForItc ? (
           <Alert tone="warning" title={`${saved.number} · Waiting for a tax decision`}>
             Someone must decide whether to claim the GST before this is booked.{' '}
-            <Link to="/finance/gst?tab=records" className="font-semibold text-brand underline-offset-4 hover:underline">
-              Open GST Records
+            <Link to={`/finance/gst?tab=purchases&month=${saved.date.slice(0, 7)}`} className="font-semibold text-brand underline-offset-4 hover:underline">
+              Open GST Purchases
             </Link>
           </Alert>
         ) : (

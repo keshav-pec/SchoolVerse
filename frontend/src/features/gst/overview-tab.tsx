@@ -12,15 +12,66 @@ import { formatDateOnly } from '@/lib/format';
 import { FeeTypesCard } from './fee-types-card';
 import { GstNumberForm } from './gst-numbers';
 import { OVERVIEW_INTRO } from './help-copy';
+import { MonthOverview } from './month-overview';
+import type { GstPlace } from './place';
 import { AnswerList, QuestionsCard } from './questions-card';
 
 const unanswered = (p: GstProfileDTO) => p.registered === null || p.sells === null || p.recognised === null;
 
+/** The answers, when they were reviewed, and the button to change them. */
+function Answers({ profile, onReview }: { profile: GstProfileDTO; onReview?: () => void }) {
+  return (
+    <div className="mt-4 space-y-3 border-t border-line pt-3">
+      <AnswerList profile={profile} />
+      <p className="text-[13px] text-muted">
+        {profile.reviewedOn && `Last reviewed on ${formatDateOnly(profile.reviewedOn)}.`} {profile.note}
+      </p>
+      {onReview && (
+        <Button variant="outline" onClick={onReview}>
+          Review My Answers
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** "GST is set up" or "GST returns are not needed", with the answers behind it. On Settings for a registered school, on Overview for the others. */
+export function GstSetupCard({ profile }: { profile: GstProfileDTO }) {
+  const manage = useAuth().can('finance:tax:manage');
+  const [reviewing, setReviewing] = useState(false);
+  if (reviewing) return <QuestionsCard profile={profile} onDone={() => setReviewing(false)} onCancel={() => setReviewing(false)} />;
+  const needed = profile.result === 'ACTIVE';
+  const running = profile.registrations.filter((r) => r.active);
+  return (
+    <Card aria-label="GST status">
+      <div className="flex items-start gap-3">
+        <CircleCheck className="mt-0.5 size-6 shrink-0 text-success" aria-hidden="true" />
+        <div>
+          <h2 className="text-lg font-extrabold" data-testid="gst-headline">
+            {needed ? 'GST is set up' : 'GST returns are not needed'}
+          </h2>
+          <p className="text-[15px] text-muted">
+            {needed
+              ? `The right GST is worked out on every bill with ${running.length === 1 ? running[0]!.gstin : `the school’s ${running.length} GST numbers`}.`
+              : 'The school is not registered for GST, and it sells only exempt education.'}
+          </p>
+        </div>
+      </div>
+      {profile.notes.map((n) => (
+        <Alert key={n} tone="info" className="mt-3">
+          {n}
+        </Alert>
+      ))}
+      <Answers profile={profile} onReview={manage ? () => setReviewing(true) : undefined} />
+    </Card>
+  );
+}
+
 /**
- * The first GST screen. It follows the school's answers: the three questions until they are answered, then "GST returns are not needed", "GST
- * is set up", or a short list of what is still missing. A school that doesn't need GST sees no due date and no warning.
+ * The first GST screen. It follows the school's answers: the three questions until they are answered, a short list of what is still missing,
+ * "GST returns are not needed" (no due date and no warning), or this month's work for a school that is registered.
  */
-export function OverviewTab({ profile }: { profile: GstProfileDTO }) {
+export function OverviewTab({ profile, place }: { profile: GstProfileDTO; place: GstPlace | null }) {
   const { can } = useAuth();
   const manage = can('finance:tax:manage');
   const [reviewing, setReviewing] = useState(false);
@@ -33,21 +84,6 @@ export function OverviewTab({ profile }: { profile: GstProfileDTO }) {
         <QuestionsCard profile={profile} onDone={() => setReviewing(false)} onCancel={reviewing ? () => setReviewing(false) : undefined} />
       </div>
     );
-
-  const review = manage && (
-    <Button variant="outline" onClick={() => setReviewing(true)}>
-      Review My Answers
-    </Button>
-  );
-  const answers = (
-    <div className="mt-4 space-y-3 border-t border-line pt-3">
-      <AnswerList profile={profile} />
-      <p className="text-[13px] text-muted">
-        {profile.reviewedOn && `Last reviewed on ${formatDateOnly(profile.reviewedOn)}.`} {profile.note}
-      </p>
-      {review}
-    </div>
-  );
 
   if (profile.result === 'NEEDS_REVIEW')
     return (
@@ -76,38 +112,17 @@ export function OverviewTab({ profile }: { profile: GstProfileDTO }) {
             ))}
           </ul>
           {!manage && <p className="text-sm text-muted">The school’s accountant can finish this.</p>}
-          {!unanswered(profile) && answers}
+          {!unanswered(profile) && <Answers profile={profile} onReview={manage ? () => setReviewing(true) : undefined} />}
         </Card>
         {!unanswered(profile) && !profile.missing.some((m) => m.key === 'taxable_fees') && <FeeTypesCard profile={profile} todoOnly />}
         {adding && <GstNumberForm profile={profile} number={null} onClose={() => setAdding(false)} />}
       </div>
     );
 
-  const needed = profile.result === 'ACTIVE';
-  const running = profile.registrations.filter((r) => r.active);
+  if (profile.result === 'ACTIVE' && place) return <MonthOverview place={place} />;
   return (
     <div className="space-y-4">
-      <Card aria-label="GST status">
-        <div className="flex items-start gap-3">
-          <CircleCheck className="mt-0.5 size-6 shrink-0 text-success" aria-hidden="true" />
-          <div>
-            <h2 className="text-lg font-extrabold" data-testid="gst-headline">
-              {needed ? 'GST is set up' : 'GST returns are not needed'}
-            </h2>
-            <p className="text-[15px] text-muted">
-              {needed
-                ? `The right GST is worked out on every bill with ${running.length === 1 ? running[0]!.gstin : `the school’s ${running.length} GST numbers`}.`
-                : 'The school is not registered for GST, and it sells only exempt education.'}
-            </p>
-          </div>
-        </div>
-        {profile.notes.map((n) => (
-          <Alert key={n} tone="info" className="mt-3">
-            {n}
-          </Alert>
-        ))}
-        {answers}
-      </Card>
+      <GstSetupCard profile={profile} />
       <FeeTypesCard profile={profile} todoOnly />
     </div>
   );

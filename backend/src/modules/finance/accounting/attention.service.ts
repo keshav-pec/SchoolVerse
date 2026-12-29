@@ -16,7 +16,7 @@ import { placementOf } from '../fees/account.service';
 import { BillingRun, BillingRunRow, FeeDocument, FeeHead, StudentFeeAssignment } from '../fees/models';
 import { Advance, DisbursementItem, Compensation, PayrollRun, PayrollRunEmployee, Payslip, StatutoryRule } from '../payroll/models';
 import { employeesInScope } from '../payroll/setup.service';
-import { gstItems } from '../../gst/attention.service';
+import { gstItems, gstLine } from '../../gst/attention.service';
 import { closeReadiness } from './close.service';
 import { Expense, Vendor, VendorBill } from './models';
 
@@ -117,7 +117,8 @@ export async function attention(ctx: ServiceContext, query: { locationId?: strin
 
   if (can(ctx, 'finance:tax:review')) {
     const items = (await gstItems(f, { scope: query.locationId ? { all: false, locationIds: [query.locationId] } : scope })).filter((i) => i.level !== 'INFO');
-    group('TAX', 'Tax', items.map((i) => ({ id: i.id, label: i.title, fix: { action: i.key, label: i.fix.label, path: i.fix.path } })));
+    const line = items.length ? gstLine(items) : null;
+    group('TAX', 'GST', line ? [{ ...line, fix: { action: 'OPEN_GST', ...line.fix } }] : [], items.length);
   }
 
   if (can(ctx, 'finance:period:close') || can(ctx, 'finance:accounting:post')) {
