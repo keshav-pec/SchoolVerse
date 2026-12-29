@@ -241,7 +241,7 @@ describe('Why this GST? and the printed bill (GST-UX-05)', () => {
   it('(GST-UX-05) on a purchase, Why? says whether the GST is claimed or added to the cost', async () => {
     const user = userEvent.setup();
     mockApi('SCHOOL_ADMIN', {});
-    const tax: TaxLineDTO = { lineId: 't1', sourceType: 'expense', sourceId: 'x1', sourceNumber: 'EXP/1', date: '2026-11-05', vendorName: 'Sharma Electricals', taxableValuePaise: 100_000, rateBps: 1800, cgstPaise: 9_000, sgstPaise: 9_000, igstPaise: 0, taxPaise: 18_000, itcStatus: 'NOT_ELIGIBLE', decisionReason: null, vendorGstin: null, vendorBillNumber: null, gstin: null };
+    const tax: TaxLineDTO = { lineId: 't1', sourceType: 'expense', sourceId: 'x1', sourceNumber: 'EXP/1', date: '2026-11-05', vendorName: 'Sharma Electricals', taxableValuePaise: 100_000, rateBps: 1800, cgstPaise: 9_000, sgstPaise: 9_000, igstPaise: 0, taxPaise: 18_000, itcStatus: 'NOT_ELIGIBLE', decisionReason: null, vendorGstin: null, vendorBillNumber: null, gstin: null, claimPaise: 0, givenUpPaise: 0 };
     renderWithApp(
       <Ready>
         <WhyGst about="EXP/1">
@@ -252,6 +252,27 @@ describe('Why this GST? and the printed bill (GST-UX-05)', () => {
     await user.click(await screen.findByRole('button', { name: 'Why this GST on EXP/1?' }));
     expect(await screen.findByTestId('why-sentence')).toHaveTextContent('18% GST. ₹1,000 + ₹90 CGST + ₹90 SGST.');
     expect(screen.getByText(/added to the cost/)).toBeInTheDocument();
+  });
+
+  it('(GST-ITC-04) on a purchase, Why? says how much of the GST is claimed and how much was given up', async () => {
+    const user = userEvent.setup();
+    mockApi('SCHOOL_ADMIN', {});
+    const part: TaxLineDTO = { lineId: 't1', sourceType: 'expense', sourceId: 'x1', sourceNumber: 'EXP/1', date: '2026-11-05', vendorName: 'City Stationers', taxableValuePaise: 100_000, rateBps: 1800, cgstPaise: 9_000, sgstPaise: 9_000, igstPaise: 0, taxPaise: 18_000, itcStatus: 'PARTIAL', decisionReason: 'Shared', vendorGstin: null, vendorBillNumber: 'A-1', gstin: GSTIN, claimPaise: 4_000, givenUpPaise: 0 };
+    renderWithApp(
+      <Ready>
+        <WhyGst about="EXP/1">
+          <WhyPurchase lines={[part]} />
+        </WhyGst>
+        <WhyGst about="EXP/2">
+          <WhyPurchase lines={[{ ...part, itcStatus: 'ELIGIBLE', claimPaise: 0, givenUpPaise: 18_000 }]} />
+        </WhyGst>
+      </Ready>,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Why this GST on EXP/1?' }));
+    expect(await screen.findByText('The school claims ₹40 of this GST back. The rest is added to the cost.')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await user.click(await screen.findByRole('button', { name: 'Why this GST on EXP/2?' }));
+    expect(await screen.findByText(/then gave up ₹180 of it/)).toBeInTheDocument();
   });
 });
 

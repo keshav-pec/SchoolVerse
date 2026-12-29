@@ -247,7 +247,7 @@ export const spendApi = {
   createBill: (body: Record<string, unknown>) => api.post<VendorBillDTO>('/finance/vendor-bills', body),
   approveBill: (id: string) => api.post<VendorBillDTO>(`/finance/vendor-bills/${id}/approve`, {}),
   payVendor: (body: Record<string, unknown>) => api.post<VendorPaymentDTO>('/finance/vendor-payments', body),
-  reviewItc: (body: { lineIds: string[]; decision: 'ELIGIBLE' | 'NOT_ELIGIBLE'; reason: string }) => api.post<{ updated: number }>('/finance/tax/itc-review', body),
+  reviewItc: (body: { lineIds: string[]; decision: 'ELIGIBLE' | 'NOT_ELIGIBLE'; reason: string }) => api.post<{ decided: number; posted: number }>('/finance/tax/itc-review', body),
   createGstPayment: (body: Record<string, unknown>) => api.post<GstPaymentDTO>('/finance/tax/payments', body),
 };
 

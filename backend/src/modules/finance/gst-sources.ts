@@ -1,5 +1,5 @@
 import { registerGstSource } from '../gst/sources';
-import { TaxLine, type TaxLineDoc } from './accounting/models';
+import { Expense, ExpenseCategory, TaxLine, Vendor, VendorBill, type ExpenseCategoryDoc, type ExpenseDoc, type TaxLineDoc, type VendorBillDoc } from './accounting/models';
 import type { FinanceCtx } from './core/context';
 import { FeeDocument, FeeDocumentLine, FeeHead, type FeeDocumentDoc, type FeeDocumentLineDoc } from './fees/models';
 
@@ -11,17 +11,23 @@ import { FeeDocument, FeeDocumentLine, FeeHead, type FeeDocumentDoc, type FeeDoc
 const dates = (from?: string, to?: string) => (from || to ? { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) } : null);
 const scope = (f: FinanceCtx) => ({ tenantId: f.tenantId, legalEntityId: f.legalEntityId });
 
+const DOCUMENT_NAME: Partial<Record<FeeDocumentDoc['kind'], string>> = { BILL: 'Bill', LATE_FEE: 'Late fee', DEBIT_NOTE: 'Debit note', CREDIT_NOTE: 'Credit note' };
+
 registerGstSource({
   type: 'fees',
   async outward(f, range) {
     const issued = dates(range.from, range.to);
-    const docs = await FeeDocument.find({ ...scope(f), kind: { $in: ['BILL', 'LATE_FEE', 'DEBIT_NOTE', 'CREDIT_NOTE'] }, ...(issued ? { issueDate: issued } : {}), ...(range.locationIds ? { locationId: { $in: range.locationIds } } : {}) }).select('_id kind').lean<Pick<FeeDocumentDoc, '_id' | 'kind'>[]>();
-    const kind = new Map(docs.map((d) => [d._id, d.kind]));
-    const lines = await FeeDocumentLine.find({ tenantId: f.tenantId, documentId: { $in: docs.map((d) => d._id) }, isDeposit: false }).lean<FeeDocumentLineDoc[]>();
-    return lines.map((l) => ({
-      sign: kind.get(l.documentId) === 'CREDIT_NOTE' ? -1 : 1, taxCodeId: l.taxCodeId, kind: l.gstKind ?? null, rateBps: l.rateBps, hsnSac: l.hsnSac ?? null,
-      taxableValuePaise: l.taxableValuePaise, cgstPaise: l.cgstPaise, sgstPaise: l.sgstPaise, igstPaise: l.igstPaise,
-    }));
+    const taxed = range.taxedOnly ? { $or: [{ cgstPaise: { $gt: 0 } }, { igstPaise: { $gt: 0 } }] } : {};
+    const docs = await FeeDocument.find({ ...scope(f), kind: { $in: ['BILL', 'LATE_FEE', 'DEBIT_NOTE', 'CREDIT_NOTE'] }, ...(issued ? { issueDate: issued } : {}), ...(range.locationIds ? { locationId: { $in: range.locationIds } } : {}), ...taxed }).select('_id kind number issueDate gstin locationId').lean<Pick<FeeDocumentDoc, '_id' | 'kind' | 'number' | 'issueDate' | 'gstin' | 'locationId'>[]>();
+    const byId = new Map(docs.map((d) => [d._id, d]));
+    const lines = await FeeDocumentLine.find({ tenantId: f.tenantId, documentId: { $in: docs.map((d) => d._id) }, isDeposit: false, ...taxed }).lean<FeeDocumentLineDoc[]>();
+    return lines.map((l) => {
+      const doc = byId.get(l.documentId)!;
+      return {
+        lineId: l._id, sourceType: 'fee_document', sourceId: l.documentId, number: doc.number, document: DOCUMENT_NAME[doc.kind] ?? 'Bill', locationId: doc.locationId, date: doc.issueDate, description: l.description, sign: doc.kind === 'CREDIT_NOTE' ? -1 : 1, taxCodeId: l.taxCodeId, kind: l.gstKind ?? null, rateBps: l.rateBps, hsnSac: l.hsnSac ?? null, unit: l.unit ?? null, quantity: l.qty ?? 1,
+        taxableValuePaise: l.taxableValuePaise, cgstPaise: l.cgstPaise, sgstPaise: l.sgstPaise, igstPaise: l.igstPaise, taxPaise: l.cgstPaise + l.sgstPaise + l.igstPaise, gstin: l.gstin ?? doc.gstin ?? null,
+      };
+    });
   },
   async taxCodeUses(f) {
     const heads = await FeeHead.find({ ...scope(f), status: 'ACTIVE', isRefundableDeposit: false }).sort({ name: 1 }).select('name taxCodeId').lean<{ _id: string; name: string; taxCodeId: string | null }[]>();
@@ -40,7 +46,24 @@ registerGstSource({
   async inward(f, range) {
     const on = dates(range.from, range.to);
     const rows = await TaxLine.find({ ...scope(f), voided: false, ...(on ? { date: on } : {}), ...(range.locationIds ? { locationId: { $in: range.locationIds } } : {}) }).sort({ date: 1 }).lean<TaxLineDoc[]>();
-    return rows.map((l) => ({ lineId: l._id, sourceNumber: l.sourceNumber, date: l.date, taxableValuePaise: l.taxableValuePaise, cgstPaise: l.cgstPaise, sgstPaise: l.sgstPaise, igstPaise: l.igstPaise, taxPaise: l.taxPaise, itcStatus: l.itcStatus }));
+    const ids = (type: TaxLineDoc['sourceType']) => [...new Set(rows.filter((r) => r.sourceType === type).map((r) => r.sourceId))];
+    const [expenses, bills, vendors, categories] = await Promise.all([
+      Expense.find({ tenantId: f.tenantId, _id: { $in: ids('expense') } }).select('categoryId journalId').lean<Pick<ExpenseDoc, '_id' | 'categoryId' | 'journalId'>[]>(),
+      VendorBill.find({ tenantId: f.tenantId, _id: { $in: ids('vendor_bill') } }).select('lines.categoryId journalId').lean<Pick<VendorBillDoc, '_id' | 'lines' | 'journalId'>[]>(),
+      Vendor.find(scope(f)).select('name').lean<{ _id: string; name: string }[]>(),
+      ExpenseCategory.find(scope(f)).select('defaultItcStatus').lean<Pick<ExpenseCategoryDoc, '_id' | 'defaultItcStatus'>[]>(),
+    ]);
+    const parents = new Map([...expenses.map((e) => [e._id, { posted: e.journalId !== null, categoryOf: () => e.categoryId }] as const), ...bills.map((b) => [b._id, { posted: b.journalId !== null, categoryOf: (n: string) => b.lines[Number(n.split('#')[1]) - 1]?.categoryId }] as const)]);
+    const names = new Map(vendors.map((v) => [v._id, v.name]));
+    const defaults = new Map(categories.map((c) => [c._id, c.defaultItcStatus]));
+    return rows.map((l) => {
+      const parent = parents.get(l.sourceId);
+      return {
+        lineId: l._id, sourceType: l.sourceType, sourceId: l.sourceId, sourceNumber: l.sourceNumber, locationId: l.locationId, date: l.date, rateBps: l.rateBps, taxableValuePaise: l.taxableValuePaise, cgstPaise: l.cgstPaise, sgstPaise: l.sgstPaise, igstPaise: l.igstPaise, taxPaise: l.taxPaise,
+        itcStatus: l.itcStatus, claimPaise: l.claimPaise ?? null, giveUps: l.giveUps ?? [], decidedByPerson: Boolean(l.decidedBy), decisionReason: l.decisionReason, posted: parent?.posted ?? false,
+        vendorId: l.vendorId, vendorName: l.vendorId ? names.get(l.vendorId) ?? null : null, vendorGstin: l.vendorGstin ?? null, vendorBillNumber: l.vendorBillNumber ?? null, gstin: l.gstin ?? null, categoryDefault: defaults.get(parent?.categoryOf(l.sourceNumber) ?? '') ?? null,
+      };
+    });
   },
   async gstinUse(f, gstin) {
     const filter = { ...scope(f), gstin, voided: false };

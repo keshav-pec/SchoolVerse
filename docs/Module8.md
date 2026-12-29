@@ -1,7 +1,7 @@
 # SchoolVerse — Module 8: GST
 
 Source of truth: `../../GrowwPilot_GST_Engine_Platform_Module_PRD_v1.0_UX_Locked.pdf` · Depends on Module 7 (Finance) and Module 1 (School & Locations).
-Status: **Parts 1 and 2 built** (2026-12-28); Parts 3–6 planned. Agreed on 2026-12-28: only students are billed, GST gets its own menu item, and the seed data may change. Six parts: **1 Backend · 2 Frontend · 3 Backend · 4 Frontend · 5 Backend · 6 Frontend**.
+Status: **Parts 1, 2 and 3 built** (2026-12-28); Parts 4–6 planned. Agreed on 2026-12-28: only students are billed, GST gets its own menu item, and the seed data may change. Six parts: **1 Backend · 2 Frontend · 3 Backend · 4 Frontend · 5 Backend · 6 Frontend**.
 
 **Goal:** the school sets up GST **once**. After that, SchoolVerse works out the GST on every fee bill and every purchase by itself, keeps the records, checks them against the government's file, and prepares the monthly returns. People only fix the few things that look wrong, approve the numbers, file on the government website, and save the proof.
 
@@ -391,3 +391,29 @@ All under `/api/v1/finance/gst`. Looking needs `finance:gst:view`, changing need
 - **Print Bill** (`features/finance/bill-paper.tsx`) is on the bill drawer and in Parent → Fees. `usePrintArea` (`components/sv/print-area.tsx`) is shared with report cards.
 - **Add Expense:** a bill with GST has the vendor's bill number. A campus with no GST number isn't asked about claiming.
 - **Browser test:** `e2e/gst.spec.ts`.
+
+### Part 3 (backend)
+
+All under `/api/v1/finance/gst`. `registrationId` can be left out when the school has one GST number, and `month` when last month is meant.
+
+| Route | Permission | What it does |
+|---|---|---|
+| `POST /2b/import` | `finance:gst:prepare` | The government file: `file`, `month`, and `replace=true` to replace the month's file. All or nothing |
+| `GET /2b/imports` · `GET /2b/template` | `finance:gst:view` | Files uploaded so far · our CSV with the GST number and month filled in |
+| `GET /purchases` | `finance:gst:view` | Our bills next to the government's, with the result, one sentence, the claim suggestion, the share with its sum, and whether the credit is ready. Filters: `result`, `toCheck`, `q` |
+| `POST /matches` · `DELETE /matches/:id` | `finance:tax:review` | `SAME_BILL`, `NOT_SAME_BILL`, `ACCEPT_DIFFERENCE` (reason), `NOT_OURS` (reason) · take a decision back |
+| `POST /finance/tax/itc-review` | `finance:tax:review` | As before, plus **Claim Part**: `PARTIAL` with `claimPaise` (one purchase) or `shareBps` (several) |
+| `POST /purchases/give-up` | `finance:tax:review` | Give Up This Claim. A second press posts nothing |
+| `GET /attention` | `finance:gst:view` | Things to fix, worst first. No `month` = every month |
+| `GET /summary` | `finance:gst:view` | Sales, GST on sales, credit ready, left over and waiting, to pay |
+| `GET /records/sales` · `/purchases` · `/hsn` | `finance:gst:view`; `format=csv` needs `finance:report:export` | One row per line, with totals for everything the filters found |
+
+- **Matching is worked out each time, never stored.** Only what a person decides is saved, against the bill and not the uploaded row, so it stays when a file is replaced.
+- **The financial year is part of a match.** Vendors start their numbers again each April, so the same number in another year is only suggested.
+- **Accepting a difference never claims more than the vendor reported.** The extra goes to the cost at once.
+- **Campuses:** a bill is shown to someone who works for all its campuses. Uploading a file, the month summary and bills that are only in the government file need every campus of that GST number. Another campus's purchase, or another school's anything, is a 404.
+- **Month close:** claims not decided and GST that differs from the books stop it. Purchases that don't agree with the government file only need a reason.
+- **The portal's JSON was never tried with a real file.** The reader accepts only bills (`b2b`) and notes (`cdnr`) in the shape we know. Anything else in the file is refused with "Use the template instead", and the file is labelled as not tested.
+- **New stops:** `GST_FILE_INVALID` (every wrong line in `details.problems`), `GST_FILE_ALREADY_IMPORTED`, `GST_FILE_EXISTS`, `GST_CAMPUS_ACCESS`.
+- **Left for Part 5, because it needs returns:** a file can't be replaced once the return is approved; records say which return they went into; a claim given up after filing shows as taken back in the next return.
+- **Screens:** none new. "Needs review" in Records shows the new list. Its links to Purchases open the Overview until Part 4 adds that tab.

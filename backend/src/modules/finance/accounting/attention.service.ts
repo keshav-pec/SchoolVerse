@@ -16,8 +16,9 @@ import { placementOf } from '../fees/account.service';
 import { BillingRun, BillingRunRow, FeeDocument, FeeHead, StudentFeeAssignment } from '../fees/models';
 import { Advance, DisbursementItem, Compensation, PayrollRun, PayrollRunEmployee, Payslip, StatutoryRule } from '../payroll/models';
 import { employeesInScope } from '../payroll/setup.service';
+import { gstItems } from '../../gst/attention.service';
 import { closeReadiness } from './close.service';
-import { Expense, TaxLine, Vendor, VendorBill } from './models';
+import { Expense, Vendor, VendorBill } from './models';
 
 /**
  * Needs Attention (FUX-03), the Finance Pulse (FUX-02) and finance search (FUX-15).
@@ -115,9 +116,8 @@ export async function attention(ctx: ServiceContext, query: { locationId?: strin
   group('APPROVALS', 'Waiting for me', mine, mine.length);
 
   if (can(ctx, 'finance:tax:review')) {
-    const lines = await TaxLine.find({ ...t, voided: false, itcStatus: 'NEEDS_REVIEW', ...loc }).lean<{ _id: string; sourceNumber: string }[]>();
-    const noCode = await FeeHead.countDocuments({ ...t, status: 'ACTIVE', taxCodeId: null, isRefundableDeposit: false });
-    group('TAX', 'Tax', [...lines.map((l) => ({ id: l._id, label: `Input tax on ${l.sourceNumber} needs a decision`, fix: { action: 'DECIDE_ITC', label: 'Decide', path: '/finance/gst?tab=records' } })), ...(noCode ? [{ id: 'codes', label: `${noCode} fee type${noCode === 1 ? ' has' : 's have'} no tax setting`, fix: { action: 'ADD_TAX_CODE', label: 'Add A Tax Code', path: '/finance/fees?tab=plans' } }] : [])], lines.length + noCode);
+    const items = (await gstItems(f, { scope: query.locationId ? { all: false, locationIds: [query.locationId] } : scope })).filter((i) => i.level !== 'INFO');
+    group('TAX', 'Tax', items.map((i) => ({ id: i.id, label: i.title, fix: { action: i.key, label: i.fix.label, path: i.fix.path } })));
   }
 
   if (can(ctx, 'finance:period:close') || can(ctx, 'finance:accounting:post')) {

@@ -1,18 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import type { GstHead, GstPaymentDTO, ReportDTO, TaxReviewQueueDTO } from '@shared';
+import type { GstHead, GstPaymentDTO, ItcStatus, ReportDTO } from '@shared';
 import { AppError } from '../../core/errors';
 import { withTransaction } from '../../db/transaction';
 import { can, type ServiceContext } from '../../platform/rbac/tenant-context';
 import { todayFor } from '../staff/status';
 import { rolesMap } from '../finance/core/chart.service';
 import { auditFinance, financeCtx, financeScope, monthRange, type FinanceCtx } from '../finance/core/context';
-import { BankAccount, JournalEntry, JournalLine, TaxCode, type BankAccountDoc, type TaxCodeDoc } from '../finance/core/models';
+import { BankAccount, JournalLine, TaxCode, type BankAccountDoc, type TaxCodeDoc } from '../finance/core/models';
 import { formatMoney } from '../finance/core/money';
 import { postJournal } from '../finance/core/posting';
 import { BASIS, makeReport, reportCsv, sumRows } from '../finance/core/report';
 import { GstPayment, type GstPaymentDoc } from '../finance/accounting/models';
-import { GstRegistration } from './models';
-import { inwardLines, outwardLines, taxCodeUses } from './sources';
+import { inwardLines, outwardLines } from './sources';
+import { claimLeft, totalOf } from './tax';
 
 /**
  * GST records and reports (TAX-04 to 09). Nothing is filed from here: no e-invoice, no filing, no ITC reversal rules (Rule 42 and 43 are an
@@ -20,6 +20,7 @@ import { inwardLines, outwardLines, taxCodeUses } from './sources';
  */
 
 export const WORKING_COPY = 'Working copy — not a filed return';
+const DECISION: Record<ItcStatus, string> = { ELIGIBLE: 'Claim', PARTIAL: 'Claim part', NOT_ELIGIBLE: 'Don\'t claim', NEEDS_REVIEW: 'Not decided' };
 const HEAD_ROLE: Record<GstHead, { output: string; input: string }> = { CGST: { output: 'OUTPUT_CGST', input: 'INPUT_CGST' }, SGST: { output: 'OUTPUT_SGST', input: 'INPUT_SGST' }, IGST: { output: 'OUTPUT_IGST', input: 'INPUT_IGST' } };
 
 const dto = (p: GstPaymentDoc): GstPaymentDTO => ({ paymentId: p._id, month: p.month, kind: p.kind, head: p.head, amountPaise: p.amountPaise, challanRef: p.challanRef, bankAccountId: p.bankAccountId, paidOn: p.paidOn, journalId: p.journalId });
@@ -78,9 +79,9 @@ interface Outward {
 }
 
 /** Each line reports what was saved with it. A line from before GST records were saved falls back to its tax code. */
-async function outwardFor(f: FinanceCtx, month: string | null, locationIds: string[] | null): Promise<Outward[]> {
-  const range = month ? monthRange(month) : null;
-  const lines = await outwardLines(f, { from: range?.start, to: range?.end, locationIds });
+async function outwardFor(f: FinanceCtx, month: string, locationIds: string[] | null): Promise<Outward[]> {
+  const range = monthRange(month);
+  const lines = await outwardLines(f, { from: range.start, to: range.end, locationIds });
   const codes = new Map((await TaxCode.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId }).lean<TaxCodeDoc[]>()).map((c) => [c._id, c]));
   const out = new Map<string, Outward>();
   for (const l of lines) {
@@ -134,13 +135,13 @@ export async function gstReport(ctx: ServiceContext, type: string, query: { mont
     case 'itc-register': {
       const range = monthRange(month);
       const lines = (await inwardLines(f, { from: range.start, to: range.end, locationIds: locs })).sort((a, b) => a.date.localeCompare(b.date));
-      const out = lines.map((l) => ({ date: l.date, source: l.sourceNumber, taxablePaise: l.taxableValuePaise, cgstPaise: l.cgstPaise, sgstPaise: l.sgstPaise, igstPaise: l.igstPaise, status: l.itcStatus }));
-      return makeReport({ type, title: `${WORKING_COPY}: input tax credit register, ${month}`, basis: BASIS.JOURNALS, ...base, columns: [{ key: 'date', label: 'Date', kind: 'date' }, text('source', 'Source'), money('taxablePaise', 'Taxable value'), money('cgstPaise', 'CGST'), money('sgstPaise', 'SGST'), money('igstPaise', 'IGST'), text('status', 'Input credit')], rows: out, totals: sumRows(out, ['taxablePaise', 'cgstPaise', 'sgstPaise', 'igstPaise']), notes: ['Only ELIGIBLE lines are claimed. A school with mostly exempt income may claim very little: ask your accountant. Rule 42 and 43 are not worked out here.'] });
+      const out = lines.map((l) => ({ date: l.date, source: l.sourceNumber, taxablePaise: l.taxableValuePaise, cgstPaise: l.cgstPaise, sgstPaise: l.sgstPaise, igstPaise: l.igstPaise, status: DECISION[l.itcStatus], claimedPaise: totalOf(claimLeft(l)) }));
+      return makeReport({ type, title: `${WORKING_COPY}: input tax credit register, ${month}`, basis: BASIS.JOURNALS, ...base, columns: [{ key: 'date', label: 'Date', kind: 'date' }, text('source', 'Source'), money('taxablePaise', 'Taxable value'), money('cgstPaise', 'CGST'), money('sgstPaise', 'SGST'), money('igstPaise', 'IGST'), text('status', 'Input credit'), money('claimedPaise', 'Claimed')], rows: out, totals: sumRows(out, ['taxablePaise', 'cgstPaise', 'sgstPaise', 'igstPaise', 'claimedPaise']), notes: ['Claimed is what is left after anything given up. A school with mostly exempt income may claim very little: ask your accountant. Rule 42 and 43 are not worked out here.'] });
     }
     case 'liability-summary': {
       const outward = (await outwardFor(f, month, locs)).filter((r) => r.category === 'TAXABLE');
       const range = monthRange(month);
-      const lines = (await inwardLines(f, { from: range.start, to: range.end, locationIds: null })).filter((l) => l.itcStatus === 'ELIGIBLE');
+      const lines = (await inwardLines(f, { from: range.start, to: range.end, locationIds: null })).map(claimLeft);
       const paid = await GstPayment.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId, month }).lean<GstPaymentDoc[]>();
       const out = (['CGST', 'SGST', 'IGST'] as GstHead[]).map((h) => {
         const key = `${h.toLowerCase()}Paise` as 'cgstPaise';
@@ -162,34 +163,4 @@ export async function gstReportCsv(ctx: ServiceContext, type: string, query: { m
   const report = await gstReport(ctx, type, query);
   await auditFinance(await financeCtx(ctx), undefined, { action: 'report.exported', entityType: 'gst_report', entityId: type, after: { rows: report.rows.length, month: query.month ?? null } });
   return reportCsv(report);
-}
-
-// ───────────────────────────────────────────────────────────── the review queue (TAX-09)
-
-export async function reviewQueue(ctx: ServiceContext): Promise<TaxReviewQueueDTO> {
-  const f = await financeCtx(ctx);
-  const scope = await financeScope(ctx);
-  const locs = scope.all ? null : scope.locationIds;
-  const [uses, inward, outward, numbers] = await Promise.all([taxCodeUses(f), inwardLines(f, { locationIds: locs }), outwardFor(f, null, locs), GstRegistration.countDocuments({ tenantId: f.tenantId, legalEntityId: f.legalEntityId })]);
-  const heads = uses.filter((u) => !u.taxCodeId);
-  const itc = inward.filter((l) => l.itcStatus === 'NEEDS_REVIEW');
-  const taxable = outward.filter((o) => o.category === 'TAXABLE');
-  const noNumber = numbers === 0;
-  const taxableTotal = taxable.reduce((s, o) => s + o.cgstPaise + o.sgstPaise + o.igstPaise, 0);
-  const groups: TaxReviewQueueDTO['groups'] = [
-    { key: 'FEE_HEADS_WITHOUT_TAX_CODE', title: 'Fee types with no tax setting', count: heads.length, items: heads.map((h) => ({ id: h.id, label: h.label, fix: { label: 'Add A Tax Code', path: '/finance/gst?tab=settings' } })) },
-    { key: 'ITC_NEEDS_REVIEW', title: 'Input tax waiting for a decision', count: itc.length, items: itc.map((l) => ({ id: l.lineId, label: `${l.sourceNumber} · ${formatMoney(l.taxPaise)} tax`, fix: { label: 'Decide', path: '/finance/gst?tab=records' } })) },
-    { key: 'TAXABLE_WITHOUT_GSTIN', title: 'Taxable fees but no GST registration on record', count: taxableTotal > 0 && noNumber ? 1 : 0, items: taxableTotal > 0 && noNumber ? [{ id: f.legalEntityId, label: 'Add the school\'s GSTIN', fix: { label: 'Add GST Number', path: '/finance/gst?tab=settings' } }] : [] },
-  ];
-  // The GST on bills must equal what the books hold for the same bills. A difference means something was posted outside the normal flow.
-  const roles = await rolesMap(f);
-  const outAccounts = ['OUTPUT_CGST', 'OUTPUT_SGST', 'OUTPUT_IGST'].map((r) => roles.get(r)?._id).filter((x): x is string => !!x);
-  const billJournals = (await JournalEntry.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId, eventType: { $in: ['bill.issued', 'latefee.issued', 'credit_note.issued', 'debit_note.issued'] } }).select('_id').lean<{ _id: string }[]>()).map((j) => j._id);
-  const ledger = await JournalLine.find({ tenantId: f.tenantId, legalEntityId: f.legalEntityId, journalId: { $in: billJournals }, accountId: { $in: outAccounts } }).select('debitPaise creditPaise').lean<{ debitPaise: number; creditPaise: number }[]>();
-  const books = ledger.reduce((s, l) => s + l.creditPaise - l.debitPaise, 0);
-  const allOutward = await outwardFor(f, null, null);
-  const docs = allOutward.reduce((s, o) => s + o.cgstPaise + o.sgstPaise + o.igstPaise, 0);
-  const mismatch = scope.all && books !== docs;
-  groups.push({ key: 'GST_DOES_NOT_MATCH_LEDGER', title: 'GST on bills does not match the books', count: mismatch ? 1 : 0, items: mismatch ? [{ id: 'gst', label: `Bills show ${formatMoney(docs)} but the books show ${formatMoney(books)}`, fix: { label: 'Open Journals', path: '/finance/accounting' } }] : [] });
-  return { total: groups.reduce((s, g) => s + g.count, 0), groups };
 }

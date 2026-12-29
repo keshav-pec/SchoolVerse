@@ -1,4 +1,4 @@
-import type { PriceMode, TaxCalculationDTO } from '@shared';
+import type { GstHeads, ItcStatus, PriceMode, TaxCalculationDTO } from '@shared';
 import { formatMoney, percentOf, roundHalfUp } from '../finance/core/money';
 
 /**
@@ -31,4 +31,50 @@ export function calculateTax(input: TaxInput): TaxCalculationDTO {
   const explanation =
     rateBps === 0 ? `${formatMoney(amountPaise)} (no GST)` : priceMode === 'INCLUSIVE' ? `${formatMoney(amountPaise)} includes ${rateText(rateBps)} GST ${formatMoney(tax)} (${formatMoney(taxable)} + ${formatMoney(tax)})` : `${formatMoney(amountPaise)} + ${rateText(rateBps)} GST ${formatMoney(tax)} = ${formatMoney(total)}`;
   return { amountPaise, priceMode, rateBps, intraState, taxableValuePaise: taxable, cgstPaise: cgst, sgstPaise: sgst, igstPaise: igst, taxPaise: tax, totalPaise: total, explanation };
+}
+
+// ───────────────────────────────────────────────────────────── claiming GST back, head by head
+
+export const NO_GST: GstHeads = { cgstPaise: 0, sgstPaise: 0, igstPaise: 0 };
+export const HEADS = ['cgstPaise', 'sgstPaise', 'igstPaise'] as const;
+export const totalOf = (h: GstHeads) => h.cgstPaise + h.sgstPaise + h.igstPaise;
+const combine = (a: GstHeads, b: GstHeads, f: (x: number, y: number) => number): GstHeads => ({ cgstPaise: f(a.cgstPaise, b.cgstPaise), sgstPaise: f(a.sgstPaise, b.sgstPaise), igstPaise: f(a.igstPaise, b.igstPaise) });
+export const addHeads = (a: GstHeads, b: GstHeads) => combine(a, b, (x, y) => x + y);
+export const lessHeads = (a: GstHeads, b: GstHeads) => combine(a, b, (x, y) => x - y);
+export const sumHeads = (list: GstHeads[]) => list.reduce(addHeads, NO_GST);
+/** What `a` has above `b`, never below zero. */
+export const aboveHeads = (a: GstHeads, b: GstHeads) => combine(a, b, (x, y) => Math.max(0, x - y));
+
+export interface ClaimableLine extends GstHeads {
+  itcStatus: ItcStatus;
+  /** Claim Part only: how much of the line's GST is claimed. */
+  claimPaise?: number | null | undefined;
+  giveUps?: GstHeads[] | undefined;
+}
+
+/** What was decided: all of the line's GST, the chosen part (split like the line: half and half, or all IGST), or nothing. */
+export function decidedClaim(line: ClaimableLine): GstHeads {
+  if (line.itcStatus === 'ELIGIBLE') return { cgstPaise: line.cgstPaise, sgstPaise: line.sgstPaise, igstPaise: line.igstPaise };
+  if (line.itcStatus !== 'PARTIAL') return NO_GST;
+  const part = line.claimPaise ?? 0;
+  if (line.igstPaise > 0) return { ...NO_GST, igstPaise: part };
+  const sgstPaise = Math.floor(part / 2);
+  return { cgstPaise: part - sgstPaise, sgstPaise, igstPaise: 0 };
+}
+/** What is still claimed, after anything given up. */
+export const claimLeft = (line: ClaimableLine): GstHeads => lessHeads(decidedClaim(line), sumHeads(line.giveUps ?? []));
+
+/**
+ * Credit pays the tax owed in the legal order: IGST credit first (on IGST, then CGST, then SGST), then CGST credit on CGST and SGST credit
+ * on SGST, and what is left of either on IGST. CGST credit never pays SGST, or the other way round.
+ */
+export function setOff(owed: GstHeads, credit: GstHeads): { toPay: GstHeads; left: GstHeads } {
+  const toPay = { ...owed };
+  const left = { ...credit };
+  for (const [from, to] of [['igstPaise', 'igstPaise'], ['igstPaise', 'cgstPaise'], ['igstPaise', 'sgstPaise'], ['cgstPaise', 'cgstPaise'], ['sgstPaise', 'sgstPaise'], ['cgstPaise', 'igstPaise'], ['sgstPaise', 'igstPaise']] as const) {
+    const used = Math.min(toPay[to], left[from]);
+    toPay[to] -= used;
+    left[from] -= used;
+  }
+  return { toPay, left };
 }

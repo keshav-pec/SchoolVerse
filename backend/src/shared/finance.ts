@@ -39,7 +39,7 @@ export const JOURNAL_EVENT_TYPES = [
   'bill.issued', 'latefee.issued', 'credit_note.issued', 'debit_note.issued', 'journal.reversed',
   'collection.posted', 'receipt.cancelled', 'refund.paid', 'payroll.finalized', 'salary.paid', 'expense.posted', 'vendor_bill.posted', 'vendor_payment.posted', 'opening.balance', 'manual',
   // Part 3
-  'allocation.applied', 'allocation.reversed', 'collection.returned', 'refund.approved', 'cash.deposited', 'bank.charge', 'bank.interest', 'advance.transferred', 'gst.paid', 'gst.itc_used', 'payroll.correction',
+  'allocation.applied', 'allocation.reversed', 'collection.returned', 'refund.approved', 'cash.deposited', 'bank.charge', 'bank.interest', 'advance.transferred', 'gst.paid', 'gst.itc_used', 'gst.itc_given_up', 'payroll.correction',
   'salary.advance_paid', 'salary.advance_recovered', 'collection.reversed',
 ] as const;
 export type JournalEventType = (typeof JOURNAL_EVENT_TYPES)[number];

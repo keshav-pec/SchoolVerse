@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { StatementImportDTO, StatementLineDTO } from '@shared';
+import { parseDayText } from '../../../core/dates';
 import { AppError } from '../../../core/errors';
 import { duplicateKeyFields } from '../../../db/errors';
 import { withTransaction } from '../../../db/transaction';
@@ -41,20 +42,6 @@ export function autoMap(headers: string[]): StatementMapping | null {
   return { date, description: find('description'), reference: find('reference'), debit, credit, amount: debit && credit ? null : amount, balance: find('balance') };
 }
 
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-export function parseStatementDate(text: string): string | null {
-  const t = text.trim();
-  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t);
-  let y: number, mo: number, d: number;
-  if (m) [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])] as [number, number, number];
-  else if ((m = /^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$/.exec(t))) [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])] as [number, number, number];
-  else if ((m = /^(\d{1,2})[ \-/]([A-Za-z]{3})[a-z]*[ \-/](\d{4})$/.exec(t))) [d, mo, y] = [Number(m[1]), MONTHS.indexOf(m[2]!.toLowerCase()) + 1, Number(m[3])] as [number, number, number];
-  else return null;
-  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
-  const iso = `${String(y).padStart(4, '0')}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-  return new Date(`${iso}T00:00:00Z`).getUTCDate() === d ? iso : null;
-}
-
 /** An amount cell: blank is zero, `1,500.00` and `(1,500.00)` and `-1500` are read, anything else is a problem (null). */
 function parseAmount(text: string | undefined): { paise: number; negative: boolean } | null {
   const raw = (text ?? '').trim();
@@ -88,7 +75,7 @@ function parseRows(text: string, mappingOverride: Partial<StatementMapping> | nu
   const lines: ParsedLine[] = [];
   table.slice(1).forEach((cells, i) => {
     const row = i + 2;
-    const date = parseStatementDate(cells[idx.date] ?? '');
+    const date = parseDayText(cells[idx.date] ?? '');
     if (!date) return void problems.push({ row, message: `The date "${cells[idx.date] ?? ''}" is not a date.` });
     let debit = 0;
     let credit = 0;

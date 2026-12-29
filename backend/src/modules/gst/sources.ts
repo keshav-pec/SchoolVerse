@@ -1,4 +1,4 @@
-import type { ItcStatus, TaxCategory } from '@shared';
+import type { GstHeads, ItcChoice, ItcStatus, TaxCategory } from '@shared';
 import type { FinanceCtx } from '../finance/core/context';
 
 /**
@@ -12,32 +12,64 @@ export interface GstRange {
   to?: string | undefined;
   /** Null: every campus. */
   locationIds: string[] | null;
+  /** Sales only: just the lines that have GST. They are few, so a check over every month stays quick. */
+  taxedOnly?: boolean | undefined;
 }
 
 /** One taxed or untaxed thing the school sold. `kind` is null on a line made before GST records were saved: use its tax code. */
-export interface GstOutwardLine {
+export interface GstOutwardLine extends GstHeads {
+  lineId: string;
+  sourceType: string;
+  /** The bill or note it is on. */
+  sourceId: string;
+  number: string;
+  /** "Bill", "Credit note"… */
+  document: string;
+  locationId: string;
+  date: string;
+  description: string;
   /** -1 on a credit note. */
   sign: 1 | -1;
   taxCodeId: string | null;
   kind: TaxCategory | null;
   rateBps: number;
   hsnSac: string | null;
+  unit: string | null;
+  quantity: number;
   taxableValuePaise: number;
-  cgstPaise: number;
-  sgstPaise: number;
-  igstPaise: number;
+  taxPaise: number;
+  /** The school's own GST number it was sold under. */
+  gstin: string | null;
 }
 
-export interface GstInwardLine {
+/** One line of a purchase. A purchase that was reversed or rejected is not listed. */
+export interface GstInwardLine extends GstHeads {
   lineId: string;
+  sourceType: string;
+  sourceId: string;
   sourceNumber: string;
+  locationId: string;
   date: string;
+  rateBps: number;
   taxableValuePaise: number;
-  cgstPaise: number;
-  sgstPaise: number;
-  igstPaise: number;
   taxPaise: number;
   itcStatus: ItcStatus;
+  /** Claim Part only. */
+  claimPaise: number | null;
+  giveUps: GstHeads[];
+  /** A person made the decision, not a default. */
+  decidedByPerson: boolean;
+  decisionReason: string | null;
+  /** It is in the books. False while it waits for approval or for the claim decision. */
+  posted: boolean;
+  vendorId: string | null;
+  vendorName: string | null;
+  vendorGstin: string | null;
+  vendorBillNumber: string | null;
+  /** The school's own GST number it was bought under. */
+  gstin: string | null;
+  /** What its expense category usually does with GST. */
+  categoryDefault: ItcChoice | null;
 }
 
 export interface TaxCodeUse {

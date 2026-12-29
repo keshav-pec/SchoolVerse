@@ -238,22 +238,22 @@ export const payrollReportQuerySchema = z.object({ month: monthSchema.optional()
 
 // ───────────────────────────────────────────────────────────── 3D expenses, vendors and GST
 
-import { EXPENSE_PAYMENT_MODES, GST_HEADS, GST_PAYMENT_KINDS, ITC_STATUSES } from '../finance-ops';
+import { EXPENSE_PAYMENT_MODES, GST_HEADS, GST_PAYMENT_KINDS, ITC_CHOICES, ITC_STATUSES } from '../finance-ops';
 import { nullableGstinSchema, PAN_PATTERN, IFSC_PATTERN } from './finance';
 
 const gstinOpt = nullableGstinSchema.optional();
 const panOpt = z.preprocess((v) => (typeof v === 'string' ? (v.trim() === '' ? null : v.trim().toUpperCase()) : v), z.string().regex(PAN_PATTERN, { message: 'A PAN has 10 characters, like ABCDE1234F.' }).nullable()).optional();
 const stateCodeOpt = z.string().trim().regex(/^[0-9]{2}$/, { message: 'A state code has 2 digits, like 03.' }).nullable().optional();
 
-export const createCategorySchema = z.object({ code: z.string().trim().toUpperCase().regex(/^[A-Z0-9_]{2,20}$/), name: requiredText('Name', 60), accountId: uuidSchema, defaultItcStatus: z.enum(ITC_STATUSES).default('NEEDS_REVIEW') }).strict();
-export const updateCategorySchema = z.object({ name: requiredText('Name', 60).optional(), accountId: uuidSchema.optional(), defaultItcStatus: z.enum(ITC_STATUSES).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional() }).strict();
+export const createCategorySchema = z.object({ code: z.string().trim().toUpperCase().regex(/^[A-Z0-9_]{2,20}$/), name: requiredText('Name', 60), accountId: uuidSchema, defaultItcStatus: z.enum(ITC_CHOICES).default('NEEDS_REVIEW') }).strict();
+export const updateCategorySchema = z.object({ name: requiredText('Name', 60).optional(), accountId: uuidSchema.optional(), defaultItcStatus: z.enum(ITC_CHOICES).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional() }).strict();
 
 export const createVendorSchema = z
   .object({ name: requiredText('Name', 100), gstin: gstinOpt, stateCode: stateCodeOpt, pan: panOpt, contactName: optionalText(80), phone: optionalText(20), bankAccountNumber: z.string().trim().regex(/^[0-9]{6,20}$/, { message: 'An account number has 6 to 20 digits.' }).optional(), bankIfsc: z.string().trim().toUpperCase().regex(IFSC_PATTERN, { message: 'An IFSC has 11 characters, like SBIN0001234.' }).optional(), bankName: optionalText(60) })
   .strict();
 export const updateVendorSchema = createVendorSchema.partial().extend({ status: z.enum(['ACTIVE', 'INACTIVE']).optional(), approvalId: uuidSchema.optional() }).strict();
 
-const expenseTax = { gstRateBps: bpsSchema.default(0), itcStatus: z.enum(ITC_STATUSES).optional() };
+const expenseTax = { gstRateBps: bpsSchema.default(0), itcStatus: z.enum(ITC_CHOICES).optional() };
 export const createExpenseSchema = z
   .object({
     categoryId: uuidSchema,
@@ -285,14 +285,25 @@ export const createVendorBillSchema = z
     date: requiredDateSchema,
     dueDate: requiredDateSchema,
     locationId: uuidSchema,
-    lines: z.array(z.object({ description: requiredText('Description', 120), categoryId: uuidSchema, taxableValuePaise: positivePaiseSchema, gstRateBps: bpsSchema.default(0), itcStatus: z.enum(ITC_STATUSES).optional() }).strict()).min(1).max(30),
+    lines: z.array(z.object({ description: requiredText('Description', 120), categoryId: uuidSchema, taxableValuePaise: positivePaiseSchema, gstRateBps: bpsSchema.default(0), itcStatus: z.enum(ITC_CHOICES).optional() }).strict()).min(1).max(30),
   })
   .strict();
 export const listVendorBillsQuerySchema = paginationQuerySchema.extend({ state: z.string().trim().max(60).optional(), vendorId: uuidSchema.optional(), open: z.coerce.boolean().optional() });
 export const createVendorPaymentSchema = z.object({ vendorId: uuidSchema, bankAccountId: uuidSchema, paidOn: optionalDateSchema, reference: requiredText('Reference', 60), allocations: z.array(z.object({ billId: uuidSchema, amountPaise: positivePaiseSchema }).strict()).min(1).max(30) }).strict();
 export const agingQuerySchema = z.object({ asOf: optionalDateSchema });
 
-export const itcReviewSchema = z.object({ lineIds: z.array(uuidSchema).min(1).max(100), decision: z.enum(['ELIGIBLE', 'NOT_ELIGIBLE']), reason: requiredText('Reason', 300) }).strict();
+/** Claim, Claim Part or Don't Claim for one or many purchases. Claim Part needs an amount (one line only) or a share for every line. */
+export const itcReviewSchema = z
+  .object({ lineIds: z.array(uuidSchema).min(1).max(100), decision: z.enum(['ELIGIBLE', 'PARTIAL', 'NOT_ELIGIBLE']), claimPaise: positivePaiseSchema.optional(), shareBps: z.number().int().min(1, { message: 'Enter a share above 0%.' }).max(9999, { message: 'Enter a share below 100%, or choose Claim.' }).optional(), reason: requiredText('Reason', 300) })
+  .strict()
+  .superRefine((v, ctx) => {
+    const issue = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
+    if (v.decision !== 'PARTIAL') {
+      if (v.claimPaise !== undefined || v.shareBps !== undefined) issue('decision', 'An amount or a share is only for Claim Part.');
+    } else if ((v.claimPaise === undefined) === (v.shareBps === undefined)) issue('claimPaise', 'Enter the amount to claim, or the share to claim.');
+    else if (v.claimPaise !== undefined && v.lineIds.length > 1) issue('claimPaise', 'An amount is for one purchase. Use a share for several.');
+  });
+export type ItcReviewData = z.output<typeof itcReviewSchema>;
 export const listTaxLinesQuerySchema = paginationQuerySchema.extend({ itcStatus: z.enum(ITC_STATUSES).optional(), month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional() });
 export const createGstPaymentSchema = z
   .object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), kind: z.enum(GST_PAYMENT_KINDS), head: z.enum(GST_HEADS), amountPaise: positivePaiseSchema, bankAccountId: uuidSchema.optional(), challanRef: optionalText(60), paidOn: optionalDateSchema })

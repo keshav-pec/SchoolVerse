@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FINANCE_BUNDLE_PERMISSIONS, GST_DATA_CLASSIFICATION, gstinCheckOk, type AddGstRateDTO, type AdjustmentResultDTO, type BillPaperDTO, type BillingRunDTO, type BillingValidationDTO, type ExpenseDTO, type FeeDocumentDTO, type FeeHeadDTO, type FeePlanDTO,
+  FINANCE_BUNDLE_PERMISSIONS, GST_DATA_CLASSIFICATION, gstinCheckOk, type AddGstRateDTO, type AdjustmentResultDTO, type BillPaperDTO, type BillingRunDTO, type BillingValidationDTO, type ExpenseDTO, type FeeDocumentDTO, type FeeHeadDTO,
   type GstDeterminationDTO, type GstProfileDTO, type GstRegistrationDTO, type ParentStudentFeesDTO, type ReportDTO, type TaxCodeDTO, type VendorBillDTO,
 } from '@shared';
 import { TaxLine } from '../src/modules/finance/accounting/models';
 import { FinanceAudit, JournalLine } from '../src/modules/finance/core/models';
 import { headingOf } from '../src/modules/finance/fees/documents';
 import { FeeDocument, FeeDocumentLine } from '../src/modules/finance/fees/models';
-import { GstProfile, GstRateVersion, GstRegistration } from '../src/modules/gst/models';
+import { Gst2bDocument, Gst2bImport, GstProfile, GstPurchaseMatch, GstRateVersion, GstRegistration } from '../src/modules/gst/models';
 import {
-  activatedParent, API, billOf, collect, created, DEMO_GSTIN, enrolled, expectClassified, expectError, finalise, getOk, gstAnswers, gstSchool, issueMonth, key, money, newRun, nextPhone, ok, openShift, patch, payrollSchool, post, seededSchool, staffWith, today, trial, useTestDatabase, withKey, worker,
+  activatedParent, API, billOf, collect, created, DEMO_GSTIN, enrolled, expectClassified, expectError, finalise, getOk, gstAnswers, gstSchool, issueMonth, key, money, newRun, nextPhone, ok, openShift, mixedBill, mixedStudent, patch, payrollSchool, post, seededSchool, staffWith, today, trial, useTestDatabase, withKey, worker,
   type GstSchool,
 } from './helpers';
 
@@ -24,20 +24,6 @@ const profile = (t: { agent: GstSchool['agent'] }) => getOk<GstProfileDTO>(t, '/
 const document = (t: GstSchool, id: string) => getOk<FeeDocumentDTO>(t, `/fee-documents/${id}`);
 const setRate = (t: GstSchool, body: Record<string, unknown>) => post(t, `/gst/tax-codes/${t.taxCodes.GST_5!.taxCodeId}/rates`, body);
 
-/** A student whose own plan is ₹5,000 exempt tuition a month and a ₹1,000 uniform in April. */
-async function mixedStudent(t: GstSchool, over: Record<string, unknown> = {}) {
-  const kid = await enrolled(t, '2026-04-01', over);
-  const line = (feeHeadId: string, rupees: number, frequency: string) => ({ feeHeadId, amountPaise: money(rupees), frequency, dueDay: 10 });
-  const plan = await created<FeePlanDTO>(await post(t, '/fee-plans', { name: 'Tuition and uniform', sessionId: t.sessionId, appliesTo: { locationIds: [t.moh.locationId], classIds: [], studentType: 'ALL', studentId: kid.studentId }, autoAssign: false, items: [line(t.heads.tuition.feeHeadId, 5000, 'MONTHLY'), line(t.heads.uniform.feeHeadId, 1000, 'ONE_TIME')] }));
-  await post(t, `/fee-plan-versions/${plan.latestVersion!.versionId}/publish`).expect(200);
-  await patch(t, `/students/${kid.studentId}/assignment`, { planVersionId: plan.latestVersion!.versionId, reason: 'Buys the uniform here' }).expect(200);
-  return kid;
-}
-async function mixedBill(t: GstSchool, over: Record<string, unknown> = {}) {
-  const kid = await mixedStudent(t, over);
-  await issueMonth(t, APRIL, '2026-04-05');
-  return { kid, bill: await document(t, (await billOf(t, kid.studentId, APRIL)).documentId) };
-}
 const debit = (t: GstSchool, documentId: string, rupees = 1000) => post(t, `/fee-documents/${documentId}/adjustments`, { type: 'DEBIT_NOTE', reason: 'Another uniform', lines: [{ feeHeadId: t.heads.uniform.feeHeadId, description: 'Uniform', amountPaise: money(rupees) }] });
 
 describe('GST Setup: the answers and what they lead to', () => {
@@ -385,6 +371,6 @@ describe('who may see and change it', () => {
   });
 
   it('every stored field of the GST collections has a data class', () => {
-    expectClassified(GST_DATA_CLASSIFICATION, { gst_profile: GstProfile, gst_registration: GstRegistration, gst_rate_version: GstRateVersion });
+    expectClassified(GST_DATA_CLASSIFICATION, { gst_profile: GstProfile, gst_registration: GstRegistration, gst_rate_version: GstRateVersion, gst_2b_import: Gst2bImport, gst_2b_document: Gst2bDocument, gst_purchase_match: GstPurchaseMatch });
   });
 });

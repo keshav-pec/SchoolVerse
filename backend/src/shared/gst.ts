@@ -175,3 +175,241 @@ export interface BillPaperDTO {
   paidPaise: number;
   balancePaise: number;
 }
+
+// ───────────────────────────────────────────────────────────── purchases, credit and the government file (Part 3)
+
+/** CGST, SGST (or UTGST) and IGST kept apart, because credit of one can't always pay another. */
+export interface GstHeads {
+  cgstPaise: number;
+  sgstPaise: number;
+  igstPaise: number;
+}
+
+/** TEMPLATE: our CSV. PORTAL_JSON: the file the GST portal gives, which was never tried with a real one. */
+export const GST_FILE_SOURCES = ['TEMPLATE', 'PORTAL_JSON'] as const;
+export type GstFileSource = (typeof GST_FILE_SOURCES)[number];
+export const GST_FILE_UNTESTED_NOTE = 'Read from the portal\'s JSON file. This was not tested with a real file, so compare a few bills with the portal.';
+export const GST_FILE_DOC_TYPES = ['INVOICE', 'DEBIT_NOTE', 'CREDIT_NOTE'] as const;
+export type GstFileDocType = (typeof GST_FILE_DOC_TYPES)[number];
+
+export interface GstFileDTO {
+  importId: string;
+  gstin: string;
+  month: string;
+  source: GstFileSource;
+  /** Said plainly when the reader was never tried with a real file. */
+  note: string | null;
+  fileName: string;
+  rowCount: number;
+  uploadedByName: string | null;
+  uploadedAt: string;
+  /** REPLACED: a newer file for the same month took its place. */
+  state: 'ACTIVE' | 'REPLACED';
+}
+
+/** What comparing our purchases with the government file found. */
+export const MATCH_RESULTS = ['MATCHED', 'DIFFERENT', 'NOT_IN_FILE', 'NOT_IN_BOOKS', 'NO_DETAILS'] as const;
+export type MatchResult = (typeof MATCH_RESULTS)[number];
+export const MATCH_RESULT_LABELS: Record<MatchResult, string> = {
+  MATCHED: 'Matched', DIFFERENT: 'Amounts differ', NOT_IN_FILE: 'Not in the government file', NOT_IN_BOOKS: 'Not in our books', NO_DETAILS: 'Can\'t be compared',
+};
+/** SAME_BILL confirms a suggestion, NOT_SAME_BILL refuses it. ACCEPT_DIFFERENCE and NOT_OURS need a reason. */
+export const MATCH_ACTIONS = ['SAME_BILL', 'NOT_SAME_BILL', 'ACCEPT_DIFFERENCE', 'NOT_OURS'] as const;
+export type MatchAction = (typeof MATCH_ACTIONS)[number];
+
+/** READY: used in the return of `month`. WAITING: claimed, but not in the government file yet, or something must be checked first. */
+export type CreditState = 'READY' | 'WAITING' | 'NOT_DECIDED' | 'NOT_CLAIMED';
+
+/** "₹2,000 of ₹4,02,000 sold in November had GST. That is 0.5%." Null shares mean nothing was sold that month. */
+export interface ClaimShareDTO {
+  month: string;
+  taxablePaise: number;
+  allPaise: number;
+  shareBps: number | null;
+  sum: string;
+}
+
+export interface ClaimSuggestionDTO {
+  decision: 'ELIGIBLE' | 'PARTIAL' | 'NOT_ELIGIBLE';
+  /** Claim Part only: what the share comes to. */
+  claimPaise: number | null;
+  reason: string;
+}
+
+export interface GstPurchaseLineDTO extends GstHeads {
+  lineId: string;
+  /** `expense` or `vendor_bill`, and its id, to open it. */
+  sourceType: string;
+  sourceId: string;
+  sourceNumber: string;
+  date: string;
+  taxableValuePaise: number;
+  rateBps: number;
+  taxPaise: number;
+  itcStatus: 'ELIGIBLE' | 'NOT_ELIGIBLE' | 'NEEDS_REVIEW' | 'PARTIAL';
+  claimPaise: number;
+  givenUpPaise: number;
+  decisionReason: string | null;
+  /** False while the expense or bill waits for approval. */
+  posted: boolean;
+  /** Why it can't be claimed at all: "the vendor has no GST number". */
+  cannotClaim: string | null;
+  /** Only on a line that waits for a decision. A person always confirms it. */
+  suggestion: ClaimSuggestionDTO | null;
+}
+
+/** One side of a comparison. */
+export interface GstBillSideDTO extends GstHeads {
+  number: string | null;
+  date: string;
+  taxableValuePaise: number;
+  taxPaise: number;
+}
+
+/** One supplier's bill: ours, the government's, or both next to each other. */
+export interface GstPurchaseDTO {
+  /** Stays the same while the bill does. */
+  key: string;
+  month: string;
+  result: MatchResult;
+  /** A person should look at it. */
+  needsCheck: boolean;
+  /** One plain sentence. */
+  message: string;
+  vendorGstin: string | null;
+  vendorName: string | null;
+  ours: (GstBillSideDTO & { lines: GstPurchaseLineDTO[] }) | null;
+  government: (GstBillSideDTO & { documentId: string; type: GstFileDocType; month: string; creditAllowed: boolean; creditNote: string | null }) | null;
+  /** Our GST minus the government's. */
+  differencePaise: number;
+  /** On a government bill we don't have: a purchase of ours that looks like it. Only a person can say so. */
+  possible: { sourceType: string; sourceId: string; sourceNumber: string; billNumber: string | null; date: string; taxPaise: number; why: string } | null;
+  decision: { matchId: string; action: MatchAction; reason: string | null; decidedByName: string | null; decidedAt: string } | null;
+  credit: GstHeads & { state: CreditState; totalPaise: number; /** The return month that uses it. */ month: string | null };
+}
+
+export interface GstPurchaseListDTO {
+  registrationId: string;
+  gstin: string;
+  month: string;
+  /** Null until the month's government file is uploaded. */
+  file: GstFileDTO | null;
+  counts: Record<MatchResult, number> & { all: number; toCheck: number };
+  share: ClaimShareDTO;
+  items: GstPurchaseDTO[];
+}
+
+export interface GstUploadResultDTO {
+  file: GstFileDTO;
+  counts: GstPurchaseListDTO['counts'];
+}
+
+/** MUST_FIX stops a return. CHECK can be accepted with a reason. INFO is only good to know and is never counted. */
+export const GST_ATTENTION_LEVELS = ['MUST_FIX', 'CHECK', 'INFO'] as const;
+export type GstAttentionLevel = (typeof GST_ATTENTION_LEVELS)[number];
+export const GST_ATTENTION_KEYS = [
+  'TAX_CODE_MISSING', 'HSN_MISSING', 'GST_NUMBER_MISSING', 'CLAIM_NOT_DECIDED', 'BOOKS_DIFFER',
+  'AMOUNTS_DIFFER', 'NOT_IN_BOOKS', 'POSSIBLE_MATCH', 'CLAIM_WITHOUT_DETAILS', 'CREDIT_NOT_ALLOWED', 'CREDIT_WAITING', 'SETUP_OLD',
+] as const;
+export type GstAttentionKey = (typeof GST_ATTENTION_KEYS)[number];
+
+export interface GstAttentionItemDTO {
+  id: string;
+  key: GstAttentionKey;
+  level: GstAttentionLevel;
+  /** Null: about the setup, not about one month. */
+  month: string | null;
+  title: string;
+  detail: string;
+  /** How much GST it affects. Null when it is not about an amount. */
+  taxPaise: number | null;
+  fix: { label: string; path: string };
+}
+
+export interface GstAttentionDTO {
+  month: string | null;
+  gstin: string | null;
+  /** Must fix plus please check. */
+  total: number;
+  counts: { mustFix: number; check: number; info: number };
+  items: GstAttentionItemDTO[];
+}
+
+export interface GstMonthSummaryDTO {
+  registrationId: string;
+  gstin: string;
+  month: string;
+  sales: { withGstPaise: number; exemptPaise: number };
+  gstOnSales: GstHeads & { totalPaise: number };
+  credit: {
+    /** Claimed and in the government file, used in this month. */
+    thisMonth: GstHeads & { totalPaise: number };
+    /** Left over from earlier months. */
+    earlierPaise: number;
+    /** Claimed, but not ready to use. */
+    waitingPaise: number;
+  };
+  toPay: GstHeads & { totalPaise: number };
+  file: GstFileDTO | null;
+  attention: GstAttentionDTO['counts'];
+}
+
+export const GST_RECORD_TYPES = ['sales', 'purchases', 'hsn'] as const;
+export type GstRecordType = (typeof GST_RECORD_TYPES)[number];
+
+/** One line of a bill, credit note or debit note. Amounts are negative on a credit note. */
+export interface GstSaleRecordDTO extends GstHeads {
+  lineId: string;
+  sourceType: string;
+  sourceId: string;
+  number: string;
+  document: string;
+  date: string;
+  description: string;
+  kind: TaxCategory;
+  rateBps: number;
+  hsnSac: string | null;
+  taxableValuePaise: number;
+  taxPaise: number;
+  gstin: string | null;
+}
+
+export interface GstPurchaseRecordDTO extends GstHeads {
+  lineId: string;
+  sourceType: string;
+  sourceId: string;
+  number: string;
+  date: string;
+  vendorName: string | null;
+  vendorGstin: string | null;
+  billNumber: string | null;
+  rateBps: number;
+  taxableValuePaise: number;
+  taxPaise: number;
+  itcStatus: GstPurchaseLineDTO['itcStatus'];
+  claimPaise: number;
+  result: MatchResult;
+  creditMonth: string | null;
+  gstin: string | null;
+}
+
+export interface GstHsnRecordDTO extends GstHeads {
+  hsnSac: string | null;
+  unit: string | null;
+  kind: TaxCategory;
+  rateBps: number;
+  quantity: number;
+  taxableValuePaise: number;
+  taxPaise: number;
+}
+
+export interface GstRecordsDTO<T> {
+  month: string;
+  gstin: string;
+  total: number;
+  page: number;
+  pageSize: number;
+  /** For every record the filters found, not only this page. */
+  totals: GstHeads & { taxableValuePaise: number; taxPaise: number };
+  items: T[];
+}

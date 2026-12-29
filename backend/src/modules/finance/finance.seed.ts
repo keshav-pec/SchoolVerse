@@ -12,7 +12,7 @@ import { addMonths, financeCtx } from './core/context';
 import { setAccess, createFinancialYear } from './core/setup.service';
 import { useStandardSetup } from './core/standard-setup.service';
 import { AccessGrant, AccountingPeriod, ApprovalPolicy, ApprovalRequest, BankAccount, CashAccount, ChartAccount, FinanceAudit, FinanceCounter, FinancialYear, JournalEntry, JournalLine, LegalEntity, TaxCode } from './core/models';
-import { GstProfile, GstRateVersion, GstRegistration } from '../gst/models';
+import { Gst2bDocument, Gst2bImport, GstProfile, GstPurchaseMatch, GstRateVersion, GstRegistration } from '../gst/models';
 import { createRegistration, saveProfile } from '../gst/setup.service';
 import { createTaxCode, listTaxCodes } from '../gst/tax-codes.service';
 import './gst-sources';
@@ -28,7 +28,7 @@ import { BillingRun, BillingRunRow, ConcessionAward, ConcessionPolicy, FeeDocume
 /** Every finance collection, so the demo reset can clear a tenant. Immutable ones go through the raw collection (the model refuses deletes). */
 const FINANCE_MODELS = [
   LegalEntity, AccessGrant, FinancialYear, AccountingPeriod, ChartAccount, BankAccount, CashAccount, JournalEntry, JournalLine, ApprovalPolicy, ApprovalRequest, FinanceAudit, FinanceCounter, TaxCode,
-  FeeHead, FeePlan, FeePlanVersion, FeePlanItem, StudentFeeAssignment, ConcessionPolicy, ConcessionAward, LateFeePolicy, BillingRun, BillingRunRow, FeeDocument, FeeDocumentLine, StudentLedgerEntry, FinancialAdjustment, GstProfile, GstRegistration, GstRateVersion,
+  FeeHead, FeePlan, FeePlanVersion, FeePlanItem, StudentFeeAssignment, ConcessionPolicy, ConcessionAward, LateFeePolicy, BillingRun, BillingRunRow, FeeDocument, FeeDocumentLine, StudentLedgerEntry, FinancialAdjustment, GstProfile, GstRegistration, GstRateVersion, Gst2bImport, Gst2bDocument, GstPurchaseMatch,
 ];
 export async function wipeFinanceTenant(tenantId: string) {
   await Promise.all([...FINANCE_MODELS, ...FINANCE_OPS_MODELS].map((m) => m.collection.deleteMany({ tenantId })));

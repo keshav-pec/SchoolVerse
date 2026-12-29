@@ -42,7 +42,7 @@ function ItcReview() {
   const lines = useTaxLines({ itcStatus: 'NEEDS_REVIEW' });
   const [picked, setPicked] = useState<string[]>([]);
   const [reason, setReason] = useState('');
-  const decide = useFinanceMutation((decision: 'ELIGIBLE' | 'NOT_ELIGIBLE') => spendApi.reviewItc({ lineIds: picked, decision, reason: reason.trim() }), { success: (r) => `${r.updated} ${r.updated === 1 ? 'line' : 'lines'} decided.` });
+  const decide = useFinanceMutation((decision: 'ELIGIBLE' | 'NOT_ELIGIBLE') => spendApi.reviewItc({ lineIds: picked, decision, reason: reason.trim() }), { success: (r) => `${r.decided} ${r.decided === 1 ? 'line' : 'lines'} decided.` });
   const items = lines.data?.items ?? [];
   const needs = [!picked.length && 'A purchase (tick at least one)', !reason.trim() && 'Reason'];
   const done = () => {
@@ -181,7 +181,7 @@ function NeedsReview() {
       {groups.length > 0 && (
         <>
           <p className="mb-2 text-[15px]" data-testid="tax-headline">
-            {groups.map((g) => `${g.count} ${g.title.toLowerCase()}`).join(', ')}
+            {groups.map((g) => `${g.count} ${g.title.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}`).join(', ')}
           </p>
           <ul className="mb-3 space-y-1 text-sm">
             {groups

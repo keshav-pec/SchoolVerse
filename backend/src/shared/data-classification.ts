@@ -510,7 +510,7 @@ export const FINANCE_OPS_DATA_CLASSIFICATION = {
   payroll_disbursement_item: { ...IDS, ...mark('INTERNAL', 'batchId', 'employeeId', 'journalId', 'paidOn', 'recordedBy', 'retryOfId', 'runEmployeeId', 'runId', 'status', 'verified', 'verifiedAt', 'verifiedBy'), ...mark('RESTRICTED', 'amountPaise', 'evidenceNote', 'mode', 'reason', 'reference') },
   expense_category: { ...IDS, ...mark('INTERNAL', 'accountId', 'code', 'defaultItcStatus', 'name', 'status') },
   finance_vendor: { ...IDS, ...mark('INTERNAL', 'bankIfsc', 'bankLast4', 'bankName', 'gstin', 'name', 'stateCode', 'status'), ...mark('PERSONAL', 'contactName', 'phone'), ...mark('RESTRICTED', 'bankAccountEnc', 'pan') },
-  tax_line: { ...IDS, ...mark('INTERNAL', 'cgstPaise', 'date', 'decidedBy', 'decisionReason', 'igstPaise', 'itcStatus', 'locationId', 'month', 'rateBps', 'sgstPaise', 'sourceId', 'sourceNumber', 'sourceType', 'taxPaise', 'taxableValuePaise', 'vendorId', 'voided', 'vendorGstin', 'vendorBillNumber', 'gstin') },
+  tax_line: { ...IDS, ...mark('INTERNAL', 'cgstPaise', 'date', 'decidedBy', 'decisionReason', 'igstPaise', 'itcStatus', 'locationId', 'month', 'rateBps', 'sgstPaise', 'sourceId', 'sourceNumber', 'sourceType', 'taxPaise', 'taxableValuePaise', 'vendorId', 'voided', 'vendorGstin', 'vendorBillNumber', 'gstin', 'claimPaise', 'giveUps') },
   expense_record: { ...IDS, ...mark('INTERNAL', 'approvedAt', 'approvedBy', 'bankAccountId', 'cashAccountId', 'categoryId', 'date', 'description', 'journalId', 'locationId', 'needsApproval', 'number', 'paymentMode', 'rejectReason', 'reversalReason', 'state', 'taxPaise', 'taxableValuePaise', 'totalPaise', 'vendorId', 'vendorBillNumber'), ...mark('SECRET', 'evidenceKey') },
   vendor_bill: { ...IDS, ...mark('INTERNAL', 'approvedAt', 'approvedBy', 'balancePaise', 'date', 'dueDate', 'journalId', 'lines', 'locationId', 'needsApproval', 'number', 'paidPaise', 'rejectReason', 'state', 'taxPaise', 'taxableValuePaise', 'totalPaise', 'vendorBillNumber', 'vendorId') },
   vendor_payment: { ...IDS, ...mark('INTERNAL', 'allocations', 'amountPaise', 'bankAccountId', 'journalId', 'number', 'paidOn', 'reference', 'referenceNorm', 'vendorId') },
@@ -519,11 +519,14 @@ export const FINANCE_OPS_DATA_CLASSIFICATION = {
   finance_close_run: { ...IDS, ...mark('INTERNAL', 'action', 'approvalId', 'checks', 'doneBy', 'periodCode', 'periodId', 'reason', 'warningReason') },
 } as const satisfies Record<string, Record<string, DataClass>>;
 
-/** Module 8 (GST) setup collections. The GST details of a bill or a purchase are on `fee_document_line` and `tax_line` above. */
+/** Module 8 (GST) collections. The GST details of a bill or a purchase are on `fee_document_line` and `tax_line` above. */
 export const GST_DATA_CLASSIFICATION = {
   gst_profile: { ...IDS, ...mark('INTERNAL', 'registered', 'sells', 'recognised', 'note', 'reviewedOn', 'reviewedBy') },
   gst_registration: { ...IDS, ...mark('INTERNAL', 'gstin', 'stateCode', 'startDate', 'endDate', 'locationIds', 'filing', 'seriesNo') },
   gst_rate_version: { ...IDS, ...mark('INTERNAL', 'taxCodeId', 'rateBps', 'effectiveFrom') },
+  gst_2b_import: { ...IDS, ...mark('INTERNAL', 'gstin', 'month', 'source', 'fileName', 'fileHash', 'rowCount', 'state', 'importedBy', 'replacedBy'), ...mark('SECRET', 'fileKey') },
+  gst_2b_document: { ...IDS, ...mark('INTERNAL', 'importId', 'gstin', 'month', 'vendorGstin', 'vendorName', 'type', 'number', 'date', 'taxableValuePaise', 'cgstPaise', 'sgstPaise', 'igstPaise', 'creditAllowed', 'creditNote') },
+  gst_purchase_match: { ...IDS, ...mark('INTERNAL', 'decisionKey', 'docKey', 'action', 'purchaseRef', 'gstin', 'reason', 'ourTaxPaise', 'theirTaxPaise', 'decidedBy') },
 } as const satisfies Record<string, Record<string, DataClass>>;
 
 /** Finance DTO kinds. A bank account DTO is INTERNAL only: the number is a masked last four. A parent sees PERSONAL money of their own child, never RESTRICTED. */

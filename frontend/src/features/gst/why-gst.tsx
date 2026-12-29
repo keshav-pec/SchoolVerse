@@ -145,7 +145,9 @@ export function WhyFeeType({ head }: { head: Pick<FeeHeadDTO, 'taxCodeId'> }) {
 }
 
 function purchaseOutcome(l: TaxLineDTO) {
+  if (l.givenUpPaise > 0) return `The school claimed this GST, then gave up ${formatMoney(l.givenUpPaise)} of it. That part was added to the cost.`;
   if (l.itcStatus === 'ELIGIBLE') return 'The school claims this GST back. It is set off against the GST the school owes.';
+  if (l.itcStatus === 'PARTIAL') return `The school claims ${formatMoney(l.claimPaise)} of this GST back. The rest is added to the cost.`;
   if (l.itcStatus === 'NEEDS_REVIEW') return 'Someone must still decide whether the school claims this GST back.';
   return l.gstin ? 'The school does not claim this GST back, so it is added to the cost.' : 'The school has no GST number for this campus, so the GST is added to the cost.';
 }

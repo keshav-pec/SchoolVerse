@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 import { CookieAccessInfo } from 'cookiejar';
 import request from 'supertest';
-import { DEFAULT_TIMEZONE, permissionsFor, SYSTEM_FIELDS, type AcademicSessionDTO, type AccountDTO, type AuditEventDTO, type BankAccountDTO, type BellGenerateResultDTO, type TimetableVersionDTO, type BillingCommitDTO, type BillingRunDTO, type BillingValidationDTO, type CollectionResultDTO, type CreateStudentResultDTO, type EmployeeProfileDTO, type FeeDocumentListDTO, type FeeHeadDTO, type FeePlanDTO, type FinancialYearDTO, type LocationDetailDTO, type PayrollRunDTO, type Role, type RunEmployeeDTO, type RunLineDTO, type SalaryComponentDTO, type SalaryStructureDTO, type SchoolDTO, type SessionStatus, type StatutoryRuleDTO, type SubjectOfferingDTO, type TaxCodeDTO, type TrialBalanceDTO } from '@shared';
+import { DEFAULT_TIMEZONE, permissionsFor, SYSTEM_FIELDS, type AcademicSessionDTO, type AccountDTO, type AuditEventDTO, type BankAccountDTO, type BellGenerateResultDTO, type TimetableVersionDTO, type BillingCommitDTO, type BillingRunDTO, type BillingValidationDTO, type CollectionResultDTO, type CreateStudentResultDTO, type EmployeeProfileDTO, type FeeDocumentDTO, type FeeDocumentListDTO, type FeeHeadDTO, type FeePlanDTO, type FinancialYearDTO, type LocationDetailDTO, type PayrollRunDTO, type Role, type RunEmployeeDTO, type RunLineDTO, type SalaryComponentDTO, type SalaryStructureDTO, type SchoolDTO, type SessionStatus, type StatutoryRuleDTO, type SubjectOfferingDTO, type TaxCodeDTO, type TrialBalanceDTO } from '@shared';
 import type { ServiceContext } from '../src/platform/rbac/tenant-context';
 import { afterAll, beforeAll, beforeEach, expect, inject } from 'vitest';
 import { createApp } from '../src/app';
@@ -764,6 +764,21 @@ export const gstSchool = cached(async function gstSchool(options: { gst?: boolea
   return { ...t, vendorId: vendor.vendorId, categoryId };
 });
 export type GstSchool = Awaited<ReturnType<typeof gstSchool>>;
+
+/** A student whose own plan is ₹5,000 exempt tuition a month and a ₹1,000 uniform in April. */
+export async function mixedStudent(t: GstSchool, over: Record<string, unknown> = {}) {
+  const kid = await enrolled(t, '2026-04-01', over);
+  const line = (feeHeadId: string, rupees: number, frequency: string) => ({ feeHeadId, amountPaise: money(rupees), frequency, dueDay: 10 });
+  const plan = await created<FeePlanDTO>(await post(t, '/fee-plans', { name: 'Tuition and uniform', sessionId: t.sessionId, appliesTo: { locationIds: [t.moh.locationId], classIds: [], studentType: 'ALL', studentId: kid.studentId }, autoAssign: false, items: [line(t.heads.tuition.feeHeadId, 5000, 'MONTHLY'), line(t.heads.uniform.feeHeadId, 1000, 'ONE_TIME')] }));
+  await post(t, `/fee-plan-versions/${plan.latestVersion!.versionId}/publish`).expect(200);
+  await patch(t, `/students/${kid.studentId}/assignment`, { planVersionId: plan.latestVersion!.versionId, reason: 'Buys the uniform here' }).expect(200);
+  return kid;
+}
+export async function mixedBill(t: GstSchool, over: Record<string, unknown> = {}) {
+  const kid = await mixedStudent(t, over);
+  await issueMonth(t, '2026-04', '2026-04-05');
+  return { kid, bill: await getOk<FeeDocumentDTO>(t, `/fee-documents/${(await billOf(t, kid.studentId, '2026-04')).documentId}`) };
+}
 
 // ───────────────────────────────────────────────────────────── payroll (Module 7): calls under /payroll, and a school ready to pay salaries
 

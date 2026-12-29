@@ -9,6 +9,8 @@ import { createExpense, createVendor, createVendorBill, listCategories } from '.
 import * as bankingModels from './banking/models';
 import { autoMatch } from './banking/reconcile.service';
 import { importStatement } from './banking/statement.service';
+import { TEMPLATE_HEADER } from '../gst/file-2b';
+import { importFile } from '../gst/purchases.service';
 import * as collectionModels from './collections/models';
 import { createClaim, createCollection, verifyClaim, verifyCollection } from './collections/collection.service';
 import { closePeriod } from './accounting/close.service';
@@ -42,7 +44,8 @@ const dmy = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice
  *   bank account: the payroll run opens with exactly two people who need action. The PF, ESI and PT rules stay demo values;
  * - money waiting: a payment reported at the office (staff claim) and a UPI payment entered at the counter, both not verified yet;
  * - a State Bank statement with five lines: the two payments, an SMS charge, interest, and an unknown credit nobody can explain;
- * - a vendor, a posted electricity expense and a supplies purchase whose GST waits for a "claim or not" decision.
+ * - a vendor, a posted electricity expense and a supplies purchase whose GST waits for a "claim or not" decision;
+ * - last month's purchases next to an uploaded government file, with one of each result (see `seedLastMonthPurchases`).
  *
  * `clean` (what `npm run seed` uses) finishes all of that instead: everyone has a salary and this month's days, the PF/ESI/PT rules
  * are approved, both payments are verified and matched to the bank statement, the GST is claimed, and every finished month is closed.
@@ -117,7 +120,41 @@ export async function seedFinanceOpsDemo(
   await createExpense(ctx, { categoryId: cat('UTILITIES'), taxableValuePaise: 320_000, date: shift(today, -3), description: 'Electricity bill', locationId: input.mohaliId, paymentMode: 'BANK', bankAccountId: input.bankAccountId, gstRateBps: 0 });
   await createExpense(ctx, { categoryId: cat('SUPPLIES'), taxableValuePaise: 500_000, date: shift(today, -2), description: 'Lab bulbs and wiring', vendorId: vendor.vendorId, vendorBillNumber: 'SE/2026/117', locationId: input.mohaliId, paymentMode: 'UNPAID', gstRateBps: 1800, itcStatus: 'NEEDS_REVIEW' });
   await createVendorBill(ctx, { vendorId: vendor.vendorId, vendorBillNumber: 'SE/2026/118', date: shift(today, -5), dueDate: shift(today, 25), locationId: input.mohaliId, lines: [{ description: 'Annual electrical maintenance', categoryId: cat('MAINTENANCE'), taxableValuePaise: 3_000_000, gstRateBps: 0 }] });
+  await seedLastMonthPurchases(ctx, { ...ctx, userId: input.userIdsByEmail['accounts@greenfield.demo']! }, { ...input, today, vendorId: vendor.vendorId, categoryId: cat('SUPPLIES') }, opts);
   return { employees: salaries.length };
+}
+
+/**
+ * Last month's purchases and the government file for them, uploaded by the accountant. Clean: two bills, both in the file with the same
+ * amounts, so nothing is left to fix. Otherwise one of each result: matched, amounts differ, not in the file, not in our books, and a bill
+ * whose number has two digits the other way round, which is only suggested. Returns the bank lines of what was paid.
+ */
+async function seedLastMonthPurchases(ctx: ServiceContext, office: ServiceContext, input: { mohaliId: string; bankAccountId: string; today: string; vendorId: string; categoryId: string }, opts: { clean?: boolean }): Promise<string[]> {
+  const month = addMonths(input.today.slice(0, 7), -1);
+  if (month < '2026-04') return []; // the school's GST number starts in April 2026
+  const day = (n: number) => `${month}-${String(n).padStart(2, '0')}`;
+  const lines: string[] = [];
+  const buy = async (vendorId: string, bill: string, date: string, description: string, rupees: number, claim: boolean) => {
+    const e = await createExpense(ctx, { categoryId: input.categoryId, taxableValuePaise: rupees * 100, date, description, vendorId, vendorBillNumber: bill, locationId: input.mohaliId, gstRateBps: 1800, itcStatus: claim ? 'ELIGIBLE' : 'NOT_ELIGIBLE', ...(opts.clean ? { paymentMode: 'BANK' as const, bankAccountId: input.bankAccountId } : { paymentMode: 'UNPAID' as const }) });
+    const ref = `PUR${bill.replace(/[^0-9]/g, '')}`;
+    if (opts.clean) lines.push(statementLine(date, `NEFT DR ${ref}`, ref, e.totalPaise, 'OUT'));
+  };
+  const books = await createVendor(ctx, { name: 'Punjab Book House', gstin: '03BBBBB0000B1Z3', stateCode: '03', contactName: 'Simran Gill', phone: '+91 98140 11111' });
+  const row = (gstin: string, name: string, bill: string, date: string, rupees: number) => [gstin, name, bill, date, rupees, (rupees * 9) / 100, (rupees * 9) / 100, 0, 'Invoice', 'Yes'].join(',');
+  const sharma = (bill: string, date: string, rupees: number) => row('03ABCDE1234F1ZA', 'Sharma Electricals', bill, date, rupees);
+
+  await buy(input.vendorId, 'SE/2026/101', day(10), 'Lights for the uniform shop', 4000, true);
+  await buy(books.vendorId, 'PBH-0456', day(14), 'Reference books for the library', 6000, false); // for exempt teaching: never claimed, even though it is in the file
+  const rows = [sharma('SE/2026/101', day(10), 4000), row('03BBBBB0000B1Z3', 'Punjab Book House', 'PBH/456', day(14), 6000)];
+  if (!opts.clean) {
+    await buy(input.vendorId, 'SE/2026/102', day(12), 'Fans for the uniform shop', 2500, true);
+    await buy(input.vendorId, 'SE/2026/103', day(18), 'Extension boards', 1500, true); // the vendor has not reported it
+    await buy(input.vendorId, 'SE/2026/104', day(20), 'Switches', 1200, true);
+    rows.push(sharma('SE/2026/102', day(12), 2000), sharma('SE/2026/140', day(20), 1200), row('03BBBBB0000B1Z3', 'Punjab Book House', 'PBH/470', day(22), 900));
+  }
+  const csv = [['School GSTIN', '03AAAAA0000A1ZC'], ['Month', month], TEMPLATE_HEADER].map((r) => r.join(',')).concat(rows).join('\r\n');
+  await importFile(office, { buffer: Buffer.from(csv), originalname: `gstr-2b-${month}.csv` }, { month, replace: false });
+  return lines;
 }
 
 /** A statement line in the bank's CSV layout: `Date,Narration,Chq/Ref No,Withdrawal Amt,Deposit Amt`. */
@@ -131,6 +168,7 @@ const statementLine = (date: string, narration: string, ref: string, paise: numb
  *   and two who paid last month late, this week: one reported at the office yesterday and one bank transfer today;
  * - last month's payroll at both campuses: worked out, approved by approver@, paid on the month's last day and verified;
  * - spending: the electricity bill and the lab supplies (GST claimed) paid from the bank, and a vendor bill approved and not due yet;
+ * - last month's two purchases, both in the uploaded government file (see `seedLastMonthPurchases`);
  * - one bank statement with all of it, every line matched; then every finished month is closed by approver@.
  * This month is not billed and its payroll is not run: the demo does both.
  */
@@ -217,6 +255,7 @@ async function seedCleanHistory(
   lines.push(statementLine(supplies.date, 'NEFT DR SHARMA ELECTRICALS', 'SHARMA', supplies.totalPaise, 'OUT'));
   const bill = await createVendorBill(ctx, { vendorId: vendor.vendorId, vendorBillNumber: 'SE/2026/118', date: shift(today, -5), dueDate: shift(today, 25), locationId: input.mohaliId, lines: [{ description: 'Annual electrical maintenance', categoryId: cat('MAINTENANCE'), taxableValuePaise: 3_000_000, gstRateBps: 0 }] });
   if (bill.state === 'PENDING') await approveVendorBill(input.approver, bill.billId);
+  lines.push(...(await seedLastMonthPurchases(ctx, office, { ...input, vendorId: vendor.vendorId, categoryId: cat('SUPPLIES') }, { clean: true })));
 
   // ── one statement with everything, sorted by date; matched by reference, the rest confirmed by the accountant
   const csv = ['Date,Narration,Chq/Ref No,Withdrawal Amt,Deposit Amt', ...lines.sort((a, b) => toIso(a).localeCompare(toIso(b)))].join('\r\n');

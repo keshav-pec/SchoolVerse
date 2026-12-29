@@ -667,7 +667,11 @@ export interface MyPayrollSummaryDTO {
 
 // ───────────────────────────────────────────────────────────── 3D expenses, vendors and GST
 
-export const ITC_STATUSES = ['ELIGIBLE', 'NOT_ELIGIBLE', 'NEEDS_REVIEW'] as const;
+/** What a new purchase or an expense category can start with. */
+export const ITC_CHOICES = ['ELIGIBLE', 'NOT_ELIGIBLE', 'NEEDS_REVIEW'] as const;
+export type ItcChoice = (typeof ITC_CHOICES)[number];
+/** ELIGIBLE: Claim. PARTIAL: Claim Part, decided in the review with an amount. NOT_ELIGIBLE: Don't Claim. */
+export const ITC_STATUSES = [...ITC_CHOICES, 'PARTIAL'] as const;
 export type ItcStatus = (typeof ITC_STATUSES)[number];
 export const EXPENSE_PAYMENT_MODES = ['BANK', 'CASH', 'UNPAID'] as const;
 export type ExpensePaymentMode = (typeof EXPENSE_PAYMENT_MODES)[number];
@@ -686,7 +690,7 @@ export interface ExpenseCategoryDTO {
   name: string;
   accountId: string;
   accountName: string | null;
-  defaultItcStatus: ItcStatus;
+  defaultItcStatus: ItcChoice;
   status: 'ACTIVE' | 'INACTIVE';
 }
 
@@ -725,6 +729,10 @@ export interface TaxLineDTO {
   vendorBillNumber: string | null;
   /** The school's own GST number the purchase belongs to. */
   gstin: string | null;
+  /** The GST the school claims on this line now: all of it, the part that was chosen, or 0. What was given up is already taken off. */
+  claimPaise: number;
+  /** Claimed once and given up later, so it went to the cost. */
+  givenUpPaise: number;
 }
 
 export interface ExpenseDTO {
@@ -810,7 +818,7 @@ export interface GstPaymentDTO {
 
 export interface TaxReviewQueueDTO {
   total: number;
-  groups: { key: 'FEE_HEADS_WITHOUT_TAX_CODE' | 'ITC_NEEDS_REVIEW' | 'TAXABLE_WITHOUT_GSTIN' | 'GST_DOES_NOT_MATCH_LEDGER'; title: string; count: number; items: { id: string; label: string; fix: { label: string; path: string } | null }[] }[];
+  groups: { key: 'FEE_HEADS_WITHOUT_TAX_CODE' | 'ITC_NEEDS_REVIEW' | 'TAXABLE_WITHOUT_GSTIN' | 'GST_DOES_NOT_MATCH_LEDGER' | 'HSN_MISSING' | 'PURCHASES_TO_CHECK'; title: string; count: number; items: { id: string; label: string; fix: { label: string; path: string } | null }[] }[];
 }
 
 // ───────────────────────────────────────────────────────────── 3E close, reports, attention

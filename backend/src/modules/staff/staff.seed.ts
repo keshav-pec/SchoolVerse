@@ -23,7 +23,7 @@ import { uploadDocument } from './document.service';
 import { updateRestricted } from './restricted.service';
 import { createEmployee } from './employee.service';
 import { exitEmployee, changeEmployeeStatus } from './lifecycle.service';
-import { transferEmployee } from './location-assignment.service';
+import { addLocationAssignment, transferEmployee } from './location-assignment.service';
 import { departmentService, designationService } from './master.service';
 import { createResponsibility } from './responsibility.service';
 
@@ -159,6 +159,8 @@ export async function seedStaffDemo(ctx: ServiceContext, input: { mohaliId: stri
     { code: 'STF-003', category: 'NON_TEACHING_STAFF', joined: '2018-04-01', locationId: moh, department: 'ACCOUNTS', designation: 'ACCOUNTANT', manager: principal },
   );
   await responsibility(gurpreet.employeeId, moh, 'Accounts');
+  // The accountant looks after both campuses: they share one GST number, and its government file covers the whole number.
+  await addLocationAssignment(ctx, gurpreet.employeeId, { locationId: chd, effectiveFrom: '2026-04-01' });
 
   const sukhdev = await hire(
     { first: 'Sukhdev', last: 'Singh' },

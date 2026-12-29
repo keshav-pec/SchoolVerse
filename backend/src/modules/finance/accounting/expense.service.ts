@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ClientSession } from 'mongoose';
-import { MAX_DOCUMENT_BYTES, type AgingBucket, type ExpenseCategoryDTO, type ExpenseDTO, type ItcStatus, type PayablesAgingDTO, type TaxLineDTO, type VendorBillDTO, type VendorDTO, type VendorPaymentDTO } from '@shared';
+import { MAX_DOCUMENT_BYTES, type AgingBucket, type ExpenseCategoryDTO, type ExpenseDTO, type ItcChoice, type ItcReviewData, type ItcStatus, type PayablesAgingDTO, type TaxLineDTO, type VendorBillDTO, type VendorDTO, type VendorPaymentDTO } from '@shared';
 import { AppError } from '../../../core/errors';
 import { daysBetween } from '../../../core/dates';
 import { duplicateKeyFields } from '../../../db/errors';
@@ -17,16 +17,18 @@ import { checkApproval, policyNeeds, registerApprovalExecutor } from '../core/ap
 import { rolesMap } from '../core/chart.service';
 import { assertInScope, auditFinance, emitFinance, financeCtx, financeScope, fyCodeFor, nextNumber, scopeFilter, type FinanceCtx } from '../core/context';
 import { ApprovalPolicy, ApprovalRequest, BankAccount, CashAccount, ChartAccount, type ApprovalPolicyDoc, type BankAccountDoc, type CashAccountDoc } from '../core/models';
-import { formatMoney } from '../core/money';
+import { formatMoney, percentOf } from '../core/money';
 import { postJournal, reverseJournal, type PostLine } from '../core/posting';
 import { registerMatchSource } from '../banking/sources';
 import { determineWith, loadGstBook, type GstBook } from '../../gst';
+import { claimLeft, decidedClaim, sumHeads, totalOf } from '../../gst/tax';
+import { inputSides, undoGiveUps } from './itc.service';
 import { Expense, ExpenseCategory, TaxLine, Vendor, VendorBill, VendorPayment, type ExpenseCategoryDoc, type ExpenseDoc, type TaxLineDoc, type VendorBillDoc, type VendorDoc, type VendorPaymentDoc } from './models';
 
 /**
  * Expenses, vendors and their bills (FIN-13, 14; TAX-05, 06). The fast path is: amount, category, date, vendor, receipt. The system fills in the entity,
  * the period and the account from the category. Money posts only when the item is approved (if its policy needs that) AND every tax line has an
- * input-tax decision. Eligible input GST goes to the Input GST accounts; GST that cannot be claimed is added to the cost. A posted expense is
+ * input-tax decision. Claimed GST (all of it or a part) goes to the Input GST accounts; the rest is added to the cost. A posted expense is
  * never edited: it is reversed and entered again.
  */
 
@@ -57,7 +59,7 @@ async function checkExpenseAccount(f: FinanceCtx, accountId: string) {
   if (a.type !== 'EXPENSE' || !a.isPostable || a.status !== 'ACTIVE') throw AppError.validation({ accountId: 'Choose an active expense account.' });
 }
 
-export async function createCategory(ctx: ServiceContext, data: { code: string; name: string; accountId: string; defaultItcStatus: ItcStatus }): Promise<ExpenseCategoryDTO> {
+export async function createCategory(ctx: ServiceContext, data: { code: string; name: string; accountId: string; defaultItcStatus: ItcChoice }): Promise<ExpenseCategoryDTO> {
   const f = await financeCtx(ctx);
   await ensureCategories(f);
   await checkExpenseAccount(f, data.accountId);
@@ -74,7 +76,7 @@ export async function createCategory(ctx: ServiceContext, data: { code: string; 
   }
 }
 
-export async function updateCategory(ctx: ServiceContext, id: string, data: { name?: string | undefined; accountId?: string | undefined; defaultItcStatus?: ItcStatus | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }): Promise<ExpenseCategoryDTO> {
+export async function updateCategory(ctx: ServiceContext, id: string, data: { name?: string | undefined; accountId?: string | undefined; defaultItcStatus?: ItcChoice | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }): Promise<ExpenseCategoryDTO> {
   const f = await financeCtx(ctx);
   if (!(await ExpenseCategory.exists({ _id: id, tenantId: f.tenantId, legalEntityId: f.legalEntityId }))) throw AppError.notFound('Category not found.');
   if (data.accountId) await checkExpenseAccount(f, data.accountId);
@@ -152,7 +154,7 @@ interface TaxInput {
   taxableValuePaise: number;
   rateBps: number;
   vendorBillNumber: string | null;
-  itcStatus?: ItcStatus | undefined;
+  itcStatus?: ItcChoice | undefined;
 }
 
 /**
@@ -160,7 +162,7 @@ interface TaxInput {
  * into the cost and nobody is asked. A claim needs the vendor's GST number and bill number; a category that claims by default waits for a
  * person when they are missing.
  */
-function taxOf(gst: GstBook, vendor: VendorDoc | null, input: TaxInput, fallback: ItcStatus) {
+function taxOf(gst: GstBook, vendor: VendorDoc | null, input: TaxInput, fallback: ItcChoice) {
   const answer = determineWith(gst, { source: 'PURCHASE', date: input.date, locationId: input.locationId, rateBps: input.rateBps, amountPaise: input.taxableValuePaise, otherStateCode: vendor?.stateCode, otherGstin: vendor?.gstin });
   const saved = { vendorGstin: vendor?.gstin ?? null, vendorBillNumber: input.vendorBillNumber, gstin: answer.gstin };
   const result = (itcStatus: ItcStatus, decisionReason: string | null = null) => ({ ...answer.amounts!, ...saved, itcStatus, decisionReason });
@@ -174,7 +176,7 @@ function taxOf(gst: GstBook, vendor: VendorDoc | null, input: TaxInput, fallback
 
 async function taxLineDTOs(f: FinanceCtx, rows: TaxLineDoc[]): Promise<TaxLineDTO[]> {
   const vendors = new Map((await Vendor.find({ tenantId: f.tenantId, _id: { $in: rows.map((r) => r.vendorId).filter((x): x is string => !!x) } }).select('name').lean<{ _id: string; name: string }[]>()).map((v) => [v._id, v.name]));
-  return rows.map((r) => ({ lineId: r._id, sourceType: r.sourceType, sourceId: r.sourceId, sourceNumber: r.sourceNumber, date: r.date, vendorName: r.vendorId ? vendors.get(r.vendorId) ?? null : null, taxableValuePaise: r.taxableValuePaise, rateBps: r.rateBps, cgstPaise: r.cgstPaise, sgstPaise: r.sgstPaise, igstPaise: r.igstPaise, taxPaise: r.taxPaise, itcStatus: r.itcStatus, decisionReason: r.decisionReason, vendorGstin: r.vendorGstin ?? null, vendorBillNumber: r.vendorBillNumber ?? null, gstin: r.gstin ?? null }));
+  return rows.map((r) => ({ lineId: r._id, sourceType: r.sourceType, sourceId: r.sourceId, sourceNumber: r.sourceNumber, date: r.date, vendorName: r.vendorId ? vendors.get(r.vendorId) ?? null : null, taxableValuePaise: r.taxableValuePaise, rateBps: r.rateBps, cgstPaise: r.cgstPaise, sgstPaise: r.sgstPaise, igstPaise: r.igstPaise, taxPaise: r.taxPaise, itcStatus: r.itcStatus, decisionReason: r.decisionReason, vendorGstin: r.vendorGstin ?? null, vendorBillNumber: r.vendorBillNumber ?? null, gstin: r.gstin ?? null, claimPaise: totalOf(claimLeft(r)), givenUpPaise: totalOf(sumHeads(r.giveUps ?? [])) }));
 }
 
 export async function listTaxLines(ctx: ServiceContext, query: { page: number; pageSize: number; itcStatus?: ItcStatus | undefined; month?: string | undefined }) {
@@ -185,24 +187,9 @@ export async function listTaxLines(ctx: ServiceContext, query: { page: number; p
   return { items: await taxLineDTOs(f, rows), total, page: query.page, pageSize: query.pageSize };
 }
 
-/** Eligible tax goes to the Input GST accounts; GST that cannot be claimed is added to the cost, so every rupee lands somewhere. */
-function debitSides(lines: TaxLineDoc[], roles: Map<string, { _id: string }>) {
-  const need = (role: string) => {
-    const a = roles.get(role);
-    if (!a) throw new AppError('FINANCE_NOT_READY', 'The chart of accounts is missing the Input GST accounts. Use the standard chart in Finance Settings.');
-    return a._id;
-  };
-  const input: PostLine[] = [];
-  let addedToCost = 0;
-  for (const l of lines) {
-    if (l.itcStatus === 'ELIGIBLE') {
-      if (l.cgstPaise) input.push({ accountId: need('INPUT_CGST'), debitPaise: l.cgstPaise });
-      if (l.sgstPaise) input.push({ accountId: need('INPUT_SGST'), debitPaise: l.sgstPaise });
-      if (l.igstPaise) input.push({ accountId: need('INPUT_IGST'), debitPaise: l.igstPaise });
-    } else addedToCost += l.taxPaise;
-  }
-  return { input, addedToCost };
-}
+/** Claimed GST goes to the Input GST accounts; what is not claimed is added to the cost, so every rupee lands somewhere. */
+const notClaimed = (l: TaxLineDoc) => l.taxPaise - totalOf(decidedClaim(l));
+const debitSides = (lines: TaxLineDoc[], roles: Map<string, { _id: string }>) => ({ input: lines.flatMap((l) => inputSides(decidedClaim(l), roles, 'debitPaise')), addedToCost: lines.reduce((s, l) => s + notClaimed(l), 0) });
 
 // ───────────────────────────────────────────────────────────── expenses (FIN-13)
 
@@ -247,7 +234,7 @@ async function tryPostExpense(f: FinanceCtx, db: ClientSession, e: ExpenseDoc): 
   return true;
 }
 
-export async function createExpense(ctx: ServiceContext, data: { categoryId: string; taxableValuePaise: number; date: string; description: string; vendorId?: string | undefined; vendorBillNumber?: string | null | undefined; locationId: string; paymentMode: ExpenseDoc['paymentMode']; bankAccountId?: string | undefined; cashAccountId?: string | undefined; gstRateBps: number; itcStatus?: ItcStatus | undefined }): Promise<ExpenseDTO> {
+export async function createExpense(ctx: ServiceContext, data: { categoryId: string; taxableValuePaise: number; date: string; description: string; vendorId?: string | undefined; vendorBillNumber?: string | null | undefined; locationId: string; paymentMode: ExpenseDoc['paymentMode']; bankAccountId?: string | undefined; cashAccountId?: string | undefined; gstRateBps: number; itcStatus?: ItcChoice | undefined }): Promise<ExpenseDTO> {
   const f = await financeCtx(ctx);
   await ensureCategories(f);
   await assertInScope(ctx, await financeScope(ctx), data.locationId, 'expense', data.locationId);
@@ -330,6 +317,7 @@ export async function reverseExpense(ctx: ServiceContext, id: string, reason: st
   await withTransaction(async (db) => {
     const e = await scopedExpense(ctx, f, id, db);
     if (e.state !== 'POSTED' || !e.journalId) throw new AppError('COLLECTION_STATE_INVALID', 'Only a posted expense can be reversed.');
+    await undoGiveUps(f, db, 'expense', id, reason);
     await reverseJournal(f, db, e.journalId, reason, { sourceKey: `expense_rev:${id}` });
     await Expense.updateOne({ _id: id, tenantId: f.tenantId, state: 'POSTED' }, { $set: { state: 'REVERSED', reversalReason: reason } }, { session: db });
     await TaxLine.updateMany({ tenantId: f.tenantId, sourceType: 'expense', sourceId: id }, { $set: { voided: true } }, { session: db });
@@ -363,7 +351,14 @@ export async function expenseEvidence(ctx: ServiceContext, id: string): Promise<
 
 // ───────────────────────────────────────────────────────────── input tax decisions (TAX-06)
 
-export async function reviewItc(ctx: ServiceContext, data: { lineIds: string[]; decision: 'ELIGIBLE' | 'NOT_ELIGIBLE'; reason: string }): Promise<{ decided: number; posted: number }> {
+/** Claim Part: the amount that was typed, or the share of this line's GST. A share so small that nothing is left is Don't Claim. */
+function partOf(l: TaxLineDoc, data: ItcReviewData): Pick<TaxLineDoc, 'itcStatus' | 'claimPaise'> {
+  if (data.claimPaise !== undefined && data.claimPaise >= l.taxPaise) throw AppError.validation({ claimPaise: `The part must be less than the full GST of ${formatMoney(l.taxPaise)}. To claim all of it, choose Claim.` });
+  const claimPaise = data.claimPaise ?? percentOf(l.taxPaise, data.shareBps!);
+  return claimPaise === 0 ? { itcStatus: 'NOT_ELIGIBLE', claimPaise: null } : claimPaise >= l.taxPaise ? { itcStatus: 'ELIGIBLE', claimPaise: null } : { itcStatus: 'PARTIAL', claimPaise };
+}
+
+export async function reviewItc(ctx: ServiceContext, data: ItcReviewData): Promise<{ decided: number; posted: number }> {
   const f = await financeCtx(ctx);
   const scope = await financeScope(ctx);
   let posted = 0;
@@ -373,10 +368,13 @@ export async function reviewItc(ctx: ServiceContext, data: { lineIds: string[]; 
     for (const l of lines) {
       await assertInScope(ctx, scope, l.locationId, 'tax_line', l._id);
       if (l.itcStatus !== 'NEEDS_REVIEW') throw new AppError('COLLECTION_STATE_INVALID', 'This tax line was already decided. A posted entry is corrected by reversing it.');
-      if (data.decision === 'ELIGIBLE' && !(l.gstin && l.vendorGstin && l.vendorBillNumber)) throw new AppError('ITC_DETAILS_MISSING', `${l.sourceNumber} can't be claimed: it needs a vendor with a GST number and the number on the vendor's bill. Choose Don't Claim, or reject it and enter it again with them.`);
+      if (data.decision !== 'NOT_ELIGIBLE' && !(l.gstin && l.vendorGstin && l.vendorBillNumber)) throw new AppError('ITC_DETAILS_MISSING', `${l.sourceNumber} can't be claimed: it needs a vendor with a GST number and the number on the vendor's bill. Choose Don't Claim, or reject it and enter it again with them.`);
     }
-    await TaxLine.updateMany({ tenantId: f.tenantId, _id: { $in: lines.map((l) => l._id) }, itcStatus: 'NEEDS_REVIEW' }, { $set: { itcStatus: data.decision, decidedBy: ctx.userId, decisionReason: data.reason } }, { session: db });
-    await auditFinance(f, db, { action: 'itc.decided', entityType: 'tax_line', entityId: lines[0]!._id, after: { decision: data.decision, lines: lines.length, reason: data.reason } });
+    for (const l of lines) {
+      const answer = data.decision === 'PARTIAL' ? partOf(l, data) : { itcStatus: data.decision };
+      await TaxLine.updateOne({ _id: l._id, tenantId: f.tenantId, itcStatus: 'NEEDS_REVIEW' }, { $set: { ...answer, decidedBy: ctx.userId, decisionReason: data.reason } }, { session: db });
+    }
+    await auditFinance(f, db, { action: 'itc.decided', entityType: 'tax_line', entityId: lines[0]!._id, after: { decision: data.decision, claimPaise: data.claimPaise ?? null, shareBps: data.shareBps ?? null, lines: lines.length, reason: data.reason } });
     for (const sourceId of new Set(lines.map((l) => `${l.sourceType}:${l.sourceId}`))) {
       const [type, id] = sourceId.split(':') as ['expense' | 'vendor_bill', string];
       if (type === 'expense') { const e = await Expense.findOne({ _id: id, tenantId: f.tenantId }).session(db).lean<ExpenseDoc>(); if (e && (await tryPostExpense(f, db, e))) posted += 1; }
@@ -407,7 +405,7 @@ async function tryPostBill(f: FinanceCtx, db: ClientSession, b: VendorBillDoc): 
   const debits: PostLine[] = [];
   b.lines.forEach((l, i) => {
     const tl = lines.find((x) => x.sourceNumber === `${b.number}#${i + 1}`);
-    debits.push({ accountId: cats.get(l.categoryId)!.accountId, debitPaise: l.taxableValuePaise + (tl && tl.itcStatus !== 'ELIGIBLE' ? tl.taxPaise : 0), locationId: b.locationId });
+    debits.push({ accountId: cats.get(l.categoryId)!.accountId, debitPaise: l.taxableValuePaise + (tl ? notClaimed(tl) : 0), locationId: b.locationId });
   });
   const { input } = debitSides(lines, roles);
   const { journal } = await postJournal(f, db, { eventType: 'vendor_bill.posted', sourceKey: `vendor_bill:${b._id}`, accountingDate: b.date, memo: `${b.number}: vendor bill ${b.vendorBillNumber}`, sourceType: 'vendor_bill', sourceId: b._id, lines: mergeLines([...debits, ...input.map((l) => ({ ...l, locationId: b.locationId })), { accountId: roles.get('VENDOR_PAYABLE')!._id, creditPaise: b.totalPaise, vendorId: b.vendorId, locationId: b.locationId }]) });
@@ -416,7 +414,7 @@ async function tryPostBill(f: FinanceCtx, db: ClientSession, b: VendorBillDoc): 
   return true;
 }
 
-export async function createVendorBill(ctx: ServiceContext, data: { vendorId: string; vendorBillNumber: string; date: string; dueDate: string; locationId: string; lines: { description: string; categoryId: string; taxableValuePaise: number; gstRateBps: number; itcStatus?: ItcStatus | undefined }[] }): Promise<VendorBillDTO> {
+export async function createVendorBill(ctx: ServiceContext, data: { vendorId: string; vendorBillNumber: string; date: string; dueDate: string; locationId: string; lines: { description: string; categoryId: string; taxableValuePaise: number; gstRateBps: number; itcStatus?: ItcChoice | undefined }[] }): Promise<VendorBillDTO> {
   const f = await financeCtx(ctx);
   await ensureCategories(f);
   await assertInScope(ctx, await financeScope(ctx), data.locationId, 'vendor_bill', data.locationId);
@@ -486,6 +484,7 @@ export async function reverseVendorBill(ctx: ServiceContext, id: string, reason:
   await withTransaction(async (db) => {
     const b = await scopedBill(ctx, f, id, db);
     if (b.state !== 'POSTED' || b.paidPaise > 0 || !b.journalId) throw new AppError('COLLECTION_STATE_INVALID', 'Only a posted bill with no payment against it can be reversed.');
+    await undoGiveUps(f, db, 'vendor_bill', id, reason);
     await reverseJournal(f, db, b.journalId, reason, { sourceKey: `vendor_bill_rev:${id}` });
     await VendorBill.updateOne({ _id: id, tenantId: f.tenantId, state: 'POSTED', paidPaise: 0 }, { $set: { state: 'REVERSED', balancePaise: 0 } }, { session: db });
     await TaxLine.updateMany({ tenantId: f.tenantId, sourceType: 'vendor_bill', sourceId: id }, { $set: { voided: true } }, { session: db });

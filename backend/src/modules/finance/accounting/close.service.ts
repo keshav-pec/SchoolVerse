@@ -11,6 +11,7 @@ import { Employee } from '../../staff/employee.model';
 import { Location } from '../../locations/location.model';
 import { todayFor } from '../../staff/status';
 import { StudentAdmission } from '../../students/student.models';
+import { monthProblems } from '../../gst/attention.service';
 import { BankStatementLine } from '../banking/models';
 import { Collection, CashierShift, PaymentClaim, RefundRequest } from '../collections/models';
 import { issueOpeningBill } from '../collections/extras.service';
@@ -23,7 +24,7 @@ import { postJournal } from '../core/posting';
 import { BillingRun, StudentLedgerEntry } from '../fees/models';
 import { Advance, PayrollRun } from '../payroll/models';
 import { DisbursementItem } from '../payroll/models';
-import { Expense, OpeningBatch, TaxLine, Vendor, VendorBill, CloseRun, type OpeningBatchDoc, type VendorDoc } from './models';
+import { Expense, OpeningBatch, Vendor, VendorBill, CloseRun, type OpeningBatchDoc, type VendorDoc } from './models';
 
 /**
  * Opening balances, hand-made journals and closing a month (FIN-15, 18).
@@ -189,7 +190,7 @@ export async function closeReadiness(ctx: ServiceContext, periodId: string): Pro
   const key = p.startDate.slice(0, 7);
   const next = new Date(new Date(`${p.endDate}T00:00:00Z`).getTime() + 86_400_000);
   const within = { $gte: p.startDate, $lte: p.endDate };
-  const [unbalanced, billing, collections, claims, bank, shifts, payrollOpen, unverified, refunds, expenses, bills, itc, advances, unpaidRuns] = await Promise.all([
+  const [unbalanced, billing, collections, claims, bank, shifts, payrollOpen, unverified, refunds, expenses, bills, gst, advances, unpaidRuns] = await Promise.all([
     JournalLine.aggregate<{ _id: string; d: number; c: number }>([{ $match: { ...t, accountingDate: within } }, { $group: { _id: '$journalId', d: { $sum: '$debitPaise' }, c: { $sum: '$creditPaise' } } }, { $match: { $expr: { $ne: ['$d', '$c'] } } }]),
     BillingRun.countDocuments({ ...t, periodKey: key, state: { $in: ['DRAFT', 'VALIDATED', 'APPROVED'] } }),
     Collection.countDocuments({ ...t, receivedOn: within, status: { $in: ['PENDING_VERIFICATION', 'RECEIVED', 'DEPOSITED'] } }),
@@ -201,7 +202,7 @@ export async function closeReadiness(ctx: ServiceContext, periodId: string): Pro
     RefundRequest.countDocuments({ ...t, state: 'APPROVED', approvedAt: { $gte: new Date(`${p.startDate}T00:00:00Z`), $lt: next } }),
     Expense.countDocuments({ ...t, date: within, state: 'PENDING' }),
     VendorBill.countDocuments({ ...t, date: within, state: 'PENDING' }),
-    TaxLine.countDocuments({ ...t, month: key, voided: false, itcStatus: 'NEEDS_REVIEW' }),
+    monthProblems(f, key),
     StudentLedgerEntry.aggregate<{ _id: string; sum: number }>([{ $match: { ...t, kind: { $in: ['ADVANCE_IN', 'ADVANCE_USED', 'REFUND'] }, date: { $lte: p.endDate } } }, { $group: { _id: '$studentId', sum: { $sum: '$amountPaise' } } }, { $match: { sum: { $lt: 0 } } }]),
     PayrollRun.countDocuments({ ...t, month: key, type: 'MONTHLY', state: 'FINALIZED', payoutStatus: { $ne: 'PAID' } }),
   ]);
@@ -216,13 +217,15 @@ export async function closeReadiness(ctx: ServiceContext, periodId: string): Pro
     check('SALARY_PAYOUTS', 'Salary payments not verified', 'BLOCKER', unverified, '1 salary payment is recorded but not verified.', '{n} salary payments are recorded but not verified.', { label: 'Verify Payments', path: '/finance/payroll?tab=month&step=pay' }),
     check('REFUNDS_UNPAID', 'Refunds approved but not paid', 'BLOCKER', refunds, '1 refund is approved but not paid.', '{n} refunds are approved but not paid.', { label: 'Open Refunds', path: '/finance/collect?tab=receipts' }),
     check('EXPENSES_WAITING', 'Expenses and bills waiting', 'BLOCKER', expenses + bills, '1 expense or vendor bill is waiting for approval.', '{n} expenses or vendor bills are waiting for approval.', { label: 'Open Expenses', path: '/finance/expenses' }),
-    check('ITC_REVIEW', 'Input tax waiting for a decision', 'BLOCKER', itc, '1 input tax line needs a decision.', '{n} input tax lines need a decision.', { label: 'Open GST', path: '/finance/gst?tab=records' }),
+    check('ITC_REVIEW', 'GST on purchases not decided', 'BLOCKER', gst.undecided, '1 purchase needs a decision: claim its GST or not.', '{n} purchases need a decision: claim their GST or not.', { label: 'Open GST', path: '/finance/gst?tab=records' }),
+    check('GST_BOOKS', 'GST in the books', 'BLOCKER', gst.books, 'The GST in the books is not the GST on the bills.', 'The GST in the books is not the GST on the bills, on sales and on purchases.', { label: 'Open Journals', path: '/finance/accounting' }),
+    check('GST_TO_CHECK', 'Purchases to check with the government file', 'WARNING', gst.check, '1 purchase does not agree with the government file.', '{n} purchases do not agree with the government file.', { label: 'Open GST', path: `/finance/gst?tab=purchases&month=${key}` }),
     check('SALARY_NOT_PAID', 'Salary not fully paid yet', 'WARNING', unpaidRuns, 'This month\'s salary is not fully paid yet.', '{n} salary runs are not fully paid yet.', { label: 'Open Payroll', path: '/finance/payroll?tab=month&step=pay' }),
     check('ADVANCES_UNAPPLIED', 'Advances not yet applied', 'INFO', advances.length, '1 student has an advance that is not applied to a bill.', '{n} students have an advance that is not applied to a bill.', { label: 'Open Student Accounts', path: '/finance/fees?tab=accounts' }),
   ];
   const blockers = checks.filter((c) => c.level === 'BLOCKER').reduce((s, c) => s + c.count, 0);
   const warnings = checks.filter((c) => c.level === 'WARNING').reduce((s, c) => s + c.count, 0);
-  const noun: Record<string, [string, string]> = { BANK_ITEMS: ['bank item', 'bank items'], SALARY_PAYOUTS: ['salary payout', 'salary payouts'], REFUNDS_UNPAID: ['refund', 'refunds'], CASH_SHIFTS: ['cash variance', 'cash variances'], PAYMENTS_WAITING: ['payment to verify', 'payments to verify'], EXPENSES_WAITING: ['expense to approve', 'expenses to approve'], BILLING_NOT_ISSUED: ['billing run', 'billing runs'], PAYROLL_NOT_FINAL: ['payroll run', 'payroll runs'], ITC_REVIEW: ['tax decision', 'tax decisions'], UNBALANCED_JOURNALS: ['unbalanced entry', 'unbalanced entries'] };
+  const noun: Record<string, [string, string]> = { BANK_ITEMS: ['bank item', 'bank items'], SALARY_PAYOUTS: ['salary payout', 'salary payouts'], REFUNDS_UNPAID: ['refund', 'refunds'], CASH_SHIFTS: ['cash variance', 'cash variances'], PAYMENTS_WAITING: ['payment to verify', 'payments to verify'], EXPENSES_WAITING: ['expense to approve', 'expenses to approve'], BILLING_NOT_ISSUED: ['billing run', 'billing runs'], PAYROLL_NOT_FINAL: ['payroll run', 'payroll runs'], ITC_REVIEW: ['tax decision', 'tax decisions'], GST_BOOKS: ['GST difference', 'GST differences'], UNBALANCED_JOURNALS: ['unbalanced entry', 'unbalanced entries'] };
   const order = ['BANK_ITEMS', 'SALARY_PAYOUTS', 'REFUNDS_UNPAID', 'CASH_SHIFTS'];
   const rank = (k: string) => (order.includes(k) ? order.indexOf(k) : order.length);
   const parts = checks.filter((c) => c.level === 'BLOCKER' && c.count > 0).sort((a, b) => rank(a.key) - rank(b.key)).map((c) => `${c.count} ${noun[c.key]![c.count === 1 ? 0 : 1]}`);

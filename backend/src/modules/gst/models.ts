@@ -1,11 +1,12 @@
 import { Schema, model } from 'mongoose';
-import { GST_ANSWERS, GST_FILINGS, GST_SELLS, type GstAnswer, type GstFiling, type GstSells } from '@shared';
+import { GST_ANSWERS, GST_FILE_DOC_TYPES, GST_FILE_SOURCES, GST_FILINGS, GST_SELLS, MATCH_ACTIONS, type GstAnswer, type GstFileDocType, type GstFileSource, type GstFiling, type GstHeads, type GstSells, type MatchAction } from '@shared';
 import { auditFields, baseSchemaOptions, uuidPrimaryKey, type AuditFields, type BaseDoc } from '../../db/plugins/base';
 import { tenantScopePlugin } from '../../db/plugins/tenant-scope';
 import { financeCommon, type FinanceCommon } from '../finance/core/fields';
+import { immutablePlugin } from '../finance/core/immutable';
 
 /**
- * Module 8 setup collections. The GST details of each bill line and purchase are saved on Finance's own rows (`fee_document_lines`,
+ * Module 8 collections: the setup, the government's files and what people decided about them. The GST details of each bill line and purchase are saved on Finance's own rows (`fee_document_lines`,
  * `tax_lines`), so there is one set of books. Every row stores `legalEntityId`, as in Finance.
  */
 
@@ -86,3 +87,113 @@ const rateVersionSchema = new Schema<GstRateVersionDoc>(
 rateVersionSchema.index({ tenantId: 1, legalEntityId: 1, taxCodeId: 1, effectiveFrom: 1 }, { unique: true });
 rateVersionSchema.plugin(tenantScopePlugin);
 export const GstRateVersion = model<GstRateVersionDoc>('GstRateVersion', rateVersionSchema);
+
+/** One uploaded GSTR-2B (the government's list of what suppliers say they sold to the school). One is in use per GST number and month. */
+export interface Gst2bImportDoc extends BaseDoc, FinanceCommon {
+  gstin: string;
+  month: string;
+  source: GstFileSource;
+  fileName: string;
+  fileHash: string;
+  /** The file as it was uploaded, in private storage. */
+  fileKey: string;
+  rowCount: number;
+  state: 'ACTIVE' | 'REPLACED';
+  importedBy: string;
+  replacedBy: string | null;
+}
+const importSchema = new Schema<Gst2bImportDoc>(
+  {
+    ...uuidPrimaryKey, ...financeCommon,
+    gstin: { type: String, required: true, immutable: true },
+    month: { type: String, required: true, immutable: true },
+    source: { type: String, enum: GST_FILE_SOURCES, required: true },
+    fileName: { type: String, required: true },
+    fileHash: { type: String, required: true },
+    fileKey: { type: String, required: true, select: false },
+    rowCount: { type: Number, required: true },
+    state: { type: String, enum: ['ACTIVE', 'REPLACED'], default: 'ACTIVE' },
+    importedBy: { type: String, required: true },
+    replacedBy: { type: String, default: null },
+  },
+  baseSchemaOptions('gst_2b_imports'),
+);
+importSchema.index({ tenantId: 1, legalEntityId: 1, gstin: 1, month: 1 }, { unique: true, partialFilterExpression: { state: 'ACTIVE' }, name: 'one_government_file_per_month' });
+importSchema.plugin(tenantScopePlugin);
+export const Gst2bImport = model<Gst2bImportDoc>('Gst2bImport', importSchema);
+
+/** One row of the government file, exactly as it came. */
+export interface Gst2bDocumentDoc extends BaseDoc, FinanceCommon, GstHeads {
+  importId: string;
+  gstin: string;
+  month: string;
+  vendorGstin: string;
+  vendorName: string | null;
+  type: GstFileDocType;
+  number: string;
+  date: string;
+  taxableValuePaise: number;
+  /** False when the government says this credit can't be used. */
+  creditAllowed: boolean;
+  creditNote: string | null;
+}
+const documentSchema = new Schema<Gst2bDocumentDoc>(
+  {
+    ...uuidPrimaryKey, ...financeCommon,
+    importId: { type: String, required: true },
+    gstin: { type: String, required: true },
+    month: { type: String, required: true },
+    vendorGstin: { type: String, required: true },
+    vendorName: { type: String, default: null },
+    type: { type: String, enum: GST_FILE_DOC_TYPES, required: true },
+    number: { type: String, required: true },
+    date: { type: String, required: true },
+    taxableValuePaise: { type: Number, required: true },
+    cgstPaise: { type: Number, default: 0 },
+    sgstPaise: { type: Number, default: 0 },
+    igstPaise: { type: Number, default: 0 },
+    creditAllowed: { type: Boolean, default: true },
+    creditNote: { type: String, default: null },
+  },
+  baseSchemaOptions('gst_2b_documents'),
+);
+documentSchema.index({ tenantId: 1, importId: 1 });
+documentSchema.plugin(immutablePlugin);
+documentSchema.plugin(tenantScopePlugin);
+export const Gst2bDocument = model<Gst2bDocumentDoc>('Gst2bDocument', documentSchema);
+
+/**
+ * What a person decided about a government bill. Everything else about matching is worked out from the two lists each time, so it is never
+ * out of date. `docKey` names the bill, not the uploaded row, so a decision stays when the month's file is replaced.
+ */
+export interface GstPurchaseMatchDoc extends BaseDoc, FinanceCommon {
+  decisionKey: string;
+  docKey: string;
+  action: MatchAction;
+  /** `expense:<id>` or `vendor_bill:<id>`. */
+  purchaseRef: string | null;
+  gstin: string;
+  reason: string | null;
+  /** The two amounts that were accepted. If either changes, the difference is asked about again. */
+  ourTaxPaise: number | null;
+  theirTaxPaise: number | null;
+  decidedBy: string;
+}
+const matchSchema = new Schema<GstPurchaseMatchDoc>(
+  {
+    ...uuidPrimaryKey, ...financeCommon,
+    decisionKey: { type: String, required: true },
+    docKey: { type: String, required: true },
+    action: { type: String, enum: MATCH_ACTIONS, required: true },
+    purchaseRef: { type: String, default: null },
+    gstin: { type: String, required: true },
+    reason: { type: String, default: null },
+    ourTaxPaise: { type: Number, default: null },
+    theirTaxPaise: { type: Number, default: null },
+    decidedBy: { type: String, required: true },
+  },
+  baseSchemaOptions('gst_purchase_matches'),
+);
+matchSchema.index({ tenantId: 1, legalEntityId: 1, decisionKey: 1 }, { unique: true });
+matchSchema.plugin(tenantScopePlugin);
+export const GstPurchaseMatch = model<GstPurchaseMatchDoc>('GstPurchaseMatch', matchSchema);

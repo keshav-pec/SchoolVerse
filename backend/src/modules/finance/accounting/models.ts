@@ -1,5 +1,5 @@
 import { Schema, model } from 'mongoose';
-import { EXPENSE_PAYMENT_MODES, EXPENSE_STATES, GST_HEADS, GST_PAYMENT_KINDS, ITC_STATUSES, VENDOR_BILL_STATES, type ExpensePaymentMode, type ExpenseState, type GstHead, type GstPaymentKind, type ItcStatus, type VendorBillState } from '@shared';
+import { EXPENSE_PAYMENT_MODES, EXPENSE_STATES, GST_HEADS, GST_PAYMENT_KINDS, ITC_CHOICES, ITC_STATUSES, VENDOR_BILL_STATES, type ExpensePaymentMode, type ExpenseState, type GstHead, type GstHeads, type GstPaymentKind, type ItcChoice, type ItcStatus, type VendorBillState } from '@shared';
 import { auditFields, baseSchemaOptions, uuidPrimaryKey, type AuditFields, type BaseDoc } from '../../../db/plugins/base';
 import { tenantScopePlugin } from '../../../db/plugins/tenant-scope';
 import { immutablePlugin } from '../core/immutable';
@@ -11,11 +11,11 @@ export interface ExpenseCategoryDoc extends BaseDoc, FinanceCommon, AuditFields 
   code: string;
   name: string;
   accountId: string;
-  defaultItcStatus: ItcStatus;
+  defaultItcStatus: ItcChoice;
   status: 'ACTIVE' | 'INACTIVE';
 }
 const categorySchema = new Schema<ExpenseCategoryDoc>(
-  { ...uuidPrimaryKey, ...financeCommon, code: { type: String, required: true, immutable: true }, name: { type: String, required: true }, accountId: { type: String, required: true }, defaultItcStatus: { type: String, enum: ITC_STATUSES, default: 'NEEDS_REVIEW' }, status: { type: String, enum: ['ACTIVE', 'INACTIVE'], default: 'ACTIVE' }, ...auditFields },
+  { ...uuidPrimaryKey, ...financeCommon, code: { type: String, required: true, immutable: true }, name: { type: String, required: true }, accountId: { type: String, required: true }, defaultItcStatus: { type: String, enum: ITC_CHOICES, default: 'NEEDS_REVIEW' }, status: { type: String, enum: ['ACTIVE', 'INACTIVE'], default: 'ACTIVE' }, ...auditFields },
   baseSchemaOptions('expense_categories'),
 );
 categorySchema.index({ tenantId: 1, legalEntityId: 1, code: 1 }, { unique: true });
@@ -57,6 +57,13 @@ vendorSchema.index({ tenantId: 1, legalEntityId: 1, name: 1 });
 vendorSchema.plugin(tenantScopePlugin);
 export const Vendor = model<VendorDoc>('FinanceVendor', vendorSchema);
 
+export interface GiveUp extends GstHeads {
+  on: string;
+  reason: string;
+  by: string;
+  journalId: string;
+}
+
 /** GST on an expense or a vendor bill. Whether the input tax may be claimed back is decided by a person (or defaults to "needs review"). */
 export interface TaxLineDoc extends BaseDoc, FinanceCommon {
   sourceType: 'expense' | 'vendor_bill';
@@ -79,6 +86,10 @@ export interface TaxLineDoc extends BaseDoc, FinanceCommon {
   vendorGstin: string | null;
   vendorBillNumber: string | null;
   gstin: string | null;
+  /** Claim Part only: how much of `taxPaise` is claimed. The rest is in the cost. */
+  claimPaise: number | null;
+  /** Claimed GST that was moved to the cost later, each time with its own journal. */
+  giveUps: GiveUp[];
   /** True once the expense or bill it belongs to was reversed. The line stays, for the history, but no report counts it. */
   voided: boolean;
 }
@@ -104,6 +115,8 @@ const taxLineSchema = new Schema<TaxLineDoc>(
     vendorGstin: { type: String, default: null },
     vendorBillNumber: { type: String, default: null },
     gstin: { type: String, default: null },
+    claimPaise: { type: Number, default: null },
+    giveUps: { type: [new Schema({ on: String, reason: String, by: String, journalId: String, cgstPaise: Number, sgstPaise: Number, igstPaise: Number }, { _id: false })], default: [] },
     voided: { type: Boolean, default: false },
   },
   baseSchemaOptions('tax_lines'),

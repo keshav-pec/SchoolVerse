@@ -18,6 +18,7 @@ import * as close from './accounting/close.service';
 import * as exp from './accounting/expense.service';
 import * as reports from './accounting/reports.service';
 import * as gst from '../gst/reports.service';
+import { reviewQueue } from '../gst/attention.service';
 
 /** Module 7, Part 3D and 3E: expenses, vendors, GST, close and reports. Every route names the permission it needs. */
 export const accountingRouter = Router();
@@ -65,7 +66,7 @@ accountingRouter.get('/tax/lines', requirePermission('finance:tax:review'), vali
 accountingRouter.post('/tax/itc-review', requirePermission('finance:tax:review'), limiter(60), validate({ body: itcReviewSchema }), async (req, res) => ok(res, await exp.reviewItc(contextOf(req), req.body)));
 accountingRouter.get('/tax/payments', requirePermission('finance:tax:manage'), async (req, res) => ok(res, await gst.listGstPayments(contextOf(req), req.query.month as string | undefined)));
 accountingRouter.post('/tax/payments', requirePermission('finance:tax:manage'), validate({ body: createGstPaymentSchema }), async (req, res) => created(res, await gst.createGstPayment(contextOf(req), req.body)));
-accountingRouter.get('/tax/review-queue', requirePermission('finance:tax:review'), async (req, res) => ok(res, await gst.reviewQueue(contextOf(req))));
+accountingRouter.get('/tax/review-queue', requirePermission('finance:tax:review'), async (req, res) => ok(res, await reviewQueue(contextOf(req))));
 accountingRouter.get('/tax/reports/:type', requirePermission('finance:report:view'), limiter(120), validate({ params: gstReportParamsSchema, query: gstReportQuerySchema }), async (req, res) => {
   const { format, ...query } = res.locals.query as { format: 'json' | 'csv'; month?: string };
   if (format === 'csv') return void res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="gst-${req.params.type}.csv"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' }).send(await gst.gstReportCsv(contextOf(req), req.params.type as string, query));
