@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Download } from 'lucide-react';
 import { toast } from 'sonner';
-import { MATCH_RESULT_LABELS, plural, type GstPurchaseRecordDTO, type GstRecordType } from '@shared';
+import { GST_RETURN_TYPE_LABELS, MATCH_RESULT_LABELS, plural, type GstPurchaseRecordDTO, type GstRecordReturn, type GstRecordType } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -143,10 +143,13 @@ function RecordsList({ type, place }: { type: GstRecordType; place: GstPlace }) 
 
 type Rows<T extends GstRecordType> = NonNullable<ReturnType<typeof useGstRecords<T>>['data']>['items'];
 
+/** "GSTR-1 for November 2026, filed". A record is in a return from its approval on. */
+const returnText = (returns: GstRecordReturn[]) => returns.map((r) => `${GST_RETURN_TYPE_LABELS[r.type]} for ${formatMonth(r.month)}${r.status === 'FILED' ? ', filed' : ''}`);
+
 function SalesRows({ rows, onOpen }: { rows: Rows<'sales'>; onOpen: (id: string) => void }) {
   return (
     <>
-      <Head labels={['Date', 'Bill', 'What', 'Kind', 'HSN / SAC', 'Value', 'GST']} />
+      <Head labels={['Date', 'Bill', 'What', 'Kind', 'HSN / SAC', 'Value', 'GST', 'Return']} />
       <tbody className="divide-y divide-line">
         {rows.map((r) => (
           <tr key={r.lineId}>
@@ -162,6 +165,9 @@ function SalesRows({ rows, onOpen }: { rows: Rows<'sales'>; onOpen: (id: string)
             <Cell>{r.hsnSac ?? '—'}</Cell>
             <Cell right>{formatMoney(r.taxableValuePaise)}</Cell>
             <Cell right>{formatMoney(r.taxPaise)}</Cell>
+            <Cell>
+              <span className="text-[13px] text-muted">{returnText(r.returns).map((t) => <span key={t} className="block">{t}</span>)}{r.returns.length === 0 && 'Not yet'}</span>
+            </Cell>
           </tr>
         ))}
       </tbody>
@@ -254,6 +260,7 @@ function PurchaseRecord({ record: r, place, onClose }: { record: GstPurchaseReco
               Government file: <b>{MATCH_RESULT_LABELS[r.result]}</b>
               {r.claimPaise > 0 && (r.creditMonth ? `. The credit is used in ${formatMonth(r.creditMonth)}.` : '. The credit is not used yet.')}
             </p>
+            {r.returns.length > 0 && <p className="text-sm">In {returnText(r.returns).join('; ')}.</p>}
             {!r.journalId && <Alert tone="info">It is not in the books yet. It waits for approval, or for the decision about claiming its GST.</Alert>}
             <div className="flex flex-wrap gap-2">
               <Button asChild variant="outline">

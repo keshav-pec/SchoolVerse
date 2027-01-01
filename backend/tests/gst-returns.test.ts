@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AdjustmentResultDTO, ExpenseDTO, Gstr1Figures, Gstr3bFigures, GstHeads, GstMonthSummaryDTO, GstPaymentDTO, GstPurchaseListDTO, GstRecordsDTO, GstRegistrationDTO, GstReturnDTO, GstReturnLinesDTO, GstReturnsDTO, GstReturnType, GstSaleRecordDTO } from '@shared';
+import type { AdjustmentResultDTO, ExpenseDTO, FinanceAttentionDTO, Gstr1Figures, Gstr3bFigures, GstHeads, GstMonthSummaryDTO, GstPaymentDTO, GstPurchaseListDTO, GstRecordsDTO, GstRegistrationDTO, GstReturnDTO, GstReturnLinesDTO, GstReturnsDTO, GstReturnType, GstSaleRecordDTO } from '@shared';
 import { privateStorage } from '../src/platform/identity/private-storage';
 import { withTransaction } from '../src/db/transaction';
 import { financeCtx } from '../src/modules/finance/core/context';
@@ -289,7 +289,7 @@ describe('filing', () => {
     expect(back).toMatchObject({ status: 'DOWNLOADED', filing: { sentBackReason: 'The photo is not readable.' }, message: expect.stringContaining('not readable') as string });
     const arn = newArn();
     const done = ok<GstReturnDTO>(await confirm(t.checker, ok<GstReturnDTO>(await file(t, r, { arn }))));
-    expect(done).toMatchObject({ status: 'FILED', filing: { arn, confirmedByName: expect.any(String) as string, sentBackReason: null }, message: 'Filed on 2026-05-11.' });
+    expect(done).toMatchObject({ status: 'FILED', filing: { arn, confirmedByName: expect.any(String) as string, sentBackReason: null }, message: 'Filed on 11 May 2026.' });
     expect((await GstReturn.findOne({ tenantId: t.tenantId }).select('+proofKey').lean<{ proofKey: string }>())!.proofKey).toBeTruthy();
 
     await refusedArn(t, arn);
@@ -363,6 +363,27 @@ describe('filing', () => {
     expectError(await due({ dueDate: '2026-04-20' }), 400, 'VALIDATION_FAILED');
     expect(ok<GstReturnDTO>(await due({ dueDate: '2099-05-25' }))).toMatchObject({ dueDate: '2099-05-25', dueDateReason: 'More time was given', timing: 'NOT_DUE', status: 'DRAFT' });
     expect(ok<GstReturnDTO>(await due({ dueDate: null }))).toMatchObject({ dueDate: '2026-05-20', dueDateReason: null, timing: 'LATE' });
+  });
+
+  it('says who may act as the second person, and reminds only them: a late return, a waiting proof, tax not recorded (GST-UX-13)', async () => {
+    const t = await returnSchool();
+    const reminders = async (who: Caller) => ((await getOk<FinanceAttentionDTO>(who, '/attention')).groups.find((g) => g.key === 'TAX')?.items ?? []).filter((i) => i.fix!.path.includes('tab=returns')).map((i) => [i.label.split('.')[0], i.fix!.label, i.fix!.path]);
+    const late = (name: string) => [`${name} for April 2026 is late`, 'Open Return', `/finance/gst?tab=returns&month=2026-04&return=${name.replace('-', '')}`];
+    expect(await reminders(t)).toEqual([late('GSTR-1')]); // one line for the next return, however many are late
+    const draft = ok<GstReturnDTO>(await prepare(t, 'GSTR1'));
+    expect(draft.you).toEqual({ mayApprove: false, mayCheckProof: false });
+    expect((await see(t.checker, 'GSTR1')).you).toEqual({ mayApprove: true, mayCheckProof: false });
+    await file(t, ok<GstReturnDTO>(await approve(t.checker, draft)));
+    expect((await see(t.checker, 'GSTR1')).you).toEqual({ mayApprove: false, mayCheckProof: true });
+    expect((await see(t, 'GSTR1')).you.mayCheckProof).toBe(false);
+    expect(await reminders(t.checker)).toEqual([['GSTR-1 for April 2026 was filed', 'Check Proof', '/finance/gst?tab=returns&month=2026-04&return=GSTR1&step=proof'], late('GSTR-3B')]);
+    expect(await reminders(t)).toEqual([late('GSTR-3B')]); // not to the person who recorded it
+    const b = await filed(t, 'GSTR3B');
+    expect(b.paid).toBe(false);
+    expect((await reminders(t))[0]).toEqual(['GSTR-3B for April 2026 is filed, but its tax of ₹50 is not recorded as paid', 'Record Tax Payment', '/finance/gst?tab=returns&month=2026-04&return=GSTR3B&step=proof']);
+    expect(ok<GstReturnDTO>(await payTax(t, b, { bankAccountId: t.bank.bankAccountId })).paid).toBe(true);
+    ok(await put(t, '/gst/returns/due-date', { type: 'GSTR1', month: MAY, dueDate: '2099-06-11', reason: 'More time was given' }));
+    expect(await reminders(t)).toEqual([]); // the next return is not due yet
   });
 
   it('the proof pack has the numbers, the records and the proof', async () => {
@@ -441,8 +462,10 @@ describe('paying the tax', () => {
     ok(await payTax(t, r, { bankAccountId: t.bank.bankAccountId }));
     ok(await post(t, '/gst/purchases/give-up', { lineIds: [e.taxLines[0]!.lineId], reason: 'Used for teaching after all' }));
     const now = await see(t, 'GSTR3B');
-    expect(now).toMatchObject({ status: 'APPROVED', message: expect.stringContaining('already paid') as string, changed: { total: 1 } });
+    // The approved numbers are still the ones to file, so they are the ones shown and downloaded.
+    expect(now).toMatchObject({ status: 'APPROVED', message: expect.stringContaining('already paid') as string, changed: { total: 1 }, versionNo: 1, fingerprint: r.fingerprint, paid: true });
     expectError(await prepare(t, 'GSTR3B'), 409, 'GST_RETURN_LOCKED');
+    expect((await download(t, r, 'csv')).status).toBe(200);
     ok(await confirm(t.checker, ok<GstReturnDTO>(await file(t, r, { filedAsApproved: 'true' }))));
     await filed(t, 'GSTR1', MAY);
     const may = await filed(t, 'GSTR3B', MAY);

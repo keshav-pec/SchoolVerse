@@ -84,11 +84,11 @@ export const api = {
   upload: <T>(path: string, form: FormData) => request<T>('POST', path, form),
 };
 
-/** A file the API streams (a bill or statement PDF). Signed-in cookies go with it. */
-export async function fetchBlob(path: string): Promise<Blob> {
+/** A file the API streams (a bill or statement PDF). Signed-in cookies go with it. With a `body` it is a POST, for a download that is also recorded. */
+export async function fetchBlob(path: string, body?: Record<string, unknown>): Promise<Blob> {
   let res: Response;
   try {
-    res = await fetch(`${BASE_URL}${path}`, { credentials: 'include' });
+    res = await fetch(`${BASE_URL}${path}`, { credentials: 'include', ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
   } catch {
     throw new ApiError(0, 'NETWORK_ERROR', "We can't reach SchoolVerse right now. Check your connection and try again.");
   }

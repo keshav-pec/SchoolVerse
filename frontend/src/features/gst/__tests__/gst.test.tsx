@@ -1,8 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { Navigate, Route, Routes } from 'react-router';
-import { bundlePermissions, type BillPaperDTO, type FeeDocumentDTO, type FeeHeadDTO, type FinanceBundle, type GstAttentionDTO, type GstAttentionItemDTO, type GstFileDTO, type GstMonthSummaryDTO, type GstProfileDTO, type GstPurchaseDTO, type GstPurchaseLineDTO, type GstPurchaseListDTO, type GstRegistrationDTO, type TaxCodeDTO, type TaxLineDTO } from '@shared';
+import { bundlePermissions, type BillPaperDTO, type FeeDocumentDTO, type FeeHeadDTO, type FinanceBundle, type GstAttentionDTO, type GstAttentionItemDTO, type GstFileDTO, type GstMonthSummaryDTO, type GstProfileDTO, type GstPurchaseDTO, type GstPurchaseLineDTO, type GstPurchaseListDTO, type GstRegistrationDTO, type GstReturnBriefDTO, type GstReturnDTO, type GstReturnMonthDTO, type GstReturnsDTO, type GstReturnType, type Gstr1Figures, type Gstr3bFigures, type TaxCodeDTO, type TaxLineDTO } from '@shared';
 import { academicSession, classOffering, masterLocation, SESSION_ID, sessionFor } from '@/test/fixtures';
 import { API, Ready, mockApi, pickOption, renderWithApp, type Handlers } from '@/test/utils';
 import { AccountingPage } from '../../finance/accounting/accounting-page';
@@ -12,6 +12,8 @@ import { ExpensesPage } from '../../finance/expenses/expenses-page';
 import { GstPage } from '../gst-page';
 import { gstinProblem } from '../gst-numbers';
 import { nextStep } from '../month-overview';
+import { arnProblem } from '../return-filing';
+import { actionOf } from '../return-state';
 import { WhyGst, WhyPurchase } from '../why-gst';
 
 const F = `${API}/finance`;
@@ -50,6 +52,31 @@ const purchases = (items: GstPurchaseDTO[], over: Partial<GstPurchaseListDTO> = 
 };
 const noRecords = { month: '2026-11', gstin: GSTIN, total: 0, page: 1, pageSize: 50, totals: { ...heads, taxableValuePaise: 0, taxPaise: 0 }, items: [] };
 
+// ── returns (Part 6)
+const taxed = { taxableValuePaise: 200_000, cgstPaise: 18_000, sgstPaise: 18_000, igstPaise: 0, taxPaise: 36_000 };
+const PRINT = 'a'.repeat(64);
+const gstr1 = (over: Partial<Gstr1Figures> = {}): Gstr1Figures => ({ byRate: [{ rateBps: 1800, ...taxed }], taxable: taxed, exemptPaise: 40_000_000, nilRatedPaise: 0, outOfScopePaise: 0, hsn: [], documents: [{ document: 'Bill', from: 'BL/26-27/000001', to: 'BL/26-27/000024', count: 24 }], earlier: { count: 0, valuePaise: 0, taxPaise: 0 }, ...over });
+const gstr3b = (over: Partial<Gstr3bFigures> = {}): Gstr3bFigures => ({
+  sales: { taxable: taxed, exemptPaise: 40_000_000, nilRatedPaise: 0, outOfScopePaise: 0 }, salesBroughtForward: heads, owed: { ...heads, cgstPaise: 18_000, sgstPaise: 18_000 }, credit: { broughtForward: heads, fresh: { ...heads, cgstPaise: 6_000, sgstPaise: 6_000 }, takenBack: heads, toUse: { ...heads, cgstPaise: 6_000, sgstPaise: 6_000 } },
+  used: [{ credit: 'CGST', tax: 'CGST', paise: 6_000 }, { credit: 'SGST', tax: 'SGST', paise: 6_000 }], takenBackOwed: heads, toPay: { ...heads, cgstPaise: 12_000, sgstPaise: 12_000, totalPaise: 24_000 }, carriedForward: { credit: heads, sales: heads }, earlier: { count: 0, valuePaise: 0, taxPaise: 0 }, ...over,
+});
+const ret = (type: GstReturnType, over: Partial<GstReturnDTO> = {}): GstReturnDTO => ({
+  returnId: null, registrationId: 'reg1', gstin: GSTIN, type, month: '2026-11', status: 'NOT_STARTED', dueDate: type === 'GSTR1' ? '2026-12-11' : '2026-12-20', dueDateReason: null, timing: 'NOT_DUE', nil: false, message: 'Check the numbers, then prepare the return.', gstr1: type === 'GSTR1' ? gstr1() : null, gstr3b: type === 'GSTR3B' ? gstr3b() : null,
+  recordCount: 30, fingerprint: PRINT, versionNo: null, prepared: null, approved: null, changed: null, waitsFor: null, problems: [], accepted: [], agreement: [{ side: 'SALES', billsPaise: 36_000, booksPaise: 36_000, returnPaise: 36_000, earlierPaise: 0, agrees: true }], filing: null, payment: null, paid: false, you: { mayApprove: false, mayCheckProof: false }, ...over,
+});
+const by = { byName: 'Gurpreet Kaur', at: '2026-12-08T05:00:00.000Z' };
+const draft: Partial<GstReturnDTO> = { returnId: 'r1', status: 'DRAFT', prepared: { ...by, current: true }, message: 'Waiting for someone other than Gurpreet Kaur to approve it.' };
+const approvedReturn: Partial<GstReturnDTO> = { ...draft, status: 'APPROVED', versionNo: 1, approved: { byName: 'Anita Rao', at: '2026-12-09T05:00:00.000Z' }, message: 'Approved, but not filed yet. Download the file and use it on the GST portal.' };
+const downloaded: Partial<GstReturnDTO> = { ...approvedReturn, status: 'DOWNLOADED', message: 'The file is downloaded, but the return is not filed yet.' };
+const ARN = 'AA031226000123A';
+const filing: NonNullable<GstReturnDTO['filing']> = { arn: ARN, filedOn: '2026-12-10', proofName: 'ack.pdf', recordedByName: 'Gurpreet Kaur', recordedAt: '2026-12-10T05:00:00.000Z', confirmedByName: null, confirmedAt: null, portal: null, sentBackReason: null };
+const waitingProof: Partial<GstReturnDTO> = { ...approvedReturn, status: 'PROOF_CHECK', timing: 'DONE', filing, message: 'Waiting for a second person to check the acknowledgement.' };
+const filedReturn: Partial<GstReturnDTO> = { ...waitingProof, status: 'FILED', filing: { ...filing, confirmedByName: 'Anita Rao', confirmedAt: '2026-12-10T08:00:00.000Z' }, message: 'Filed on 10 Dec 2026.' };
+const brief = (over: Partial<GstReturnBriefDTO> = {}): GstReturnBriefDTO => ({ returnId: null, status: 'NOT_STARTED', dueDate: '2026-12-11', timing: 'NOT_DUE', arn: null, versionNo: null, approvedByName: null, confirmedByName: null, ...over });
+const FILED = brief({ status: 'FILED', timing: 'DONE', arn: ARN });
+const monthRow = (month: string, over: Partial<GstReturnMonthDTO> = {}): GstReturnMonthDTO => ({ month, gstr1: brief(), gstr3b: brief(), toPayPaise: null, paid: false, done: false, ...over });
+const history = (months: GstReturnMonthDTO[] = [monthRow('2026-11'), monthRow('2026-10', { gstr1: FILED, gstr3b: { ...FILED, arn: 'AA031126000777B' }, toPayPaise: 24_000, paid: true, done: true })], over: Partial<GstReturnsDTO> = {}): GstReturnsDTO => ({ registrationId: 'reg1', gstin: GSTIN, firstMonth: '2026-04', note: null, months, ...over });
+
 const entity = { legalEntityId: 'e1', name: 'Greenfield Trust', legalForm: 'TRUST', pan: null, gstin: GSTIN, gstRegistered: true, stateCode: '03', stateName: 'Punjab', address: null, currency: 'INR', fyStartMonth: 4, status: 'ACTIVE' };
 
 /** The GST screens inside the Finance layout, for an accountant unless other jobs are given. */
@@ -71,6 +98,9 @@ function renderGst(route: string, handlers: Handlers = {}, bundles: FinanceBundl
     [`GET ${G}/records/sales`]: { data: noRecords },
     [`GET ${G}/records/purchases`]: { data: noRecords },
     [`GET ${G}/records/hsn`]: { data: noRecords },
+    [`GET ${G}/returns`]: { data: history() },
+    [`GET ${G}/returns/GSTR1`]: ({ url }) => ({ data: ret('GSTR1', { month: url.searchParams.get('month')! }) }),
+    [`GET ${G}/returns/GSTR3B`]: ({ url }) => ({ data: ret('GSTR3B', { month: url.searchParams.get('month')! }) }),
     [`GET ${F}/tax/payments`]: { data: [] },
     [`GET ${F}/bank-accounts`]: { data: [] },
     [`GET ${F}/cash-accounts`]: { data: [{ cashAccountId: 'c1', label: 'Office cash', glAccountId: 'g', locationIds: [], status: 'ACTIVE' }] },
@@ -123,11 +153,11 @@ describe('GST Overview (GST-UX-01, 02)', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('(GST-UX-01) a school with GST set up sees its number and answers under Settings, and four tabs', async () => {
+  it('(GST-UX-01) a school with GST set up sees its number and answers under Settings, and five tabs', async () => {
     renderGst('/finance/gst?tab=settings');
     expect(await screen.findByTestId('gst-headline')).toHaveTextContent('GST is set up');
     expect(screen.getByRole('region', { name: 'GST status' })).toHaveTextContent(GSTIN);
-    expect(tabNames()).toEqual(['Overview', 'Purchases', 'Records', 'Settings']);
+    expect(tabNames()).toEqual(['Overview', 'Purchases', 'Returns', 'Records', 'Settings']);
   });
 
   it('(GST-UX-01) a registered school with no number is asked for the number only', async () => {
@@ -534,7 +564,7 @@ describe('Purchases (GST-UX-09 to 12)', () => {
 describe('Records (GST-UX-11)', () => {
   it('(GST-UX-11) a purchase opens with its Why?, the month that uses it and the way to the comparison; nothing can be edited', async () => {
     const user = userEvent.setup();
-    const record = { ...line('B-3'), number: 'EXP/B-3', description: 'Library books', vendorName: 'Punjab Book House', vendorGstin: '03BBBBB0000B1Z3', billNumber: 'B-3', journalId: 'j1', billKey: 'B-3', billMonth: '2026-12', result: 'MATCHED', creditMonth: '2026-12', gstin: GSTIN };
+    const record = { ...line('B-3'), number: 'EXP/B-3', description: 'Library books', vendorName: 'Punjab Book House', vendorGstin: '03BBBBB0000B1Z3', billNumber: 'B-3', journalId: 'j1', billKey: 'B-3', billMonth: '2026-12', result: 'MATCHED', creditMonth: '2026-12', gstin: GSTIN, returns: [{ type: 'GSTR3B', month: '2026-12', status: 'FILED' }] };
     renderGst(`${NOV}&tab=records`, { [`GET ${G}/records/purchases`]: { data: { ...noRecords, total: 1, totals: { ...heads, cgstPaise: 9_000, sgstPaise: 9_000, taxableValuePaise: 100_000, taxPaise: 18_000 }, items: [record] } } });
     await user.click(await screen.findByRole('button', { name: 'Purchases' }));
     expect(await screen.findByTestId('records-total')).toHaveTextContent('1 line · Value ₹1,000 · GST ₹180');
@@ -542,8 +572,243 @@ describe('Records (GST-UX-11)', () => {
     const panel = await screen.findByRole('dialog', { name: 'EXP/B-3' });
     expect(within(panel).getByTestId('why-sentence')).toHaveTextContent('18% GST. ₹1,000 + ₹90 CGST + ₹90 SGST.');
     expect(panel).toHaveTextContent('The credit is used in December 2026.');
+    expect(panel).toHaveTextContent('In GSTR-3B for December 2026, filed.');
     expect(within(panel).getByRole('button', { name: 'See The Entry In The Books' })).toBeInTheDocument();
     expect(within(panel).getByRole('link', { name: 'Compare With The Government File' })).toHaveAttribute('href', '/finance/gst?month=2026-12&tab=purchases&open=B-3');
+  });
+});
+
+describe('Returns (GST-UX-13 to 18)', () => {
+  const RETURNS = `${NOV}&tab=returns`;
+  const at = (type: GstReturnType, step = '') => `${RETURNS}&return=${type}${step && `&step=${step}`}`;
+  const one = (type: GstReturnType, over: Partial<GstReturnDTO>): Handlers => ({ [`GET ${G}/returns/${type}`]: { data: ret(type, over) } });
+  const BANK = { [`GET ${F}/bank-accounts`]: { data: [{ bankAccountId: 'b1', label: 'State Bank', accountNumberMasked: '••••1234', status: 'ACTIVE' }] } };
+  const change: GstReturnDTO['changed'] = { message: '1 record was added after approval. GST on sales went down by ₹50.', valueChangePaise: -100_000, taxChangePaise: -5_000, total: 1, items: [{ change: 'ADDED', part: 'SALE', document: 'Credit note', number: 'CN/26-27/000003', date: '2026-11-28', description: 'Uniform', valueChangePaise: -100_000, taxChangePaise: -5_000 }] };
+  const PREPARER: FinanceBundle[] = ['ACCOUNTANT'];
+  const APPROVER: FinanceBundle[] = ['APPROVER'];
+
+  it('(GST-UX-13) each status has its words and one button, for the person who can press it', async () => {
+    const cases: [Partial<GstReturnDTO>, FinanceBundle[], string, string][] = [
+      [{}, PREPARER, 'Not Started', 'Prepare Return: GSTR-1'],
+      [{ problems: [fix('B-1', { level: 'MUST_FIX' })] }, PREPARER, 'Not Started', 'Fix Problems: GSTR-1'],
+      [draft, PREPARER, 'Draft', 'Open: GSTR-1'],
+      [{ ...draft, you: { mayApprove: true, mayCheckProof: false } }, APPROVER, 'Draft', 'Check And Approve: GSTR-1'],
+      [approvedReturn, PREPARER, 'Approved', 'Download File: GSTR-1'],
+      [approvedReturn, APPROVER, 'Approved', 'Open: GSTR-1'],
+      [downloaded, PREPARER, 'File Downloaded', 'Save Proof: GSTR-1'],
+      [waitingProof, PREPARER, 'Waiting for Proof Check', 'Open: GSTR-1'],
+      [{ ...waitingProof, you: { mayApprove: false, mayCheckProof: true } }, APPROVER, 'Waiting for Proof Check', 'Check Proof: GSTR-1'],
+      [filedReturn, PREPARER, 'Filed', 'Open: GSTR-1'],
+    ];
+    for (const [over, bundles, status, button] of cases) {
+      renderGst(RETURNS, one('GSTR1', over), bundles);
+      const card = await screen.findByRole('region', { name: 'GSTR-1' });
+      expect(within(card).getByText(status, { selector: 'span' }), button).toBeInTheDocument();
+      expect(within(card).getAllByRole('link').map((l) => l.getAttribute('aria-label'))).toEqual([button]);
+      cleanup();
+    }
+    expect(actionOf(ret('GSTR3B', filedReturn), true)).toMatchObject({ next: 'PAY', label: 'Record Tax Payment', mine: true });
+    expect(actionOf(ret('GSTR3B', { ...filedReturn, paid: true }), true).next).toBeNull();
+  });
+
+  it('(GST-UX-13) the month is done only when the server says so; other months are one line each with their ARN', async () => {
+    const both = brief({ status: 'FILED', timing: 'DONE', arn: ARN });
+    renderGst(RETURNS, { ...one('GSTR1', filedReturn), ...one('GSTR3B', { ...filedReturn, paid: true }), [`GET ${G}/returns`]: { data: history([monthRow('2026-11', { gstr1: both, gstr3b: both, toPayPaise: 24_000, paid: true }), history().months[1]!]) } });
+    const month = await screen.findByRole('region', { name: 'Returns for November 2026' });
+    expect(within(month).queryByText('Month Done')).toBeNull(); // filed and paid, but the books differ
+    expect(month).toHaveTextContent('The GST in the books is not the same as on the bills');
+    const october = within(screen.getByRole('region', { name: 'Other months' })).getByRole('listitem');
+    expect(october).toHaveTextContent('October 2026');
+    expect(october).toHaveTextContent('₹240 paid');
+    expect(october).toHaveTextContent('ARN AA031126000777B');
+    await userEvent.setup().click(within(october).getByRole('link', { name: 'Open October 2026' }));
+    expect(await screen.findByTestId('month-done')).toHaveTextContent('Month Done');
+  });
+
+  it('(GST-UX-14) downloading the file says “not filed yet” and never shows Filed', async () => {
+    const user = userEvent.setup();
+    let taken = false;
+    vi.stubGlobal('open', vi.fn());
+    Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined });
+    const mock = renderGst(at('GSTR1'), { [`GET ${G}/returns/GSTR1`]: () => ({ data: ret('GSTR1', taken ? downloaded : approvedReturn) }), [`POST ${G}/returns/r1/download`]: () => { taken = true; return { data: {} }; } });
+    const card = await screen.findByRole('region', { name: 'File on the GST portal' });
+    expect(within(card).getByRole('link', { name: 'Open GST Portal' })).toHaveAttribute('href', 'https://www.gst.gov.in/');
+    await user.click(within(card).getByRole('button', { name: 'Download File' }));
+    expect(await screen.findByText('File downloaded. Not filed yet.')).toBeInTheDocument();
+    expect(mock.callsTo('/returns/r1/download')[0]!.body).toEqual({ format: 'json' });
+    expect(screen.queryByText('Filed')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'I Filed It. Save Proof' }));
+    expect(await screen.findByRole('region', { name: 'Save proof' })).toBeInTheDocument();
+  });
+
+  it('(GST-UX-15) numbers that changed after approval show a banner with what changed, and are sent again', async () => {
+    const user = userEvent.setup();
+    const mock = renderGst(at('GSTR1'), { ...one('GSTR1', { ...approvedReturn, versionNo: null, prepared: { ...by, current: false }, changed: change }), [`POST ${G}/returns/prepare`]: { data: ret('GSTR1', draft) } });
+    const banner = await screen.findByRole('region', { name: 'Numbers changed' });
+    expect(banner).toHaveTextContent('1 record was added after approval. GST on sales went down by ₹50.');
+    expect(screen.getByText('Numbers Changed')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Download File' })).toBeNull();
+    await user.click(within(banner).getByRole('button', { name: 'See What Changed' }));
+    expect(within(banner).getByRole('list', { name: 'What changed' })).toHaveTextContent('Added: Credit note CN/26-27/000003, 28 Nov 2026');
+    await user.click(within(screen.getByRole('region', { name: 'Send for approval' })).getByRole('button', { name: 'Send Again For Approval' }));
+    await waitFor(() => expect(mock.callsTo('/returns/prepare')).toHaveLength(1));
+    expect(mock.callsTo('/returns/prepare')[0]!.body).toEqual({ type: 'GSTR1', month: '2026-11', registrationId: 'reg1' });
+  });
+
+  it('(GST-UX-15) once the tax is paid, the approved numbers are filed and nothing is sent again', async () => {
+    renderGst(at('GSTR3B'), one('GSTR3B', { ...approvedReturn, changed: change, paid: true, payment: { paidOn: '2026-12-18', cashPaise: 24_000, creditUsedPaise: 12_000, interestPaise: 0, lateFeePaise: 0, challanNumber: 'CPIN1', bankAccountId: 'b1', journalId: 'j1', recordedByName: 'Gurpreet Kaur' } }));
+    expect(await screen.findByRole('region', { name: 'Numbers changed' })).toHaveTextContent('File the approved numbers. The change goes into the next return.');
+    expect(screen.queryByRole('button', { name: /send again/i })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Download Number Sheet' })).toBeInTheDocument();
+  });
+
+  it('(GST-UX-16) the person who prepared it sees who has to approve, not an Approve button; the approver sends back the numbers they saw', async () => {
+    const user = userEvent.setup();
+    renderGst(at('GSTR1'), one('GSTR1', draft));
+    const waitingCard = await screen.findByRole('region', { name: 'Approve' });
+    expect(waitingCard).toHaveTextContent('Prepared by Gurpreet Kaur');
+    expect(waitingCard).toHaveTextContent('Someone else has to approve it.');
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    cleanup();
+
+    const mock = renderGst(at('GSTR1'), { ...one('GSTR1', { ...draft, accepted: [{ title: 'Amounts differ: B-1', reason: 'The vendor corrects it' }], you: { mayApprove: true, mayCheckProof: false } }), [`POST ${G}/returns/r1/approve`]: { data: ret('GSTR1', approvedReturn) } }, APPROVER);
+    const card = await screen.findByRole('region', { name: 'Approve' });
+    expect(within(card).getByRole('group', { name: 'GST on sales' })).toHaveTextContent('₹360');
+    expect(card).toHaveTextContent('The vendor corrects it');
+    await user.click(within(card).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(mock.callsTo('/returns/r1/approve')[0]?.body).toEqual({ fingerprint: PRINT }));
+  });
+
+  it('(GST-UX-16) a return is not sent while something must be fixed, and things to check need a reason', async () => {
+    const user = userEvent.setup();
+    renderGst(at('GSTR3B', 'approve'), one('GSTR3B', { problems: [fix('B-1', { level: 'MUST_FIX' })] }));
+    const blocked = await screen.findByRole('region', { name: 'Send for approval' });
+    expect(blocked).toHaveTextContent('Fix 1 thing first');
+    expect(within(blocked).queryByRole('button', { name: 'Send For Approval' })).toBeNull();
+    await user.click(within(blocked).getByRole('button', { name: 'See What To Fix' }));
+    expect(await screen.findByRole('region', { name: 'Fix problems' })).toHaveTextContent('Amounts differ: B-1');
+    cleanup();
+
+    const mock = renderGst(at('GSTR3B', 'approve'), { ...one('GSTR3B', { problems: [fix('B-1')], waitsFor: 'GSTR-1 for November 2026 has to be approved first.' }), [`POST ${G}/returns/prepare`]: { data: ret('GSTR3B', draft) } });
+    const card = await screen.findByRole('region', { name: 'Send for approval' });
+    expect(card).toHaveTextContent('GSTR-1 for November 2026 has to be approved first.');
+    await user.click(within(card).getByRole('button', { name: 'Send For Approval' }));
+    expect(within(card).getByRole('alert')).toHaveTextContent('Still needed: Why is it fine to go on?');
+    await user.type(within(card).getByLabelText(/^why is it fine/i), 'The vendor corrects it');
+    await user.click(within(card).getByRole('button', { name: 'Send For Approval' }));
+    await waitFor(() => expect(mock.callsTo('/returns/prepare')[0]?.body).toMatchObject({ type: 'GSTR3B', reason: 'The vendor corrects it' }));
+  });
+
+  it('(GST-UX-17) the proof needs a right ARN, a date and a file; other portal amounts need a reason', async () => {
+    const user = userEvent.setup();
+    expect(arnProblem('AA0312260001', GSTIN)).toContain('This one has 12');
+    expect(arnProblem('AA0412260001234', GSTIN)).toBe('This number is for state 04, but the GST number is for state 03.');
+    expect(arnProblem('1A031226000123A', GSTIN)).toContain('starts with 2 letters');
+    expect(arnProblem(ARN, GSTIN)).toBeNull();
+
+    const mock = renderGst(at('GSTR1'), { ...one('GSTR1', { ...downloaded, filing: { ...filing, sentBackReason: 'This is October’s.' } }), [`POST ${G}/returns/r1/filing`]: { data: ret('GSTR1', waitingProof) } });
+    const card = await screen.findByRole('region', { name: 'Save proof' });
+    expect(card).toHaveTextContent('This is October’s.');
+    const save = within(card).getByRole('button', { name: 'Save Proof' });
+    await user.click(save);
+    expect(within(card).getByRole('alert')).toHaveTextContent('Still needed: Acknowledgement number, Acknowledgement file.');
+    await user.type(within(card).getByLabelText(/^acknowledgement number/i), 'aa04 1226000123a');
+    expect(within(card).getByText(/this number is for state 04/i)).toBeInTheDocument();
+    await user.clear(within(card).getByLabelText(/^acknowledgement number/i));
+    await user.type(within(card).getByLabelText(/^acknowledgement number/i), ARN);
+    await user.upload(within(card).getByLabelText(/^acknowledgement file/i), new File(['%PDF'], 'ack.pdf', { type: 'application/pdf' }));
+    await user.click(within(card).getByRole('checkbox', { name: /portal shows other tax amounts/i }));
+    await user.click(save);
+    expect(within(card).getByRole('alert')).toHaveTextContent('Still needed: Why are they different?');
+    expect(mock.callsTo('/returns/r1/filing')).toHaveLength(0);
+    await user.type(within(card).getByLabelText(/^why are they different/i), 'Rounding');
+    await user.click(save);
+    await waitFor(() => expect(mock.callsTo('/returns/r1/filing')).toHaveLength(1));
+    const form = mock.callsTo('/returns/r1/filing')[0]!.body as FormData;
+    expect([form.get('arn'), form.get('cgstPaise'), form.get('igstPaise'), form.get('portalReason'), form.has('filedAsApproved')]).toEqual([ARN, '18000', '0', 'Rounding', false]);
+  });
+
+  it('(GST-UX-17) the checker types the number from the proof: the recorded one is not on the screen', async () => {
+    const user = userEvent.setup();
+    const mock = renderGst(at('GSTR1'), { ...one('GSTR1', { ...waitingProof, you: { mayApprove: false, mayCheckProof: true } }), [`POST ${G}/returns/r1/filing/confirm`]: { status: 400, error: { code: 'VALIDATION_FAILED', message: 'Some fields need your attention.', details: { fields: { arn: 'This is not the number that was recorded.' } } } } }, APPROVER);
+    const card = await screen.findByRole('region', { name: 'Check the proof' });
+    expect(document.body.textContent).not.toContain(ARN);
+    await user.type(within(card).getByLabelText(/^number on the proof/i), 'AA031226000999Z');
+    await user.click(within(card).getByRole('button', { name: 'Confirm Filing' }));
+    expect(await within(card).findByText('This is not the number that was recorded.')).toBeInTheDocument();
+    expect(mock.callsTo('/filing/confirm')[0]!.body).toEqual({ arn: 'AA031226000999Z' });
+  });
+
+  it('(GST-UX-18) a nil return says so in plain words and is still sent and filed', async () => {
+    const zero = { ...taxed, taxableValuePaise: 0, cgstPaise: 0, sgstPaise: 0, taxPaise: 0 };
+    renderGst(at('GSTR1', 'numbers'), one('GSTR1', { nil: true, recordCount: 0, message: 'Nothing to report for November 2026: file a nil return. Prepare it first.', gstr1: gstr1({ byRate: [], taxable: zero, exemptPaise: 0, documents: [] }) }));
+    expect(await screen.findByText('Nil return')).toBeInTheDocument();
+    expect(screen.getByText(/a nil return still has to be filed/i)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Next: Approve and File/ }));
+    expect(await screen.findByRole('button', { name: 'Send For Approval' })).toBeInTheDocument();
+  });
+
+  it('Check Numbers shows the change from last month, and a number opens the records behind it', async () => {
+    const user = userEvent.setup();
+    const mock = renderGst(at('GSTR3B', 'numbers'), {
+      [`GET ${G}/returns/GSTR3B`]: ({ url }) => ({ data: url.searchParams.get('month') === '2026-10' ? ret('GSTR3B', { month: '2026-10', gstr3b: gstr3b({ toPay: { ...heads, totalPaise: 20_000 } }) }) : ret('GSTR3B') }),
+      [`GET ${G}/returns/GSTR3B/lines`]: { data: { type: 'GSTR3B', month: '2026-11', versionNo: null, total: 1, page: 1, pageSize: 25, totals: { ...taxed }, items: [{ recordKey: 'credit:l-9:0', part: 'CREDIT', sourceType: 'expense', sourceId: 'x9', document: 'Purchase', number: 'INV-9', date: '2026-10-29', description: 'City Stationers', kind: 'TAXABLE', rateBps: 1800, hsnSac: null, earlier: true, ...taxed }] } },
+    });
+    const pay = await screen.findByRole('region', { name: 'To pay' });
+    expect(await within(pay).findByText('₹40 more than October 2026')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Credit of this month: ₹120. See the records' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Credit of this month' });
+    expect(await within(drawer).findByRole('link', { name: 'INV-9' })).toHaveAttribute('href', '/finance/gst?month=2026-10&tab=records&type=purchases&open=l-9');
+    expect(drawer).toHaveTextContent('From an earlier month');
+    expect(mock.callsTo('/returns/GSTR3B/lines')[0]!.path).toContain('part=CREDIT');
+  });
+
+  it('a filed return is read-only; the tax payment is filled in and only asks for the challan number', async () => {
+    const user = userEvent.setup();
+    const mock = renderGst(at('GSTR3B'), { ...BANK, ...one('GSTR3B', filedReturn), [`POST ${G}/returns/r1/payment`]: { data: ret('GSTR3B', { ...filedReturn, paid: true }) } });
+    const filed = await screen.findByRole('region', { name: 'Filing' });
+    expect(filed).toHaveTextContent(ARN);
+    expect(filed).toHaveTextContent('Anita Rao');
+    expect(within(filed).getByRole('button', { name: 'Download Proof Pack' })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Return steps' })).toBeNull();
+    const card = screen.getByRole('region', { name: 'Tax payment' });
+    expect(await within(card).findByText('State Bank')).toBeInTheDocument();
+    const pay = within(card).getByRole('button', { name: 'Record Payment Of ₹240' });
+    await user.click(pay);
+    expect(within(card).getByRole('alert')).toHaveTextContent('Still needed: Challan number.');
+    await user.type(within(card).getByLabelText(/^challan number/i), 'CPIN-7');
+    await user.click(pay);
+    await waitFor(() => expect(mock.callsTo('/returns/r1/payment')[0]?.body).toMatchObject({ bankAccountId: 'b1', challanNumber: 'CPIN-7', interestPaise: 0, lateFeePaise: 0 }));
+  });
+
+  it('Overview goes on to the returns once nothing is left to fix, and sends an approver straight to theirs', () => {
+    const link = (to: Record<string, string>) => `?${new URLSearchParams(to).toString()}`;
+    const ask = (returns: GstReturnDTO[], over: Partial<Parameters<typeof nextStep>[0]> = {}) => nextStep({ month: '2026-11', today: '2026-12-16', attention: attention(), file, canUpload: true, link, returns, ...over });
+    const sales = ret('GSTR1', filedReturn);
+    expect(ask([ret('GSTR1'), ret('GSTR3B')])).toMatchObject({ title: 'Prepare GSTR-1 for November 2026', action: { to: '?tab=returns&return=GSTR1&step=records' } });
+    expect(ask([ret('GSTR1'), ret('GSTR3B')], { today: '2026-12-05', file: null }).title).toBe('Prepare GSTR-1 for November 2026'); // it doesn't need the file
+    expect(ask([sales, ret('GSTR3B')], { today: '2026-12-12', file: null }).title).toBe('Wait for the November 2026 government file');
+    expect(ask([ret('GSTR1', draft), ret('GSTR3B', { waitsFor: 'GSTR-1 for November 2026 has to be approved first.' })])).toMatchObject({ tone: 'wait', title: 'GSTR-1 for November 2026 is not filed yet' });
+    const forApprover = { ...draft, you: { mayApprove: true, mayCheckProof: false } };
+    expect(ask([ret('GSTR1', forApprover), ret('GSTR3B')], { canUpload: false, attention: attention([fix('B-1')]) }).title).toBe('Approve GSTR-1 for November 2026');
+    expect(ask([sales, ret('GSTR3B', filedReturn)])).toMatchObject({ title: 'Record the tax payment of GSTR-3B for November 2026' });
+    expect(ask([sales, ret('GSTR3B', { ...filedReturn, paid: true })], { file: null })).toMatchObject({ tone: 'clean', title: 'November 2026 is done' });
+    // things accepted with a reason stay in the list, but the month is done; something that must be fixed still comes first
+    const finished = [sales, ret('GSTR3B', { ...filedReturn, paid: true })];
+    expect(ask(finished, { attention: attention([fix('B-1')]) })).toMatchObject({ tone: 'clean', title: 'November 2026 is done', text: expect.stringContaining('A change goes into the next return.') as string });
+    expect(ask(finished, { attention: attention([fix('B-1', { level: 'MUST_FIX' })]) }).title).toBe('Fix 1 thing for November 2026');
+  });
+
+  it('a month without returns says why, and a school that starts mid-year is told how to leave out earlier months', async () => {
+    const user = userEvent.setup();
+    const late = brief({ timing: 'LATE' });
+    const mock = renderGst('/finance/gst?tab=returns&month=2026-03', { [`GET ${G}/returns`]: { data: history([monthRow('2026-05', { gstr1: late }), monthRow('2026-04', { gstr1: late })]) }, [`PATCH ${G}/registrations/reg1`]: { data: number() } });
+    expect(await screen.findByRole('region', { name: 'No returns' })).toHaveTextContent('Returns are made here from April 2026.');
+    await user.click(screen.getByRole('link', { name: 'Go To GST Settings' }));
+    await user.click(await screen.findByRole('button', { name: `Edit ${GSTIN}` }));
+    await pickOption(user, screen.getByLabelText(/^first month of returns here/i), 'April 2026');
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(mock.callsTo('/registrations/reg1')[0]?.body).toMatchObject({ returnsFrom: '2026-04' }));
   });
 });
 

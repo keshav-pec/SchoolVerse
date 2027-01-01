@@ -17,6 +17,7 @@ import { BillingRun, BillingRunRow, FeeDocument, FeeHead, StudentFeeAssignment }
 import { Advance, DisbursementItem, Compensation, PayrollRun, PayrollRunEmployee, Payslip, StatutoryRule } from '../payroll/models';
 import { employeesInScope } from '../payroll/setup.service';
 import { gstItems, gstLine } from '../../gst/attention.service';
+import { returnReminders } from '../../gst/returns.service';
 import { closeReadiness } from './close.service';
 import { Expense, Vendor, VendorBill } from './models';
 
@@ -115,11 +116,13 @@ export async function attention(ctx: ServiceContext, query: { locationId?: strin
   }
   group('APPROVALS', 'Waiting for me', mine, mine.length);
 
-  if (can(ctx, 'finance:tax:review')) {
-    const items = (await gstItems(f, { scope: query.locationId ? { all: false, locationIds: [query.locationId] } : scope })).filter((i) => i.level !== 'INFO');
-    const line = items.length ? gstLine(items) : null;
-    group('TAX', 'GST', line ? [{ ...line, fix: { action: 'OPEN_GST', ...line.fix } }] : [], items.length);
-  }
+  // Things to fix are for the chosen campus. A return is for a whole GST number, so its reminder doesn't follow the campus.
+  const gst = can(ctx, 'finance:tax:review') ? (await gstItems(f, { scope: query.locationId ? { all: false, locationIds: [query.locationId] } : scope })).filter((i) => i.level !== 'INFO') : [];
+  const reminders = await returnReminders(ctx, scope);
+  group('TAX', 'GST', [
+    ...(gst.length ? [gstLine(gst)] : []).map((l) => ({ ...l, fix: { action: 'OPEN_GST', ...l.fix } })),
+    ...reminders.map((r) => ({ ...r, fix: { action: 'OPEN_RETURN', ...r.fix } })),
+  ], gst.length + reminders.length);
 
   if (can(ctx, 'finance:period:close') || can(ctx, 'finance:accounting:post')) {
     const due = await AccountingPeriod.findOne({ ...t, state: 'OPEN', endDate: { $lt: today } }).sort({ startDate: 1 }).lean<AccountingPeriodDoc>();

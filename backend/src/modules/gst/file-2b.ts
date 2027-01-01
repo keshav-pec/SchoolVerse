@@ -37,6 +37,8 @@ const NOT_ALLOWED = 'The government file says this credit can\'t be used.';
 
 const invalid = (message: string, problems: Problem[] = []) => new AppError('GST_FILE_INVALID', message, problems.length ? { problems: problems.slice(0, 50) } : undefined);
 const unknownLayout = () => invalid('We don\'t know this file\'s layout, so nothing was saved. Use the template instead.');
+/** `2026-11-05` → `5 Nov 2026`, for sentences. */
+export const dayName = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 export const monthName = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 /** The GST number and month written in the file must be the ones the person chose. */

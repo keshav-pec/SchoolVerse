@@ -13,13 +13,14 @@ import { Modal } from '@/components/sv/modal';
 import { SaveButton } from '@/components/sv/save-button';
 import { FinanceStatusPill } from '@/components/finance/status-pill';
 import { ApiError } from '@/lib/api';
-import { formatDateOnly, todayLocal } from '@/lib/format';
+import { formatDateOnly, formatMonth, todayLocal } from '@/lib/format';
 import { useActiveLocations } from '../academic/api';
 import { useFinanceMutation, useLegalEntity } from '../finance/api';
 import { ErrorBanner } from '../finance/error-banner';
 import { GST_STATE_OPTIONS } from '../finance/states';
 import { gstApi } from './api';
 import { TIP_CAMPUSES, TIP_GSTIN } from './help-copy';
+import { addMonths } from './place';
 
 const stateName = (gstin: string) => GST_STATE_OPTIONS.find((s) => s.value === gstin.slice(0, 2))?.label;
 
@@ -35,6 +36,13 @@ export function gstinProblem(gstin: string): string | null {
 function yearStart(startMonth = 4) {
   const [y, m] = todayLocal().split('-').map(Number) as [number, number];
   return `${m >= startMonth ? y : y - 1}-${String(startMonth).padStart(2, '0')}-01`;
+}
+
+/** Months a school can start its returns with: from the number's first month to this one. */
+function returnMonthsSince(startDate: string): string[] {
+  const out: string[] = [];
+  for (let m = todayLocal().slice(0, 7); m >= startDate.slice(0, 7) && out.length < 60; m = addMonths(m, -1)) out.push(m);
+  return out;
 }
 
 const FILING: { value: GstFiling; label: string }[] = [
@@ -54,11 +62,12 @@ export function GstNumberForm({ profile, number, onClose }: { profile: GstProfil
   const startDate = typedStart ?? yearStart(entity.data?.fyStartMonth);
   const [locationIds, setLocationIds] = useState(number?.locationIds ?? []);
   const [filing, setFiling] = useState<GstFiling>(number?.filing ?? 'MONTHLY');
+  const [returnsFrom, setReturnsFrom] = useState(number?.returnsFrom ?? '');
   const save = useFinanceMutation(
     () => {
       const body = { startDate, locationIds, filing };
       if (!number) return gstApi.addNumber({ gstin, ...body });
-      return gstApi.updateNumber(number.registrationId, { ...body, ...(number.inUse ? {} : { gstin }) });
+      return gstApi.updateNumber(number.registrationId, { ...body, ...(number.inUse ? {} : { gstin }), ...(returnsFrom === (number.returnsFrom ?? '') ? {} : { returnsFrom: returnsFrom || null }) });
     },
     { success: number ? 'GST number saved.' : 'GST number added.', quiet: true },
   );
@@ -116,7 +125,18 @@ export function GstNumberForm({ profile, number, onClose }: { profile: GstProfil
           />
         )}
         <ComboboxField label="How often are returns filed?" required value={filing} onChange={(v) => setFiling(v as GstFiling)} options={FILING} searchPlaceholder="Search…" hint={filing === 'QUARTERLY' ? 'SchoolVerse can prepare monthly returns only, so no returns are shown for this number.' : 'Ask your accountant if you are not sure.'} />
-        {save.error && !['gstin', 'startDate', 'locationIds'].some((k) => fields[k]) && <ErrorBanner error={save.error} />}
+        {number && filing === 'MONTHLY' && (
+          <ComboboxField
+            label="First month of returns here"
+            value={returnsFrom}
+            onChange={setReturnsFrom}
+            options={[{ value: '', label: 'From the start' }, ...returnMonthsSince(startDate).map((m) => ({ value: m, label: formatMonth(m) }))]}
+            searchPlaceholder="Search months…"
+            hint="Optional. If earlier months were filed without SchoolVerse, pick the first month to file from here."
+            error={fields.returnsFrom}
+          />
+        )}
+        {save.error && !['gstin', 'startDate', 'locationIds', 'returnsFrom'].some((k) => fields[k]) && <ErrorBanner error={save.error} />}
       </div>
     </Modal>
   );

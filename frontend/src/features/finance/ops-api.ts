@@ -113,8 +113,8 @@ export async function openBlob(path: string): Promise<void> {
 }
 
 /** Saves a CSV (or any file) the API sends, under the given name. */
-export async function downloadFile(path: string, fileName: string): Promise<void> {
-  const blob = await fetchBlob(path);
+export async function downloadFile(path: string, fileName: string, body?: Record<string, unknown>): Promise<void> {
+  const blob = await fetchBlob(path, body);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

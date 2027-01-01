@@ -65,10 +65,31 @@ A bundle never widens a campus: a Staff user with a Chandigarh assignment sees C
 3. Import the bank statement, run auto-match, then work through the exception list. Post bank charges and interest from the line.
 4. Close every cash shift, sign off any difference, deposit the cash.
 5. Payroll: inputs, calculate, fix exceptions, approve (a different person), finalise, bank file, record, verify.
-6. Decide input tax on expenses and vendor bills.
+6. Decide input tax on expenses and vendor bills. A school with a GST number then does its returns: see "Doing GST each month" below.
 7. Open **Close Readiness** for the month. Fix every blocker. Warnings can be accepted with a written reason.
 8. Ask an approver to close the month. A closed month refuses new entries dated in it; a mistake found later is fixed in the open month.
 9. Lock the month only when the accountant has finished (a locked month can never be reopened).
+
+### Doing GST each month
+
+Only for a school with a GST number. Two people are needed: one prepares (Accountant), another approves (Approver). Everything is under **Finance → GST**, and the Overview tab always shows the next step.
+
+1. **Until the month ends:** nothing. Bills and purchases add themselves.
+2. **By the 11th: GSTR-1** (what the school sold). Open **Returns**, fix what is listed, look at the numbers, and press **Send For Approval**. The other person presses **Approve**.
+3. Press **Download File**, sign in on the GST portal, upload the file there, check that the totals are the same, and file it. **Downloading is not filing.**
+4. Press **Save Proof**: the acknowledgement number (ARN), the date and the file. The other person opens the proof, types the number they see on it, and confirms.
+5. **From the 14th:** download the government's purchase file (GSTR-2B) from the portal and upload it under **Purchases**. Settle what doesn't match.
+6. **By the 20th: GSTR-3B** (the summary, and the tax to pay). The same steps. SchoolVerse gives a sheet of numbers to type on the portal.
+7. Pay the tax on the portal, then press **Record Payment** with the challan number. The bank line matches it later.
+8. The month says **Month Done**.
+
+Good to know:
+
+- Returns go in order: earlier months first, and GSTR-1 before GSTR-3B. A month with no sales still needs a nil return.
+- If a bill changes after approval, the numbers have to be approved again. If it changes after filing, the change goes into the next return by itself.
+- Reverse charge is not worked out. Ask the accountant, add it on the portal, and write the portal's amounts with the proof.
+- A school that started using SchoolVerse mid-year sets **First month of returns here** under Settings, on its GST number.
+- **Before the first real return:** open our GSTR-1 file in the government's Returns Offline Tool. It was never tried on the real portal.
 
 ## 6. If something looks wrong
 
@@ -79,4 +100,6 @@ A bundle never widens a campus: a Staff user with a Chandigarh assignment sees C
 | A receipt was made by mistake | Cancel it (a second person approves large ones). The receipt stays, a cancellation is kept next to it, and the bills owe the money again. |
 | A salary was paid twice | Do not edit anything. Record the return, then use a correction or supplementary run. |
 | A month was closed too early | Ask an approver to reopen it with a reason. It is written in the audit trail. A locked month cannot be reopened. |
+| The wrong GST proof was saved | The person who checks it presses **Send Back** with a reason. The right one can then be saved. After it is confirmed, the return can't be changed. |
+| The GST portal shows other amounts than SchoolVerse | Tick "The portal shows other tax amounts" when saving the proof, and write the portal's amounts and why. |
 | Someone left the school with fees owing | Use the clearance summary on their account and the Transfer Certificate check. A manual "dues cleared" needs a written reason. |

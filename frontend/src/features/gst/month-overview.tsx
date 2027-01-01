@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { CircleCheck, Clock, ListChecks, Upload } from 'lucide-react';
-import { plural, type GstAttentionDTO, type GstAttentionItemDTO, type GstAttentionKey, type GstFileDTO } from '@shared';
+import { isReported, plural, type GstAttentionDTO, type GstAttentionItemDTO, type GstAttentionKey, type GstFileDTO, type GstReturnDTO } from '@shared';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,9 +16,10 @@ import { useAuth } from '@/lib/auth';
 import { messageFor } from '@/lib/errors';
 import { formatDateOnly, formatDateTime, formatMonth, todayLocal } from '@/lib/format';
 import { formatMoney } from '@/lib/money';
-import { useGstAttention, useGstSummary } from './api';
+import { useGstAttention, useGstReturn, useGstSummary } from './api';
 import { MONTH_INTRO, TIP_THINGS_TO_FIX, TIP_TO_PAY } from './help-copy';
 import { addMonths, GstPlaceBar, type GstPlace } from './place';
+import { actionOf, nextOf, returnName, type ReturnNext } from './return-state';
 
 /** The government makes GSTR-2B on the 14th of the next month. */
 export const fileDay = (month: string) => `${addMonths(month, 1)}-14`;
@@ -30,18 +31,42 @@ interface Step {
   action?: { label: string; to: string };
 }
 
+const RETURN_TITLE: Record<ReturnNext, (name: string) => string> = {
+  PREPARE: (n) => `Prepare ${n}`, PREPARE_AGAIN: (n) => `${n} changed after it was approved`, APPROVE: (n) => `Approve ${n}`, DOWNLOAD: (n) => `File ${n} on the GST portal`, SAVE_PROOF: (n) => `Save the proof of ${n}`, CHECK_PROOF: (n) => `Check the proof of ${n}`, PAY: (n) => `Record the tax payment of ${n}`,
+};
+/** The month's returns: what this person can do now, or what they wait for. */
+function returnStep(returns: GstReturnDTO[], canPrepare: boolean, link: GstPlace['link'], name: string): Step {
+  const open = returns.filter((r) => nextOf(r) !== null);
+  const mine = open.find((r) => actionOf(r, canPrepare).mine && !((r.status === 'NOT_STARTED' || r.status === 'DRAFT') && r.waitsFor));
+  if (mine) {
+    const a = actionOf(mine, canPrepare);
+    return { tone: 'do', title: RETURN_TITLE[a.next!](returnName(mine.type, mine.month)), text: `${mine.changed ? mine.changed.message : mine.message}${mine.timing === 'LATE' ? ` It was due on ${formatDateOnly(mine.dueDate)}.` : mine.timing === 'DUE_SOON' ? ` It is due on ${formatDateOnly(mine.dueDate)}.` : ''}`, action: { label: a.label, to: link({ tab: 'returns', return: mine.type, step: a.step }) } };
+  }
+  const first = open[0];
+  if (first) return { tone: 'wait', title: `${returnName(first.type, first.month)} is not filed yet`, text: first.waitsFor ?? first.message, action: { label: 'Open Returns', to: link({ tab: 'returns' }) } };
+  return { tone: 'clean', title: `${name} is done`, text: 'Both returns are filed, and there is no tax left to pay.' };
+}
+
 /**
- * The one thing to do next for a month. The government file comes first, because it shows most of what is left to fix. `file` is undefined
- * for someone who can't see the whole GST number, so nothing is said about it.
+ * The one thing to do next for a month. The government file comes first, because it shows most of what is left to fix; then the problems,
+ * then the two returns. `file` is undefined for someone who can't see the whole GST number, so nothing is said about it. `returns` is empty
+ * when the month has none. Someone who only approves is sent to their return, not to problems they can't fix.
  */
-export function nextStep({ month, today, attention, file, canUpload, link }: { month: string; today: string; attention: Pick<GstAttentionDTO, 'total' | 'items'>; file: GstFileDTO | null | undefined; canUpload: boolean; link: GstPlace['link'] }): Step {
+export function nextStep({ month, today, attention, file, canUpload, link, returns = [] }: { month: string; today: string; attention: Pick<GstAttentionDTO, 'total' | 'items'>; file: GstFileDTO | null | undefined; canUpload: boolean; link: GstPlace['link']; returns?: GstReturnDTO[] }): Step {
   const name = formatMonth(month);
   const over = month < today.slice(0, 7);
   const first = attention.items[0];
-  const missing = over && file === null;
+  const step = returns.length ? returnStep(returns, canUpload, link, name) : null;
+  // Once the GSTR-3B is with the government, a file for that month changes nothing.
+  const missing = over && file === null && !returns.some((r) => r.type === 'GSTR3B' && isReported(r.status));
+  if (step?.tone === 'do' && !canUpload) return step;
+  // Filed and paid: what was accepted on the way is still in the list, but it is not this month's work any more.
+  if (step?.tone === 'clean' && !attention.items.some((i) => i.level === 'MUST_FIX')) return attention.total > 0 ? { ...step, text: `${step.text} You can still check what is listed below. A change goes into the next return.` } : step;
   if (missing && canUpload && today >= fileDay(month)) return { tone: 'do', title: `Upload the ${name} government file`, text: 'It is the government’s list of what vendors sold to the school. SchoolVerse compares it with your purchases.', action: { label: 'Upload Government File', to: link({ tab: 'purchases' }) } };
   if (attention.total > 0 && first) return { tone: 'do', title: `Fix ${plural(attention.total, 'thing')} for ${name}`, text: `Start with this one: ${first.title}.`, action: { label: first.fix.label, to: first.fix.path } };
   if (!over) return { tone: 'wait', title: `Nothing to fix for ${name} so far`, text: 'The month is not over yet. New bills and purchases are added here by themselves.' };
+  // GSTR-1 doesn't need the file, so it can go on before the 14th.
+  if (step && (!missing || step.action?.to.includes('return=GSTR1'))) return step;
   if (missing && today < fileDay(month)) return { tone: 'wait', title: `Wait for the ${name} government file`, text: `The government makes it on ${formatDateOnly(fileDay(month))}. Download it then, and upload it here.` };
   if (missing) return { tone: 'wait', title: `The ${name} government file is not uploaded yet`, text: 'Ask the person who prepares GST to upload it.' };
   return { tone: 'clean', title: `Nothing to fix for ${name}.`, text: 'The numbers below are ready for your accountant.' };
@@ -83,7 +108,7 @@ function doneChecks(attention: GstAttentionDTO, file: GstFileDTO | null | undefi
 
 const FIRST = 8;
 
-function FixRow({ item }: { item: GstAttentionItemDTO }) {
+export function FixRow({ item }: { item: GstAttentionItemDTO }) {
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 text-sm">
       <div className="min-w-0 flex-1 basis-56">
@@ -174,8 +199,11 @@ export function MonthOverview({ place }: { place: GstPlace }) {
   // The totals belong to every campus of the number. Someone who works at one of them still gets their own list.
   const partOnly = summary.error instanceof ApiError && summary.error.code === 'GST_CAMPUS_ACCESS';
   const s = summary.data;
+  // The current month, and a number that files quarterly, have no returns.
+  const hasReturns = !!s && month < todayLocal().slice(0, 7) && place.number.filing === 'MONTHLY';
+  const returns = [useGstReturn('GSTR1', place.scope, hasReturns), useGstReturn('GSTR3B', place.scope, hasReturns)];
   const failed = attention.isError ? attention : summary.isError && !partOnly ? summary : null;
-  const ready = attention.data && (s || partOnly);
+  const ready = attention.data && (s || partOnly) && (!hasReturns || returns.every((r) => !r.isPending));
   const credit = s && s.credit.thisMonth.totalPaise + s.credit.earlierPaise;
   return (
     <div className="space-y-4">
@@ -186,7 +214,7 @@ export function MonthOverview({ place }: { place: GstPlace }) {
       {!ready && !failed && <Skeleton className="h-64" role="status" aria-label="Loading" />}
       {ready && !failed && (
         <>
-          <NextStepCard step={nextStep({ month, today: todayLocal(), attention: attention.data, file: s?.file, canUpload: can('finance:gst:prepare'), link })} />
+          <NextStepCard step={nextStep({ month, today: todayLocal(), attention: attention.data, file: s?.file, canUpload: can('finance:gst:prepare'), link, returns: returns.flatMap((r) => r.data ?? []) })} />
           {partOnly && <Alert tone="info">{messageFor(summary.error)} Below are the things to fix at your own campuses.</Alert>}
           {s && (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="The month in numbers">

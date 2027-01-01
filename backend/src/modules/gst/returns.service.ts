@@ -1,6 +1,6 @@
 import type { ClientSession } from 'mongoose';
 import {
-  GST_DUE_DAYS, GST_DUE_SOON_DAYS, GST_RETURN_TYPE_LABELS, isApproved, isReported, MAX_DOCUMENT_BYTES, plural, type GstAgreementDTO, type GstAttentionItemDTO, type GstDueDateData, type Gstr1Figures, type Gstr3bFigures, type GstReturnBriefDTO, type GstReturnDTO, type GstReturnLinesDTO,
+  GST_DUE_DAYS, GST_DUE_SOON_DAYS, GST_RETURN_TYPE_LABELS, GST_RETURN_TYPES, isApproved, isReported, MAX_DOCUMENT_BYTES, plural, type GstAgreementDTO, type GstAttentionItemDTO, type GstDueDateData, type Gstr1Figures, type Gstr3bFigures, type GstReturnBriefDTO, type GstReturnDTO, type GstReturnLinesDTO,
   type GstReturnLinesQuery, type GstReturnMonthDTO, type GstReturnsDTO, type GstReturnType, type PayGstReturnData, type PrepareGstReturnData, type RecordGstFilingData,
 } from '@shared';
 import { daysBetween } from '../../core/dates';
@@ -13,11 +13,13 @@ import { safeFileName, scanFile, sniffDocumentType } from '../../platform/identi
 import { privateStorage } from '../../platform/identity/private-storage';
 import { can, type ServiceContext } from '../../platform/rbac/tenant-context';
 import { User } from '../../platform/users/user.model';
-import { addMonths, auditFinance, financeCtx, monthKeyOf, monthRange, periodFor } from '../finance/core/context';
+import { addMonths, auditFinance, financeCtx, monthKeyOf, monthRange, periodFor, type FinanceScope } from '../finance/core/context';
 import { ApprovalPolicy, type ApprovalPolicyDoc } from '../finance/core/models';
 import { formatMoney } from '../finance/core/money';
+import { todayFor } from '../staff/status';
 import { booksAndBills, booksDiffer, gstCheck, gstPath } from './attention.service';
-import { monthName } from './file-2b';
+import { loadGstBook } from './determine';
+import { dayName, monthName } from './file-2b';
 import { gstr1File } from './gstr1-file';
 import { GstReportedRecord, GstReturn, GstReturnLine, GstReturnVersion, type GstReturnDoc, type GstReturnVersionDoc, type ReturnLine } from './models';
 import { assertWhole, gstNumberView, openNumbers, type GstNumberView } from './month';
@@ -51,7 +53,7 @@ interface ReturnState {
   type: GstReturnType;
   month: string;
   row: GstReturnDoc | null;
-  /** The approved version, while the records still say the same (or the return is filed). */
+  /** The approved version, while the records still say the same (or the return is filed, or its tax is paid). */
   version: GstReturnVersionDoc | null;
   lines: ReturnLine[];
   figures: Gstr1Figures | Gstr3bFigures;
@@ -67,6 +69,8 @@ async function stateOf(b: ReturnBook, type: GstReturnType, month: string): Promi
   if (asApproved && isReported(row!.status)) return asApproved;
   const now = await numbersNow(b, type, month);
   if (asApproved && now.fingerprint === version!.fingerprint) return asApproved;
+  // The tax was paid on the approved numbers, so they are the ones to file.
+  if (asApproved && row!.payment) return { ...asApproved, changed: changesBetween(type, frozen, now.lines) };
   return { type, month, row, version: null, lines: now.lines, figures: (now.gstr1 ?? now.gstr3b)!, fingerprint: now.fingerprint, changed: version ? changesBetween(type, frozen, now.lines) : null };
 }
 
@@ -138,6 +142,11 @@ async function agreementOf(b: ReturnBook, s: ReturnState): Promise<GstAgreementD
 
 // ───────────────────────────────────────────────────────────── what a person sees
 
+/** A school with one admin can switch this off (Finance Settings, Approvals). */
+async function needsSecondPerson(v: Pick<GstNumberView, 'f'>): Promise<boolean> {
+  return (await ApprovalPolicy.findOne({ ...entityOf(v), action: POLICY }).lean<ApprovalPolicyDoc>())?.needsDifferentApprover ?? true;
+}
+
 const userNames = async (b: Pick<ReturnBook, 'v'>, ids: (string | null | undefined)[]) =>
   new Map((await User.find({ tenantId: b.v.f.tenantId, _id: { $in: [...new Set(ids.filter((x): x is string => !!x))] } }).select('fullName').lean<{ _id: string; fullName: string }[]>()).map((u) => [u._id, u.fullName]));
 
@@ -161,22 +170,23 @@ function messageFor(s: ReturnState, nil: boolean, names: Map<string, string>, pa
     case 'APPROVED': return `${nothing}Approved, but not filed yet. Download the file and use it on the GST portal.`;
     case 'DOWNLOADED': return row!.filing?.sentBackReason ? `The proof was sent back: ${row!.filing.sentBackReason} Record the filing again.` : 'The file is downloaded, but the return is not filed yet. File it on the GST portal, then record the acknowledgement number.';
     case 'PROOF_CHECK': return 'Waiting for a second person to check the acknowledgement.';
-    default: return `Filed on ${row!.filing!.filedOn}.${type === 'GSTR3B' && !paid ? ` ${formatMoney(totalOf(cashOf(row!, s.figures as Gstr3bFigures)))} is not recorded as paid yet.` : ''}`;
+    default: return `Filed on ${dayName(row!.filing!.filedOn)}.${type === 'GSTR3B' && !paid ? ` ${formatMoney(totalOf(cashOf(row!, s.figures as Gstr3bFigures)))} is not recorded as paid yet.` : ''}`;
   }
 }
 
-async function viewOf(b: ReturnBook, s: ReturnState): Promise<GstReturnDTO> {
+async function viewOf(ctx: ServiceContext, b: ReturnBook, s: ReturnState): Promise<GstReturnDTO> {
   const { v } = b;
   const { row, type, month } = s;
   const reported = row !== null && isReported(row.status);
   const ready = s.version !== null; // approved, and still the same
-  const [problems, waits, agreement, names, byHand] = await Promise.all([
+  const [problems, waits, agreement, names, byHand, second] = await Promise.all([
     ready ? [] : problemsOf(b, s), ready ? null : waitsFor(b, type, month), agreementOf(b, s),
-    userNames(b, [row?.preparedBy, row?.approvedBy, row?.filing?.recordedBy, row?.filing?.confirmedBy, row?.payment?.recordedBy]), type === 'GSTR3B' ? manualTaxPaid(v.f, month) : false,
+    userNames(b, [row?.preparedBy, row?.approvedBy, row?.filing?.recordedBy, row?.filing?.confirmedBy, row?.payment?.recordedBy]), type === 'GSTR3B' ? manualTaxPaid(v.f, month) : false, needsSecondPerson(v),
   ]);
+  const may = (first: string | null | undefined) => can(ctx, 'finance:gst:approve') && !!first && (first !== ctx.userId || !second);
   const dueDate = dueDateOf(type, month, row);
   const nil = isNil(type, s.lines);
-  const paid = type === 'GSTR3B' && row !== null && isPaid(row, s.figures as Gstr3bFigures, byHand);
+  const paid = type === 'GSTR3B' && row !== null && isApproved(row.status) && isPaid(row, s.figures as Gstr3bFigures, byHand);
   const n = s.figures;
   return {
     returnId: row?._id ?? null, registrationId: v.registration._id, gstin: v.gstin, type, month, status: row?.status ?? 'NOT_STARTED',
@@ -191,19 +201,20 @@ async function viewOf(b: ReturnBook, s: ReturnState): Promise<GstReturnDTO> {
       arn: row.filing.arn, filedOn: row.filing.filedOn, proofName: row.filing.proofName, recordedByName: names.get(row.filing.recordedBy) ?? null, recordedAt: new Date(row.filing.recordedAt).toISOString(),
       confirmedByName: names.get(row.filing.confirmedBy ?? '') ?? null, confirmedAt: row.filing.confirmedAt ? new Date(row.filing.confirmedAt).toISOString() : null, portal: reported ? portalOf(row, n) : null, sentBackReason: row.filing.sentBackReason,
     } : null,
-    payment: row?.payment ? { ...row.payment, recordedByName: names.get(row.payment.recordedBy) ?? null } : null,
+    payment: row?.payment ? { ...row.payment, recordedByName: names.get(row.payment.recordedBy) ?? null } : null, paid,
+    you: { mayApprove: row?.status === 'DRAFT' && may(row.preparedBy), mayCheckProof: row?.status === 'PROOF_CHECK' && may(row.filing?.recordedBy) },
   };
 }
 
 /** After a change, everything is read again, so the answer is what is saved. */
-const answer = async (v: GstNumberView, type: GstReturnType, month: string) => {
+const answer = async (ctx: ServiceContext, v: GstNumberView, type: GstReturnType, month: string) => {
   const b = await loadReturnBook(v);
-  return viewOf(b, await stateOf(b, type, month));
+  return viewOf(ctx, b, await stateOf(b, type, month));
 };
 
 export async function getReturn(ctx: ServiceContext, type: GstReturnType, query: { month: string; registrationId?: string | undefined }): Promise<GstReturnDTO> {
   const b = await openReturn(ctx, type, query);
-  return viewOf(b, await stateOf(b, type, query.month));
+  return viewOf(ctx, b, await stateOf(b, type, query.month));
 }
 
 export async function listReturnLines(ctx: ServiceContext, type: GstReturnType, query: GstReturnLinesQuery): Promise<GstReturnLinesDTO> {
@@ -250,6 +261,50 @@ export async function listReturns(ctx: ServiceContext, query: { registrationId?:
   return { registrationId: v.registration._id, gstin: v.gstin, firstMonth: b.first, note: filesMonthly(b) ? null : 'This GST number files quarterly. SchoolVerse can prepare monthly returns only, so no returns are shown.', months: rows.reverse() };
 }
 
+// ───────────────────────────────────────────────────────────── reminders
+
+export interface ReturnReminder { id: string; label: string; fix: { label: string; path: string } }
+
+/**
+ * For the Finance to-do list. Returns are filed in order, so each GST number has one line for its next return, from a few days before the
+ * due date. A proof that waits for this person, and tax of a filed return that nobody recorded as paid, have a line of their own.
+ */
+export async function returnReminders(ctx: ServiceContext, scope: FinanceScope): Promise<ReturnReminder[]> {
+  const [prepares, approves] = [can(ctx, 'finance:gst:prepare'), can(ctx, 'finance:gst:approve')];
+  if (!prepares && !approves) return [];
+  const f = await financeCtx(ctx);
+  const book = await loadGstBook(f);
+  const [open, second] = await Promise.all([openNumbers(f, book, scope, await todayFor(ctx)), needsSecondPerson({ f })]);
+  const several = new Set(book.registrations.map((r) => r.gstin)).size > 1;
+  const out: ReturnReminder[] = [];
+  for (const gstin of open.gstins) {
+    const b = await loadReturnBook({ f, book, gstin });
+    const place = (type: GstReturnType, month: string, step?: string) => gstPath({ tab: 'returns', month, registrationId: several ? b.numbers.at(-1)!._id : null, return: type, step });
+    const under = several ? ` (${gstin})` : '';
+    const waiting: { type: GstReturnType; month: string; dueDate: string }[] = [];
+    for (const month of returnMonths(b)) {
+      for (const type of GST_RETURN_TYPES) {
+        const row = returnOf(b, type, month);
+        const name = `${nameOf(type, month)}${under}`;
+        if (row?.status === 'PROOF_CHECK' && approves && (!second || row.filing!.recordedBy !== ctx.userId)) out.push({ id: `proof:${row._id}`, label: `${name} was filed. Its proof waits for your check.`, fix: { label: 'Check Proof', path: place(type, month, 'proof') } });
+        if (type === 'GSTR3B' && row?.status === 'FILED' && prepares) {
+          const figures = versionOf(b, row)!.figures as Gstr3bFigures;
+          if (!isPaid(row, figures, false) && !(await manualTaxPaid(f, month))) out.push({ id: `pay:${row._id}`, label: `${name} is filed, but its tax of ${formatMoney(totalOf(cashOf(row, figures)))} is not recorded as paid.`, fix: { label: 'Record Tax Payment', path: place(type, month, 'proof') } });
+        }
+        if (!row || !isReported(row.status)) waiting.push({ type, month, dueDate: dueDateOf(type, month, row) });
+      }
+    }
+    const next = waiting[0];
+    if (!next) continue;
+    const timing = timingOf(null, next.dueDate, b.today);
+    if (timing === 'NOT_DUE') continue;
+    const more = waiting.slice(1).filter((w) => b.today > w.dueDate).length;
+    const name = `${nameOf(next.type, next.month)}${under}`;
+    out.push({ id: `due:${gstin}`, label: timing === 'LATE' ? `${name} is late. It was due on ${dayName(next.dueDate)}.${more ? ` ${plural(more, 'more return')} ${more === 1 ? 'is' : 'are'} late too.` : ''}` : `${name} is due on ${dayName(next.dueDate)}.`, fix: { label: 'Open Return', path: place(next.type, next.month) } });
+  }
+  return out;
+}
+
 // ───────────────────────────────────────────────────────────── saving
 
 type Change = Partial<Omit<GstReturnDoc, '_id' | 'gstin' | 'month' | 'type'>>;
@@ -284,7 +339,7 @@ export async function setDueDate(ctx: ServiceContext, data: GstDueDateData): Pro
     if (!(await save(row, db, { dueDate: data.dueDate, dueDateReason: data.reason }))) throw justChanged();
     await auditFinance(b.v.f, db, { action: 'gst_return.due_date_changed', entityType: 'gst_return', entityId: row._id, before: { dueDate: dueDateOf(row.type, row.month, row) }, after: { ...about(row), dueDate: data.dueDate ?? usualDueDate(row.type, row.month), reason: data.reason } });
   });
-  return answer(b.v, data.type, data.month);
+  return answer(ctx, b.v, data.type, data.month);
 }
 
 /** Saves today's numbers as the draft to approve. It can be done as often as needed until the return is filed or its tax is paid. */
@@ -292,7 +347,7 @@ export async function prepareReturn(ctx: ServiceContext, data: PrepareGstReturnD
   const b = await openReturn(ctx, data.type, data);
   const s = await stateOf(b, data.type, data.month);
   if (s.row && isReported(s.row.status)) throw new AppError('GST_RETURN_LOCKED');
-  if (s.version) return viewOf(b, s); // approved, and nothing changed since
+  if (s.version && !s.changed) return viewOf(ctx, b, s); // approved, and nothing changed since
   if (s.row?.payment) throw new AppError('GST_RETURN_LOCKED', 'The tax was already paid on the approved numbers, so they can\'t change. The change goes into the next return.');
   const checks = (await problemsOf(b, s)).filter((p) => p.level === 'CHECK');
   if (checks.length > 0 && !data.reason) throw AppError.validation({ reason: `Write why ${checks.length === 1 ? 'this is' : 'these are'} fine: ${checks.slice(0, 3).map((p) => p.title).join('; ')}${checks.length > 3 ? ` and ${checks.length - 3} more` : ''}.` });
@@ -301,13 +356,11 @@ export async function prepareReturn(ctx: ServiceContext, data: PrepareGstReturnD
     if (!(await save(row, db, { status: 'DRAFT', preparedBy: ctx.userId, preparedAt: new Date(), fingerprint: s.fingerprint, checksReason: checks.length ? data.reason! : null, acceptedIds: checks.map((p) => p.id) }))) throw justChanged();
     await auditFinance(b.v.f, db, { action: 'gst_return.prepared', entityType: 'gst_return', entityId: row._id, after: { ...about(row), records: s.lines.length, fingerprint: s.fingerprint, checks: checks.length, reason: checks.length ? data.reason! : null } });
   });
-  return answer(b.v, data.type, data.month);
+  return answer(ctx, b.v, data.type, data.month);
 }
 
 async function assertSecondPerson(b: ReturnBook, first: string, message: string) {
-  if (first !== b.v.f.userId) return;
-  const policy = await ApprovalPolicy.findOne({ ...entityOf(b.v), action: POLICY }).lean<ApprovalPolicyDoc>();
-  if (policy?.needsDifferentApprover ?? true) throw new AppError('SELF_APPROVAL_BLOCKED', message);
+  if (first === b.v.f.userId && (await needsSecondPerson(b.v))) throw new AppError('SELF_APPROVAL_BLOCKED', message);
 }
 
 /** What somebody already decided about the government file, with a reason, goes into the proof too. */
@@ -321,7 +374,7 @@ export async function approveReturn(ctx: ServiceContext, id: string, fingerprint
   const readAt = new Date();
   const { b, row, s } = await openById(ctx, id);
   const { f } = b.v;
-  if (s.version && s.version.fingerprint === fingerprint) return viewOf(b, s); // somebody else approved these very numbers a moment ago
+  if (s.version && s.version.fingerprint === fingerprint) return viewOf(ctx, b, s); // somebody else approved these very numbers a moment ago
   if (row.status !== 'DRAFT') throw new AppError(isReported(row.status) ? 'GST_RETURN_LOCKED' : 'GST_RETURN_STATE', isReported(row.status) ? undefined : 'Prepare this return first.');
   await assertSecondPerson(b, row.preparedBy!, 'The person who prepared this return can\'t approve it. Ask someone else.');
   if (row.fingerprint !== s.fingerprint) throw new AppError('PREVIEW_CHANGED', 'The numbers changed after this return was prepared. Prepare it again.');
@@ -348,12 +401,12 @@ export async function approveReturn(ctx: ServiceContext, id: string, fingerprint
       await auditFinance(f, db, { action: 'gst_return.approved', entityType: 'gst_return', entityId: id, after: { ...about(row), versionNo, fingerprint: s.fingerprint, records: s.lines.length, accepted: accepted.length } });
       return true;
     });
-    if (won) return answer(b.v, s.type, s.month);
+    if (won) return answer(ctx, b.v, s.type, s.month);
   } catch (err) {
     if (!duplicateKeyFields(err)) throw err;
   }
   // Somebody else approved it in the same moment. If it is the same numbers, this person sees the result.
-  const after = await answer(b.v, s.type, s.month);
+  const after = await answer(ctx, b.v, s.type, s.month);
   if (after.versionNo !== null && after.fingerprint === fingerprint) return after;
   throw justChanged();
 }
@@ -372,7 +425,7 @@ const fileFor = (s: ReturnState & { version: GstReturnVersionDoc }, format: 'jso
   return { name: `${stem}.csv`, type: 'text/csv; charset=utf-8', body: s.type === 'GSTR1' ? gstr1Sheet(gstin, month, s.figures as Gstr1Figures) : gstr3bSheet(gstin, month, s.figures as Gstr3bFigures) };
 };
 const withVersion = (s: ReturnState): ReturnState & { version: GstReturnVersionDoc } => {
-  if (s.changed) throw new AppError('GST_RETURN_CHANGED');
+  if (s.changed && !s.row!.payment) throw new AppError('GST_RETURN_CHANGED');
   if (!s.version) throw new AppError('GST_RETURN_STATE', 'This return is not approved yet.');
   return s as ReturnState & { version: GstReturnVersionDoc };
 };
@@ -403,7 +456,7 @@ export async function recordFiling(ctx: ServiceContext, id: string, file: { buff
   if (data.arn.slice(2, 4) !== state) throw AppError.validation({ arn: `This acknowledgement number is for state ${data.arn.slice(2, 4)}, but the GST number is for state ${state}. Check the number.` });
   if (data.filedOn <= monthRange(row.month).end) throw AppError.validation({ filedOn: `${monthName(row.month)} can be filed only after it ends.` });
   if (data.filedOn > b.today) throw AppError.validation({ filedOn: 'The day it was filed can\'t be in the future.' });
-  if (s.changed && !data.filedAsApproved) throw new AppError('GST_RETURN_CHANGED', `${s.changed.message} Approve the new numbers first. If the approved numbers were already filed, say so: the change then goes into the next return.`);
+  if (s.changed && !row.payment && !data.filedAsApproved) throw new AppError('GST_RETURN_CHANGED', `${s.changed.message} Approve the new numbers first. If the approved numbers were already filed, say so: the change then goes into the next return.`);
   if (row.type === 'GSTR3B') {
     const sales = returnOf(b, 'GSTR1', row.month);
     if (!sales || !isReported(sales.status)) throw new AppError('GST_RETURN_ORDER', `${nameOf('GSTR1', row.month)} has to be filed first.`);
@@ -430,7 +483,7 @@ export async function recordFiling(ctx: ServiceContext, id: string, file: { buff
     if (duplicateKeyFields(err)) throw AppError.validation({ arn: 'This acknowledgement number is already used for another return.' });
     throw err;
   }
-  return answer(b.v, row.type, row.month);
+  return answer(ctx, b.v, row.type, row.month);
 }
 
 async function proofOf(row: GstReturnDoc): Promise<Download> {
@@ -450,7 +503,7 @@ export async function getProof(ctx: ServiceContext, id: string): Promise<Downloa
 export async function confirmFiling(ctx: ServiceContext, id: string, arn: string): Promise<GstReturnDTO> {
   const { b, row, s } = await openById(ctx, id);
   const { f } = b.v;
-  if (row.status === 'FILED' && row.arn === arn) return viewOf(b, s);
+  if (row.status === 'FILED' && row.arn === arn) return viewOf(ctx, b, s);
   if (row.status !== 'PROOF_CHECK' || !row.filing) throw new AppError('GST_RETURN_STATE', 'There is no acknowledgement waiting for a check.');
   await assertSecondPerson(b, row.filing.recordedBy, 'The person who recorded the filing can\'t check it. Ask someone else.');
   if (arn !== row.arn) throw AppError.validation({ arn: 'This is not the number that was recorded. Look at the proof again, or send it back.' });
@@ -463,7 +516,7 @@ export async function confirmFiling(ctx: ServiceContext, id: string, arn: string
     if (!(await save(row, db, { status: 'FILED', payment, filing: { ...row.filing!, confirmedBy: ctx.userId, confirmedAt: new Date() } }))) throw justChanged();
     await auditFinance(f, db, { action: 'gst_return.filed', entityType: 'gst_return', entityId: id, after: { ...about(row), arn, versionNo: s.version!.versionNo } });
   });
-  return answer(b.v, row.type, row.month);
+  return answer(ctx, b.v, row.type, row.month);
 }
 
 export async function sendBackFiling(ctx: ServiceContext, id: string, reason: string): Promise<GstReturnDTO> {
@@ -475,7 +528,7 @@ export async function sendBackFiling(ctx: ServiceContext, id: string, reason: st
     if (!(await save(row, db, { status: 'DOWNLOADED', arn: null, filing: { ...row.filing!, portal: null, sentBackReason: reason } }))) throw justChanged();
     await auditFinance(b.v.f, db, { action: 'gst_return.proof_sent_back', entityType: 'gst_return', entityId: id, after: { ...about(row), arn: row.arn, reason } });
   });
-  return answer(b.v, row.type, row.month);
+  return answer(ctx, b.v, row.type, row.month);
 }
 
 // ───────────────────────────────────────────────────────────── paying
@@ -500,7 +553,7 @@ export async function recordPayment(ctx: ServiceContext, id: string, data: PayGs
     if (!(await save(row, db, { payment }))) throw justChanged();
     await auditFinance(f, db, { action: 'gst_return.paid', entityType: 'gst_return', entityId: id, after: { ...about(row), ...payment } });
   });
-  return answer(b.v, row.type, row.month);
+  return answer(ctx, b.v, row.type, row.month);
 }
 
 // ───────────────────────────────────────────────────────────── the proof pack
@@ -511,7 +564,7 @@ export async function proofPack(ctx: ServiceContext, id: string): Promise<Downlo
   const { b, row, s } = await openById(ctx, id);
   if (!isReported(row.status) || !row.filing) throw new AppError('GST_RETURN_STATE', 'The proof pack is ready once the filing is recorded.');
   const ready = withVersion(s);
-  const [proof, view] = await Promise.all([proofOf(row), viewOf(b, s)]);
+  const [proof, view] = await Promise.all([proofOf(row), viewOf(ctx, b, s)]);
   const portal = view.filing!.portal;
   const summary = toCsv(['What', 'Detail'], [
     ['Return', nameOf(row.type, row.month)], ['GSTIN', row.gstin], ['Status', row.status === 'FILED' ? 'Filed' : 'Waiting for proof check'], ['Version', ready.version.versionNo], ['Fingerprint', ready.version.fingerprint],

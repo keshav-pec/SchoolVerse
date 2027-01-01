@@ -26,7 +26,7 @@ export function GstPaymentsCard({ month }: { month: string }) {
   return (
     <Card aria-label="GST payments">
       <CardHeader>
-        <HelpHeading title="GST payments" help={<p>Record tax paid to the government with the challan number, or GST owed that is set off by claimed ITC.</p>} />
+        <HelpHeading title="GST payments" help={<p>The tax of a return is recorded on the return itself, under <b>Returns</b>, and shows here too. Use this card only for a payment that has no return here.</p>} />
         {!adding && (
           <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
             <Plus /> Record GST Payment

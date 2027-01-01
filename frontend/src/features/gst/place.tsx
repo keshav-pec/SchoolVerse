@@ -62,7 +62,7 @@ export function useGstPlace(profile: GstProfileDTO | undefined): GstPlace | null
   const move = (to: Record<string, string>) =>
     setParams((p) => {
       const next = new URLSearchParams(p);
-      for (const key of ['open', 'page']) next.delete(key);
+      for (const key of ['open', 'page', 'return', 'step']) next.delete(key);
       for (const [k, v] of Object.entries(to)) next.set(k, v);
       return next;
     });

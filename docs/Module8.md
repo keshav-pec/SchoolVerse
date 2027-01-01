@@ -1,7 +1,7 @@
 # SchoolVerse — Module 8: GST
 
 Source of truth: `../../GrowwPilot_GST_Engine_Platform_Module_PRD_v1.0_UX_Locked.pdf` · Depends on Module 7 (Finance) and Module 1 (School & Locations).
-Status: **Parts 1–5 built** (Part 5 on 2026-12-30); Part 6 planned. Agreed on 2026-12-28: only students are billed, GST gets its own menu item, and the seed data may change. Six parts: **1 Backend · 2 Frontend · 3 Backend · 4 Frontend · 5 Backend · 6 Frontend**.
+Status: **built**, all six parts (Part 6 on 2026-12-30). Agreed on 2026-12-28: only students are billed, GST gets its own menu item, and the seed data may change. Six parts: **1 Backend · 2 Frontend · 3 Backend · 4 Frontend · 5 Backend · 6 Frontend**.
 
 **Goal:** the school sets up GST **once**. After that, SchoolVerse works out the GST on every fee bill and every purchase by itself, keeps the records, checks them against the government's file, and prepares the monthly returns. People only fix the few things that look wrong, approve the numbers, file on the government website, and save the proof.
 
@@ -469,4 +469,24 @@ All under `/api/v1/finance/gst`. `type` is `GSTR1` or `GSTR3B`. `registrationId`
 - **A government file** can't be replaced once that month's GSTR-3B is approved.
 - **New stops:** `GST_RETURN_NOT_DUE`, `GST_RETURN_ORDER`, `GST_RETURN_BLOCKED`, `GST_RETURN_CHANGED`, `GST_RETURN_LOCKED`, `GST_RETURN_STATE`.
 - **The GSTR-1 file was never tried on the real portal.** Open it in the government's Returns Offline Tool before the first real use.
-- **Left for Part 6:** the Returns tab (the close warning opens the GST page at that month until then), returns in the next step and the Finance to-do list, `returnsFrom` in GST Settings, and which return a record went into (`returns` on every record).
+
+### Part 6 (frontend, with a few backend changes)
+
+| Screen | Who | What it shows |
+|---|---|---|
+| `/finance/gst?tab=returns` | `finance:gst:view` | The month's GSTR-1 and GSTR-3B, each with its status, due date and one button. Below, the other months, one line each |
+| `…&return=GSTR1` or `GSTR3B`, `&step=records`, `fix`, `numbers`, `approve` or `proof` | view; sending, downloading, saving the proof and paying need `finance:gst:prepare`; approving and checking the proof need `finance:gst:approve` | One return in five steps. Without `step`, it opens on the step it is at. A filed one opens read-only |
+
+- **The address holds the place** as in Part 4, plus `return` and `step`. `open=<row>` opens the records behind a number. Changing the month or the GST number closes the return.
+- **Who can do what** comes from the server: every return has `you` (`mayApprove`, `mayCheckProof`), so the person who prepared it never sees Approve. `paid` says that nothing is left to pay.
+- **What to do next** is worked out in one place, `features/gst/return-state.tsx` (`nextOf`, `actionOf`). The cards, the steps and the Overview all use it.
+- **Honest words:** after a download the return says "File downloaded. Not filed yet." and stays on that step, with what to do on the portal. The green tick is only for Filed and Month Done.
+- **Month Done** needs both returns filed, the tax recorded, and the same GST in the books as on the bills.
+- **Checking a proof:** the second person types the ARN from the proof. The recorded number is not on their screen.
+- **Numbers changed after approval:** a banner with See What Changed and Send Again For Approval, or "I Already Filed It". Once the tax is paid, the approved numbers stay the ones to download and file, and the change goes into the next return.
+- **Overview:** when nothing is left to fix, the next step is the return. Someone who only approves is sent to their return first. A finished month says it is done, also when something accepted with a reason is still listed.
+- **Reminders** (`returnReminders` in `returns.service.ts`) are lines in the Finance to-do list: from 5 days before the due date, when late, when a proof waits for this person, and when a filed return's tax isn't recorded. Otherwise there are none.
+- **First month of returns here** (`returnsFrom`) is on the Edit form of a GST number that files monthly.
+- **Records** say which return each one went into. The month close warning opens the Returns tab at that month.
+- **`StepBar`** (`components/sv/step-bar.tsx`) is the numbered step row. Monthly Payroll uses it too.
+- **Browser tests:** `e2e/gst.spec.ts` has the whole story with two people (the approver on a phone), and a new school that sells only education and never sees a return.

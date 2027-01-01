@@ -1,5 +1,5 @@
 import { plural } from '@shared';
-import type { GstAttentionDTO, GstAttentionItemDTO, GstAttentionLevel, GstHeads, GstMonthQuery, JournalEventType } from '@shared';
+import type { GstAttentionDTO, GstAttentionItemDTO, GstAttentionLevel, GstHeads, GstMonthQuery, GstReturnType, JournalEventType } from '@shared';
 import { daysBetween } from '../../core/dates';
 import type { ServiceContext } from '../../platform/rbac/tenant-context';
 import { todayFor } from '../staff/status';
@@ -29,8 +29,8 @@ const SETTINGS = '/finance/gst?tab=settings';
 const item = ({ registrationId = null, ...data }: Omit<GstAttentionItemDTO, 'level' | 'registrationId'> & { registrationId?: string | null }): GstAttentionItemDTO => ({ ...data, registrationId, level: LEVEL[data.key] });
 
 /** The GST page at one month, and at one number when the school has several (with one, the page never asks). */
-export const gstPath = (place: { tab?: string; month?: string | null; registrationId?: string | null; open?: string }) => {
-  const query = Object.entries({ tab: place.tab, month: place.month, number: place.registrationId, open: place.open }).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v!)}`);
+export const gstPath = (place: { tab?: string; month?: string | null; registrationId?: string | null; open?: string; return?: GstReturnType; step?: string }) => {
+  const query = Object.entries({ tab: place.tab, month: place.month, number: place.registrationId, open: place.open, return: place.return, step: place.step }).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v!)}`);
   return `/finance/gst${query.length ? `?${query.join('&')}` : ''}`;
 };
 

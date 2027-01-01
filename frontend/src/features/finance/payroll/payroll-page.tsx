@@ -1,8 +1,8 @@
 import type { Permission } from '@shared';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PageHeader } from '@/components/sv/page-header';
+import { StepBar } from '@/components/sv/step-bar';
 import { useAuth } from '@/lib/auth';
-import { cn } from '@/lib/utils';
 import { useTabParam } from '../tab-param';
 import { AdvancesTab } from './advances-tab';
 import { InputsTab } from './inputs-tab';
@@ -24,32 +24,6 @@ const ADVANCES: Permission[] = ['payroll:input:manage', 'payroll:run:approve', '
 
 /** Older addresses (`?tab=inputs`, `?tab=payments` …) open the matching step. */
 const OLD_TAB_STEP: Record<string, string> = { runs: 'run', inputs: 'inputs', payments: 'pay', settlements: 'pay', payslips: 'payslips' };
-
-function StepBar({ steps, step, onStep }: { steps: typeof STEPS; step: string; onStep: (id: string) => void }) {
-  return (
-    <nav aria-label="Payroll steps" className="mb-4">
-      <ol className="flex flex-wrap items-center gap-2">
-        {steps.map((s, i) => {
-          const on = s.id === step;
-          return (
-            <li key={s.id} className="flex items-center gap-2">
-              {i > 0 && <span aria-hidden="true" className="h-px w-4 bg-line" />}
-              <button
-                type="button"
-                aria-current={on ? 'step' : undefined}
-                onClick={() => onStep(s.id)}
-                className={cn('flex min-h-10 items-center gap-2 rounded-pill border px-3 text-sm font-semibold transition-colors', on ? 'border-brand bg-brand text-white' : 'border-line bg-white text-ink hover:border-brand/40')}
-              >
-                <span className={cn('grid size-5 place-items-center rounded-full text-[11px]', on ? 'bg-white text-brand' : 'bg-ink/8 text-muted')}>{i + 1}</span>
-                {s.label}
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-    </nav>
-  );
-}
 
 /**
  * `/finance/payroll`: three tabs. **Monthly Payroll** walks through the month's steps (days worked, work out salaries, pay, payslips);
@@ -92,7 +66,9 @@ export function PayrollPage() {
         <TabsContent value="month">
           {tab === 'month' && (
             <>
-              <StepBar steps={steps} step={step} onStep={setStep} />
+              <div className="mb-4">
+                <StepBar label="Payroll steps" steps={steps} step={step} onStep={setStep} />
+              </div>
               {step === 'inputs' && <InputsTab />}
               {step === 'run' && <RunsTab />}
               {step === 'pay' && <PaymentsTab />}

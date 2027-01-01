@@ -16,7 +16,7 @@ export const SETTINGS_INTRO: ReactNode = (
 
 export const MONTH_INTRO: ReactNode = (
   <p>
-    Bills and purchases add themselves. You upload the government’s purchase file once a month and fix what is listed here. Then your accountant files the return on the GST portal.
+    Bills and purchases add themselves. You upload the government’s purchase file once a month and fix what is listed here. Then the two returns are made under <b>Returns</b>.
   </p>
 );
 
@@ -31,6 +31,82 @@ export const RECORDS_INTRO: ReactNode = (
     Every bill and purchase of the month, with its GST. Nothing is changed here. A mistake is corrected on the bill itself. These numbers are a <b>working copy, not a filed return</b>.
   </p>
 );
+
+export const RETURNS_INTRO: ReactNode = (
+  <p>
+    After each month the school files two GST returns: <b>GSTR-1</b> (what it sold) and then <b>GSTR-3B</b> (the summary, and the tax to pay). SchoolVerse makes the numbers. A person files them on the GST portal and saves the proof here.
+  </p>
+);
+
+export const TIP_RETURN_STATUS: ReactNode = (
+  <ul>
+    <li>
+      <b>Approved:</b> a second person said the numbers are right.
+    </li>
+    <li>
+      <b>File Downloaded:</b> somebody took the file. It is <b>not filed yet</b>.
+    </li>
+    <li>
+      <b>Waiting for Proof Check:</b> it was filed on the portal, and a second person has to look at the proof.
+    </li>
+    <li>
+      <b>Filed:</b> the proof was checked. Only now is it done.
+    </li>
+  </ul>
+);
+
+export const TIP_NOT_WORKED_OUT: ReactNode = (
+  <>
+    <p>
+      SchoolVerse doesn’t work out <b>reverse charge</b>: purchases where the school pays the GST instead of the seller, such as some legal or transport services.
+    </p>
+    <p>If the school had any this month, your accountant adds them on the portal. Then write the portal’s amounts when you save the proof.</p>
+  </>
+);
+
+export const TIP_THREE_WAY: ReactNode = (
+  <p>
+    The GST on the bills, in the school’s books and in this return must be the same. If they are not, somebody probably made an entry by hand on a GST account.
+  </p>
+);
+
+export const TIP_ARN: ReactNode = (
+  <p>
+    The <b>ARN</b> is the acknowledgement number the GST portal shows after filing. It has 15 letters and numbers, like AA031126000123A. It is also in the email and SMS from the portal.
+  </p>
+);
+
+export const TIP_CHALLAN: ReactNode = <p>The number on the GST payment receipt. The portal calls it CPIN or CIN.</p>;
+
+/** What to do on the government's website with the file. */
+export const PORTAL_STEPS: Record<'GSTR1' | 'GSTR3B', ReactNode> = {
+  GSTR1: (
+    <ol className="list-decimal space-y-0.5 pl-5 text-sm">
+      <li>
+        Sign in on the GST portal. Open <b>Returns Dashboard</b> and pick the month.
+      </li>
+      <li>
+        On <b>GSTR-1</b>, press <b>Prepare Offline</b> and upload the file you downloaded.
+      </li>
+      <li>Check that the totals are the same as here. Then submit and file.</li>
+      <li>
+        Download the acknowledgement. You need it for <b>Save Proof</b>.
+      </li>
+    </ol>
+  ),
+  GSTR3B: (
+    <ol className="list-decimal space-y-0.5 pl-5 text-sm">
+      <li>
+        Sign in on the GST portal. Open <b>Returns Dashboard</b>, pick the month, and open <b>GSTR-3B</b>.
+      </li>
+      <li>The portal fills in most numbers itself. Compare them with the sheet you downloaded.</li>
+      <li>Pay the tax, then file. Keep the payment receipt (challan).</li>
+      <li>
+        Download the acknowledgement. You need it for <b>Save Proof</b>.
+      </li>
+    </ol>
+  ),
+};
 
 export const TIP_THINGS_TO_FIX: ReactNode = (
   <>

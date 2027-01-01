@@ -1,6 +1,7 @@
-import type { GstReturnDTO, GstReturnType } from '@shared';
+import { GST_DUE_SOON_DAYS, type GstReturnDTO, type GstReturnType } from '@shared';
+import { addDays } from '../../core/dates';
 import type { ServiceContext } from '../../platform/rbac/tenant-context';
-import { addMonths, monthRange } from '../finance/core/context';
+import { addMonths } from '../finance/core/context';
 import * as returns from './returns.service';
 
 /** Demo GST returns, made the way people make them: `office` prepares, files and pays, `checker` approves and checks the proof. */
@@ -38,10 +39,10 @@ export async function finishDemoMonth(s: ReturnsSeed, month: string): Promise<{ 
   return { ...payment, paise };
 }
 
-/** The month waiting for approval. Seeded late in a month, it would open as "Late", so it gets a later due date, and the reason says so. */
+/** The month waiting for approval. Seeded near or after its due date, it would open as "Due soon" or "Late", so it gets a later one, and the reason says so. */
 export async function readyForApproval(s: ReturnsSeed, month: string, today: string) {
   for (const type of ['GSTR1', 'GSTR3B'] as const) {
     const r = await prepareDemo(s, type, month);
-    if (r.timing === 'LATE') await returns.setDueDate(s.office, { type, month, dueDate: monthRange(today.slice(0, 7)).end, reason: 'Demo data: a later date, so this month is not shown as late.' });
+    if (r.timing !== 'NOT_DUE') await returns.setDueDate(s.office, { type, month, dueDate: addDays(today, GST_DUE_SOON_DAYS + 9), reason: 'Demo data: a later date, so this month is not shown as late.' });
   }
 }

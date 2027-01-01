@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type {
-  AddGstRateDTO, GstAttentionDTO, GstDeterminationDTO, GstHsnRecordDTO, GstMonthSummaryDTO, GstProfileDTO, GstPurchaseListDTO, GstPurchaseRecordDTO, GstRecordsDTO, GstRecordType, GstRegistrationDTO, GstSaleRecordDTO, GstSourceKind, GstUploadResultDTO, MatchAction,
+  AddGstRateDTO, GstAttentionDTO, GstDeterminationDTO, GstHsnRecordDTO, GstMonthSummaryDTO, GstProfileDTO, GstPurchaseListDTO, GstPurchaseRecordDTO, GstRecordsDTO, GstRecordType, GstRegistrationDTO, GstReturnDTO, GstReturnLinesDTO, GstReturnsDTO, GstReturnType, GstSaleRecordDTO, GstSourceKind, GstUploadResultDTO, MatchAction,
 } from '@shared';
 import { api } from '@/lib/api';
 import { FIN, qs } from '../finance/api';
@@ -39,6 +39,16 @@ export const useGstRecords = <T extends GstRecordType>(type: T, filters: GstReco
 export const recordsCsvPath = (type: GstRecordType, filters: GstRecordFilters) => `/finance/gst/records/${type}${qs({ ...filters, format: 'csv' })}`;
 export const templatePath = (scope: GstScope) => `/finance/gst/2b/template${qs({ ...scope })}`;
 
+/** Every month of a GST number, newest first. Like the totals, returns are for the whole number (`GST_CAMPUS_ACCESS`). */
+export const useGstReturns = (registrationId: string) => useQuery({ queryKey: [...FIN, 'gst-returns', registrationId], queryFn: () => api.get<GstReturnsDTO>(`/finance/gst/returns${qs({ registrationId })}`), retry: false });
+/** One return, with its numbers. `enabled` is false for a month that has no return. */
+export const useGstReturn = (type: GstReturnType, scope: GstScope, enabled = true) =>
+  useQuery({ queryKey: [...FIN, 'gst-return', type, scope], queryFn: () => api.get<GstReturnDTO>(`/finance/gst/returns/${type}${qs({ ...scope })}`), retry: false, enabled });
+export type ReturnLineFilter = { part?: string; kind?: string; rateBps?: number };
+export const LINES_PAGE_SIZE = 25;
+export const useGstReturnLines = (type: GstReturnType, scope: GstScope, filter: ReturnLineFilter, page: number, enabled = true) =>
+  useQuery({ queryKey: [...FIN, 'gst-return-lines', type, scope, filter, page], queryFn: () => api.get<GstReturnLinesDTO>(`/finance/gst/returns/${type}/lines${qs({ ...scope, ...filter, page, pageSize: LINES_PAGE_SIZE })}`), placeholderData: keepPreviousData, enabled });
+
 export interface MatchDecision {
   action: MatchAction;
   documentId: string;
@@ -63,5 +73,17 @@ export const gstApi = {
   },
   decideMatch: (body: MatchDecision) => api.post<{ matchId: string; movedToCostPaise: number }>('/finance/gst/matches', body),
   undoMatch: (matchId: string) => api.delete<{ matchId: string }>(`/finance/gst/matches/${matchId}`),
+  prepareReturn: (body: GstScope & { type: GstReturnType; reason?: string }) => api.post<GstReturnDTO>('/finance/gst/returns/prepare', body),
+  setDueDate: (body: GstScope & { type: GstReturnType; dueDate: string | null; reason: string }) => api.put<GstReturnDTO>('/finance/gst/returns/due-date', body),
+  approveReturn: (id: string, fingerprint: string) => api.post<GstReturnDTO>(`/finance/gst/returns/${id}/approve`, { fingerprint }),
+  recordFiling: (id: string, file: File, fields: Record<string, string>) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.append(k, v);
+    form.append('file', file);
+    return api.post<GstReturnDTO>(`/finance/gst/returns/${id}/filing`, form);
+  },
+  confirmFiling: (id: string, arn: string) => api.post<GstReturnDTO>(`/finance/gst/returns/${id}/filing/confirm`, { arn }),
+  sendBackFiling: (id: string, reason: string) => api.post<GstReturnDTO>(`/finance/gst/returns/${id}/filing/send-back`, { reason }),
+  payReturn: (id: string, body: Record<string, unknown>) => api.post<GstReturnDTO>(`/finance/gst/returns/${id}/payment`, body),
   giveUp: (body: { lineIds: string[]; reason: string }) => api.post<{ lines: number; taxPaise: number }>('/finance/gst/purchases/give-up', body),
 };

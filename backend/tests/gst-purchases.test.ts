@@ -285,7 +285,7 @@ describe('things to fix, and the records', () => {
     expect(found.items[0]).toMatchObject({ key: 'BOOKS_DIFFER', month: NOV, taxPaise: 500, detail: expect.stringContaining('CGST: bills ₹90, books ₹95') as string });
     expect(found.booksChecked).toBe(true);
     // the Finance to-do list has one line for GST, and it opens that month
-    expect((await getOk<FinanceAttentionDTO>(t, '/attention')).groups.find((g) => g.key === 'TAX')).toMatchObject({ count: 1, items: [{ label: '1 thing to fix in GST for November 2026', fix: { path: `/finance/gst?month=${NOV}` } }] });
+    expect((await getOk<FinanceAttentionDTO>(t, '/attention')).groups.find((g) => g.key === 'TAX')).toMatchObject({ items: [{ label: '1 thing to fix in GST for November 2026', fix: { path: `/finance/gst?month=${NOV}` } }, { label: expect.stringContaining('GSTR-1 for April 2026 is late') as string }] });
     const period = (await getOk<{ periods: { periodId: string; startDate: string }[] }[]>(t, '/financial-years')).flatMap((y) => y.periods).find((p) => p.startDate === `${NOV}-01`)!;
     const close = await getOk<{ checks: { key: string; count: number; level: string }[] }>(t, `/close-readiness?periodId=${period.periodId}`);
     expect(close.checks.find((c) => c.key === 'GST_BOOKS')).toMatchObject({ level: 'BLOCKER', count: 1 });

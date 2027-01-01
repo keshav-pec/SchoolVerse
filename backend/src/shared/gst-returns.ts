@@ -192,6 +192,10 @@ export interface GstReturnDTO {
   } | null;
   /** GSTR-3B only. */
   payment: GstReturnPaymentDTO | null;
+  /** GSTR-3B only: the tax is paid, or there is nothing to pay. False until it is approved. */
+  paid: boolean;
+  /** What the person who asks may do as the second person. The one who prepared a return, or recorded its filing, may not. */
+  you: { mayApprove: boolean; mayCheckProof: boolean };
 }
 
 export interface GstReturnBriefDTO {
